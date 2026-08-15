@@ -8,6 +8,7 @@ using Switchyard.Workflows.Binding;
 using Switchyard.Workflows.ErrorHandling;
 using Switchyard.Workflows.Loading;
 using Switchyard.Workflows.Persistence;
+using Switchyard.Workflows.Schemas;
 using Switchyard.Workflows.Steps;
 using WorkflowCore.Interface;
 using WorkflowCore.Models;
@@ -67,6 +68,9 @@ public class LoaderBranchingTests : IClassFixture<MongoFixture>
         });
         services.AddSingleton(registry);
         services.AddSingleton(stepTypes);
+        // Task 9a's Minor M1 handoff: register IStepSchemaProvider in the test hosts' ServiceCollection
+        // too, even though this loader is constructed directly (not DI-resolved) in these tests.
+        services.AddSingleton<IStepSchemaProvider>(new StepSchemaProvider());
         foreach (var stepBodyType in stepBodyTypes)
         {
             services.AddTransient(stepBodyType);
@@ -215,7 +219,7 @@ public class LoaderBranchingTests : IClassFixture<MongoFixture>
         var workflowRegistry = provider.GetRequiredService<IWorkflowRegistry>();
         var persistence = provider.GetRequiredService<IPersistenceProvider>();
 
-        var loader = new SwitchyardDefinitionLoader(stepTypes, new StepErrorPolicyStore());
+        var loader = new SwitchyardDefinitionLoader(stepTypes, new StepErrorPolicyStore(), new StepSchemaProvider());
         var definition = loader.Load(BranchingJson);
 
         // Idempotent-ish across the three [InlineData] cases within one test class instance run:

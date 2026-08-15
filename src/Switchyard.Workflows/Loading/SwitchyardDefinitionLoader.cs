@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Linq.Expressions;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using Switchyard.Workflows.ErrorHandling;
+using Switchyard.Workflows.Schemas;
 using Switchyard.Workflows.Steps;
 using WorkflowCore.Models;
 
@@ -111,6 +113,7 @@ public class SwitchyardDefinitionLoader
 {
     private readonly IStepTypeRegistry _stepTypes;
     private readonly IStepErrorPolicyStore _stepErrorPolicyStore;
+    private readonly IStepSchemaProvider _schemaProvider;
 
     /// <summary>
     /// <paramref name="stepErrorPolicyStore"/> is REQUIRED, not optional -- Task 8 Part 2's
@@ -123,10 +126,19 @@ public class SwitchyardDefinitionLoader
     /// runtime reader (a host-attached <c>IWorkflowHost.OnStepError</c> subscriber -- this loader
     /// never touches an <c>IWorkflowHost</c> itself, per ADR-0001).
     /// </summary>
-    public SwitchyardDefinitionLoader(IStepTypeRegistry stepTypes, IStepErrorPolicyStore stepErrorPolicyStore)
+    /// <remarks>
+    /// <paramref name="schemaProvider"/> is likewise REQUIRED (Task 9b) -- <see cref="Load"/> uses it
+    /// to enforce enum-exhaustiveness (spec §6) on every branching step, which is this task's
+    /// headline feature; a nullable/optional provider would let that validation silently no-op for a
+    /// caller that forgot to supply one, exactly the failure mode <paramref name="stepErrorPolicyStore"/>'s
+    /// own required-ness above already refuses to allow.
+    /// </remarks>
+    public SwitchyardDefinitionLoader(
+        IStepTypeRegistry stepTypes, IStepErrorPolicyStore stepErrorPolicyStore, IStepSchemaProvider schemaProvider)
     {
         _stepTypes = stepTypes ?? throw new ArgumentNullException(nameof(stepTypes));
         _stepErrorPolicyStore = stepErrorPolicyStore ?? throw new ArgumentNullException(nameof(stepErrorPolicyStore));
+        _schemaProvider = schemaProvider ?? throw new ArgumentNullException(nameof(schemaProvider));
     }
 
     /// <summary>
@@ -144,6 +156,14 @@ public class SwitchyardDefinitionLoader
 
         var parsed = JsonConvert.DeserializeObject<SwitchyardDefinition>(json)
             ?? throw new InvalidOperationException("The workflow definition JSON deserialized to null.");
+
+        // Part A.1 (structural, §6): Required.Always only rejects an absent/null "id" -- an empty or
+        // whitespace-only string still deserializes successfully and would otherwise reach
+        // IWorkflowRegistry.RegisterWorkflow as a nonsensical empty definition id (Task 6 Minor 4).
+        if (string.IsNullOrWhiteSpace(parsed.Id))
+        {
+            throw new InvalidOperationException("Workflow definition 'id' must not be empty or whitespace.");
+        }
 
         if (parsed.Steps.Count == 0)
         {
@@ -176,6 +196,12 @@ public class SwitchyardDefinitionLoader
             DataType = typeof(JObject),
         };
 
+        // Part B (§7): branching steps with no `default` get a synthetic runtime fail-fast guard
+        // appended AFTER all JSON-declared steps (see AppendUnmatchedOutcomeGuards) -- collected here
+        // as BuildStep/BuildBranchOutcomes walk the JSON so the guard steps' sequential int ids never
+        // collide with a JSON-declared step's id.
+        var pendingGuards = new List<PendingUnmatchedOutcomeGuard>();
+
         for (var i = 0; i < parsed.Steps.Count; i++)
         {
             var stepDefinition = parsed.Steps[i];
@@ -183,9 +209,11 @@ public class SwitchyardDefinitionLoader
 
             var step = BuildStep(
                 stepBodyType, i, stepDefinition, parsed.InputLanguage, idsByStringId, parsed.Id, parsed.Version,
-                _stepErrorPolicyStore);
+                _stepErrorPolicyStore, _schemaProvider, pendingGuards);
             definition.Steps.Add(step);
         }
+
+        AppendUnmatchedOutcomeGuards(definition, pendingGuards, parsed.Id);
 
         return definition;
     }
@@ -208,8 +236,15 @@ public class SwitchyardDefinitionLoader
         IReadOnlyDictionary<string, int> idsByStringId,
         string workflowId,
         int workflowVersion,
-        IStepErrorPolicyStore stepErrorPolicyStore)
+        IStepErrorPolicyStore stepErrorPolicyStore,
+        IStepSchemaProvider schemaProvider,
+        List<PendingUnmatchedOutcomeGuard> pendingGuards)
     {
+        // Part A.1 (structural, §6) -- schema-independent, checked before anything else is built.
+        ValidateRoutingShape(stepDefinition, workflowId);
+        // Part A.3 (best-effort, §6) -- outputPath syntax, moved from first-execution to load time.
+        ValidateOutputPathSyntax(stepDefinition, workflowId);
+
         var workflowStepType = typeof(WorkflowStep<>).MakeGenericType(stepBodyType);
         var step = (WorkflowStep)Activator.CreateInstance(workflowStepType)!;
 
@@ -233,7 +268,7 @@ public class SwitchyardDefinitionLoader
 
         if (stepDefinition.Outcomes is { Count: > 0 })
         {
-            BuildBranchOutcomes(step, stepBodyType, stepDefinition, idsByStringId, workflowId);
+            BuildBranchOutcomes(step, stepBodyType, stepDefinition, idsByStringId, workflowId, schemaProvider, pendingGuards);
         }
         else if (!string.IsNullOrEmpty(stepDefinition.Next))
         {
@@ -383,14 +418,26 @@ public class SwitchyardDefinitionLoader
     /// resolver) rather than reshaping <c>SchemaStep</c>. Adds NO null-matching outcome -- this method
     /// and the leaf `next` branch in <see cref="BuildStep"/> are mutually exclusive by construction
     /// (hard constraint 1: leaf and branch step shapes stay disjoint).
+    /// <para>
+    /// Task 9b additions: validates enum-exhaustiveness (spec §6, <see cref="ValidateEnumExhaustiveness"/>)
+    /// BEFORE wiring anything, and -- when <see cref="StepDefinition.Default"/> is absent -- registers
+    /// a <see cref="PendingUnmatchedOutcomeGuard"/> instead of leaving the step with no catch-all at
+    /// all (spec §7's runtime fail-fast net; see <see cref="AppendUnmatchedOutcomeGuards"/>).
+    /// </para>
     /// </summary>
     private static void BuildBranchOutcomes(
         WorkflowStep step,
         Type stepBodyType,
         StepDefinition stepDefinition,
         IReadOnlyDictionary<string, int> idsByStringId,
-        string workflowId)
+        string workflowId,
+        IStepSchemaProvider schemaProvider,
+        List<PendingUnmatchedOutcomeGuard> pendingGuards)
     {
+        // Part A.2 (enum-exhaustiveness, §6) -- validated BEFORE any mutation of `step`, so a
+        // rejection here leaves nothing half-wired.
+        ValidateEnumExhaustiveness(schemaProvider, stepBodyType, stepDefinition, workflowId);
+
         AddConstantInput(step, stepBodyType, nameof(SchemaStep<object, object>.OutcomeFrom), stepDefinition.OutcomeFrom);
 
         // EqualityComparer<object>.Default dispatches to each element's own Equals override at
@@ -427,6 +474,13 @@ public class SwitchyardDefinitionLoader
 
         if (string.IsNullOrEmpty(stepDefinition.Default))
         {
+            // Part B (§7): no `default` -- rather than leaving this step with only value-matching
+            // outcomes (an unmatched OutcomeValue would then build NO next pointer at all, the
+            // silent-stall landmine this task exists to close), register a pending runtime fail-fast
+            // guard. AppendUnmatchedOutcomeGuards (called once, after every JSON step has been built)
+            // appends the actual synthetic step and wires the catch-all ExpressionOutcome onto `step`.
+            pendingGuards.Add(new PendingUnmatchedOutcomeGuard(
+                step, explicitValues, stepDefinition.Id, stepDefinition.OutcomeFrom!));
             return;
         }
 
@@ -487,5 +541,297 @@ public class SwitchyardDefinitionLoader
         var source = Expression.Lambda(Expression.Constant(value, typeof(object)), dataParameter);
 
         step.Inputs.Add(new MemberMapParameter(source, target));
+    }
+
+    // ------------------------------------------------------------------------------------------
+    // Task 9b -- Part A (load-time validation, §6).
+    // ------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Part A.1 (structural, schema-independent, §6). Rejects two ambiguous/nonsensical routing
+    /// shapes before anything is built: a step declaring BOTH <see cref="StepDefinition.Outcomes"/>
+    /// and <see cref="StepDefinition.Next"/> (which routing shape wins is undefined -- and per this
+    /// class's remarks a stray null-matching <c>next</c>-outcome would match every branch, every
+    /// time, not just the linear case), and a step declaring <see cref="StepDefinition.Outcomes"/>
+    /// WITHOUT <see cref="StepDefinition.OutcomeFrom"/> (nothing to route on -- and per the confirmed
+    /// Task 7 hazard, a missing <c>outcomeFrom</c> alongside a present <c>default</c> would otherwise
+    /// silently route to <c>default</c> on EVERY execution, never actually branching).
+    /// </summary>
+    private static void ValidateRoutingShape(StepDefinition stepDefinition, string workflowId)
+    {
+        var hasOutcomes = stepDefinition.Outcomes is { Count: > 0 };
+        var hasNext = !string.IsNullOrEmpty(stepDefinition.Next);
+
+        if (hasOutcomes && hasNext)
+        {
+            throw new InvalidOperationException(
+                $"Workflow '{workflowId}': step '{stepDefinition.Id}' declares both 'outcomes' and " +
+                "'next' -- a step must be either a linear leaf ('next') or a branch point " +
+                "('outcomes'), never both (ambiguous routing).");
+        }
+
+        if (hasOutcomes && string.IsNullOrEmpty(stepDefinition.OutcomeFrom))
+        {
+            throw new InvalidOperationException(
+                $"Workflow '{workflowId}': step '{stepDefinition.Id}' declares 'outcomes' without " +
+                "'outcomeFrom' -- there is nothing to route on, and a missing 'outcomeFrom' would " +
+                "otherwise silently route to 'default' (when present) on every execution rather " +
+                "than actually branching.");
+        }
+    }
+
+    private static readonly char[] InvalidOutputPathChars = { '*', '?', '[', ']', '(', ')' };
+
+    /// <summary>
+    /// Part A.3 (best-effort, §6): validates <see cref="StepDefinition.OutputPath"/>'s SYNTAX against
+    /// the same simple-dotted-location grammar <c>SchemaStep</c>'s private <c>WriteAtPath</c>/
+    /// <c>ParseSimpleLocationPath</c> enforce at RUNTIME (reimplemented locally here, same rationale
+    /// <c>StepSchema.ParseSimpleLocationPath</c> already documents for not depending on that private
+    /// method) -- moving a malformed <c>outputPath</c>'s failure from first EXECUTION to LOAD time.
+    /// </summary>
+    /// <remarks>
+    /// <b>What this does NOT check (see the task-9b report for the full accounting):</b> this is
+    /// syntax-only. It does not verify <c>outputPath</c> is semantically compatible with the step's
+    /// OUTPUT schema, because there is no such compatibility to check in the first place --
+    /// <c>outputPath</c> names WHERE in the workflow document the whole <c>TOutput</c> object gets
+    /// written (a location in the ambient document), not a path INTO the OUTPUT schema itself, so no
+    /// OUTPUT-schema property exists for it to resolve against. Nor does this (or anything else in
+    /// this loader) validate <c>inputPath</c> against the step's INPUT schema: <c>inputPath</c> is a
+    /// pluggable-language QUERY expression (JSONPath or JMESPath, filters/wildcards legitimately
+    /// allowed for reads, unlike <c>outputPath</c>'s write-location grammar) evaluated against the
+    /// ACCUMULATED workflow document built up by every preceding step's own output -- neither
+    /// <see cref="Switchyard.Workflows.Binding.IPathBinder"/> nor <see cref="IStepSchemaProvider"/>
+    /// expose a validate-only, document-shape-tracing, or example-generation API that would let this
+    /// loader check an arbitrary <c>inputPath</c> expression against the INPUT schema without
+    /// actually running it over real data (which load time, by definition, does not have).
+    /// </remarks>
+    private static void ValidateOutputPathSyntax(StepDefinition stepDefinition, string workflowId)
+    {
+        var outputPath = stepDefinition.OutputPath;
+        if (string.IsNullOrEmpty(outputPath))
+        {
+            return;
+        }
+
+        var trimmed = outputPath.Trim();
+        if (!trimmed.StartsWith('$'))
+        {
+            throw new InvalidOperationException(
+                $"Workflow '{workflowId}': step '{stepDefinition.Id}' declares outputPath " +
+                $"'{outputPath}', which is not a valid JSONPath location: it must start with '$'.");
+        }
+
+        var rest = trimmed[1..];
+        if (rest.Length == 0)
+        {
+            throw new InvalidOperationException(
+                $"Workflow '{workflowId}': step '{stepDefinition.Id}' declares outputPath " +
+                $"'{outputPath}', which selects the whole document. Omit outputPath instead of " +
+                "using '$' to merge the output at root.");
+        }
+
+        if (rest.IndexOfAny(InvalidOutputPathChars) >= 0)
+        {
+            throw new InvalidOperationException(
+                $"Workflow '{workflowId}': step '{stepDefinition.Id}' declares outputPath " +
+                $"'{outputPath}', which is not a simple JSONPath location -- filters, wildcards, and " +
+                "array indexers are query constructs and are not valid write targets.");
+        }
+
+        if (rest[0] != '.')
+        {
+            throw new InvalidOperationException(
+                $"Workflow '{workflowId}': step '{stepDefinition.Id}' declares outputPath " +
+                $"'{outputPath}', which is not a valid JSONPath location: expected '.' after '$'.");
+        }
+
+        var segments = rest.Split('.', StringSplitOptions.RemoveEmptyEntries);
+        if (segments.Length == 0)
+        {
+            throw new InvalidOperationException(
+                $"Workflow '{workflowId}': step '{stepDefinition.Id}' declares outputPath " +
+                $"'{outputPath}', which does not name any property.");
+        }
+    }
+
+    /// <summary>
+    /// Part A.2 (enum-exhaustiveness, §6 -- the user's headline feature). Calls Task 9a's
+    /// <see cref="IStepSchemaProvider.GetSchema"/> for <paramref name="stepBodyType"/>, then
+    /// <see cref="StepSchema.IsRoutingEnumStringSerialized"/> with the step's RAW <c>outputPath</c>
+    /// and <c>outcomeFrom</c> (9a relativizes internally -- see that method's own remarks for why
+    /// passing a hand-stripped path here would be wrong).
+    /// </summary>
+    /// <remarks>
+    /// Three-way branch on the result:
+    /// <list type="bullet">
+    /// <item><description>
+    /// <b>null</b> -- <c>outcomeFrom</c> does not resolve to an enum field in this step's OWN output
+    /// (non-enum routing, or it reads a field entirely outside this step's output region). SKIPS
+    /// exhaustiveness here -- it genuinely cannot be enumerated from this step's schema alone; Part
+    /// B's runtime fail-fast guard is the net for this case.
+    /// </description></item>
+    /// <item><description>
+    /// <b>false</b> -- the routing enum is NOT string-serialized (numeric at runtime, per
+    /// <c>StepSchema</c>'s remarks on THE CONSISTENCY RULE). REJECTS at load: a numeric-serialized
+    /// routing enum can never equal the JSON string <c>outcomes</c> keys workflow-core's
+    /// <c>ValueOutcome.Matches</c> compares against, so every branch would silently fall through
+    /// (to <c>default</c> if present, else the Part B guard) on EVERY execution -- a load-time reject
+    /// closes this trap before a single instance ever runs into it.
+    /// </description></item>
+    /// <item><description>
+    /// <b>true</b> -- string-serialized enum. Does full exhaustiveness via
+    /// <see cref="StepSchema.EnumValuesForOutcome"/>: every <c>outcomes</c> key must be one of the
+    /// enum's string values (REJECTS an unknown key, naming it and the allowed set), and every enum
+    /// value must be handled by an <c>outcomes</c> key OR a present <c>default</c> (REJECTS a
+    /// non-exhaustive branch with no <c>default</c>, naming the unhandled value(s) -- the
+    /// "switch-style exhaustiveness without routing in code" payoff the brief calls out).
+    /// </description></item>
+    /// </list>
+    /// </remarks>
+    private static void ValidateEnumExhaustiveness(
+        IStepSchemaProvider schemaProvider, Type stepBodyType, StepDefinition stepDefinition, string workflowId)
+    {
+        var schema = schemaProvider.GetSchema(stepBodyType);
+        var outcomeFrom = stepDefinition.OutcomeFrom!; // ValidateRoutingShape already guarantees non-empty.
+
+        var isStringEnum = schema.IsRoutingEnumStringSerialized(stepDefinition.OutputPath, outcomeFrom);
+        if (isStringEnum is null)
+        {
+            return;
+        }
+
+        if (isStringEnum == false)
+        {
+            throw new InvalidOperationException(
+                $"Workflow '{workflowId}': routing enum on step '{stepDefinition.Id}' (outcomeFrom " +
+                $"'{outcomeFrom}') must be string-serialized via StringEnumConverter to match string " +
+                "outcomes keys.");
+        }
+
+        var enumValues = schema.EnumValuesForOutcome(stepDefinition.OutputPath, outcomeFrom)!;
+        var enumValueSet = new HashSet<string>(enumValues, StringComparer.Ordinal);
+
+        var unknownKeys = stepDefinition.Outcomes!.Keys.Where(key => !enumValueSet.Contains(key)).ToList();
+        if (unknownKeys.Count > 0)
+        {
+            throw new InvalidOperationException(
+                $"Workflow '{workflowId}': step '{stepDefinition.Id}' declares outcomes key(s) " +
+                $"'{string.Join("', '", unknownKeys)}', which are not valid values of the routing " +
+                $"enum resolved from outcomeFrom '{outcomeFrom}' (allowed: " +
+                $"'{string.Join("', '", enumValues)}').");
+        }
+
+        if (!string.IsNullOrEmpty(stepDefinition.Default))
+        {
+            // A default fallback covers every value not explicitly keyed -- exhaustiveness is not
+            // required (spec §9.1/§7: default is a legitimate catch-all, not just a v1 stopgap).
+            return;
+        }
+
+        var unhandled = enumValues.Where(value => !stepDefinition.Outcomes!.ContainsKey(value)).ToList();
+        if (unhandled.Count > 0)
+        {
+            throw new InvalidOperationException(
+                $"Workflow '{workflowId}': step '{stepDefinition.Id}' does not handle routing enum " +
+                $"value(s) '{string.Join("', '", unhandled)}' via 'outcomes' and declares no " +
+                "'default'. Add an 'outcomes' entry for each remaining value, or a 'default' " +
+                "fallback, to make this branch exhaustive.");
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------
+    // Task 9b -- Part B (runtime unmatched-outcome fail-fast, §7).
+    // ------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// One branching step (already built, with its value-matching <see cref="ValueOutcome"/>s
+    /// already wired) that declared NO <see cref="StepDefinition.Default"/> -- collected by
+    /// <see cref="BuildBranchOutcomes"/> and consumed once, after every JSON-declared step has been
+    /// built, by <see cref="AppendUnmatchedOutcomeGuards"/>.
+    /// </summary>
+    /// <param name="OriginStep">The already-built <see cref="WorkflowStep"/> to append the catch-all onto.</param>
+    /// <param name="ExplicitValues">
+    /// The SAME <see cref="HashSet{T}"/> instance <see cref="BuildBranchOutcomes"/> populated while
+    /// building <paramref name="OriginStep"/>'s value-matching outcomes -- captured by reference into
+    /// the guard's <see cref="ExpressionOutcome{TData}"/> predicate exactly like the native
+    /// <c>default</c> fallback's own predicate does (see this class's remarks).
+    /// </param>
+    /// <param name="OriginStepId">The origin step's JSON id -- for the guard's diagnostic message.</param>
+    /// <param name="OutcomeFromExpression">The origin step's raw <c>outcomeFrom</c> -- ditto.</param>
+    private sealed record PendingUnmatchedOutcomeGuard(
+        WorkflowStep OriginStep, HashSet<object> ExplicitValues, string OriginStepId, string OutcomeFromExpression);
+
+    /// <summary>
+    /// Part B's runtime fail-fast mechanism (spec §7): for every <see cref="PendingUnmatchedOutcomeGuard"/>
+    /// registered while building the workflow's steps (one per branching step with no <c>default</c>),
+    /// appends a synthetic <see cref="UnmatchedOutcomeGuardStep"/> to <paramref name="definition"/>
+    /// (sequential int ids starting right after every JSON-declared step's id, so they can never
+    /// collide) and wires a native NOT-any-explicit-key <c>ExpressionOutcome&lt;object&gt;</c> from the
+    /// origin step onto it -- the SAME "constant predicate, no engine-side resolver" shape
+    /// <see cref="BuildBranchOutcomes"/> already uses for an explicit <c>default</c>, just targeting a
+    /// step that unconditionally throws instead of a JSON-declared target.
+    /// </summary>
+    /// <remarks>
+    /// This is the chosen mechanism, and the "hybrid" the brief invites: Part A's enum-exhaustiveness
+    /// check (<see cref="ValidateEnumExhaustiveness"/>) already REJECTS a non-exhaustive string-enum
+    /// branch with no <c>default</c> at LOAD time -- so by the time this method runs, the only
+    /// no-<c>default</c> branches left standing are (a) non-enum/dynamic routing, which cannot be
+    /// validated for exhaustiveness at load at all, and (b) enum-exhaustive branches, where this guard
+    /// is pure defense-in-depth (e.g. a typo'd/out-of-region <c>outcomeFrom</c> that resolves to
+    /// <c>null</c> at runtime despite the schema being exhaustive over the enum's declared values --
+    /// null is never one of a C# enum's own values, so it is never "handled" by the exhaustiveness
+    /// check, and per this method's remarks it is in NO explicit outcomes key either). Both cases route
+    /// here rather than building no next pointer at all. <see cref="UnmatchedOutcomeGuardStep"/>'s own
+    /// <see cref="WorkflowStep.ErrorBehavior"/> is forced to <see cref="WorkflowErrorHandling.Terminate"/>
+    /// below (native workflow-core's own default is uncapped <c>Retry</c>, ADR-0008's trap) -- so
+    /// throwing here reliably ends the INSTANCE in <see cref="WorkflowStatus.Terminated"/>, never a
+    /// silent stall and never an infinite retry loop.
+    /// </remarks>
+    private static void AppendUnmatchedOutcomeGuards(
+        WorkflowDefinition definition, List<PendingUnmatchedOutcomeGuard> pendingGuards, string workflowId)
+    {
+        var nextIntId = definition.Steps.Count;
+
+        foreach (var guard in pendingGuards)
+        {
+            var guardStepType = typeof(WorkflowStep<>).MakeGenericType(typeof(UnmatchedOutcomeGuardStep));
+            var guardStep = (WorkflowStep)Activator.CreateInstance(guardStepType)!;
+
+            var guardIntId = nextIntId++;
+            var guardName = $"$$unmatched-outcome-guard::{guard.OriginStepId}";
+
+            guardStep.Id = guardIntId;
+            guardStep.Name = guardName;
+            guardStep.ExternalId = guardName;
+
+            // Never leave this at workflow-core's own default (uncapped Retry, ADR-0008's trap) --
+            // this guard's entire point is to error the INSTANCE once, not stall it or retry forever.
+            guardStep.ErrorBehavior = WorkflowErrorHandling.Terminate;
+
+            AddConstantInput(
+                guardStep, typeof(UnmatchedOutcomeGuardStep), nameof(UnmatchedOutcomeGuardStep.WorkflowId), workflowId);
+            AddConstantInput(
+                guardStep, typeof(UnmatchedOutcomeGuardStep), nameof(UnmatchedOutcomeGuardStep.OriginStepId),
+                guard.OriginStepId);
+            AddConstantInput(
+                guardStep, typeof(UnmatchedOutcomeGuardStep), nameof(UnmatchedOutcomeGuardStep.OutcomeFromExpression),
+                guard.OutcomeFromExpression);
+
+            definition.Steps.Add(guardStep);
+
+            // Same closure-captured-predicate shape as the native `default` fallback in
+            // BuildBranchOutcomes -- matches any OutcomeValue (including null, per this method's
+            // remarks) that is not one of the origin step's explicit outcomes keys.
+            var explicitValues = guard.ExplicitValues;
+            Expression<Func<object, object, bool>> guardPredicate =
+                (data, outcomeValue) => !explicitValues.Contains(outcomeValue);
+
+            guard.OriginStep.Outcomes.Add(new ExpressionOutcome<object>(guardPredicate)
+            {
+                NextStep = guardIntId,
+                ExternalNextStepId = guardName,
+                Label = "unmatched-outcome-guard",
+            });
+        }
     }
 }

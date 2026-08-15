@@ -9,6 +9,7 @@ using Switchyard.Workflows.Binding;
 using Switchyard.Workflows.ErrorHandling;
 using Switchyard.Workflows.Loading;
 using Switchyard.Workflows.Persistence;
+using Switchyard.Workflows.Schemas;
 using Switchyard.Workflows.Steps;
 using WorkflowCore.Interface;
 using WorkflowCore.Models;
@@ -98,6 +99,9 @@ public class ErrorHandlingTests : IClassFixture<MongoFixture>
         });
         services.AddSingleton(registry);
         services.AddSingleton(stepTypes);
+        // Task 9a's Minor M1 handoff: register IStepSchemaProvider in the test hosts' ServiceCollection
+        // too, even though this loader is constructed directly (not DI-resolved) in these tests.
+        services.AddSingleton<IStepSchemaProvider>(new StepSchemaProvider());
         foreach (var stepBodyType in stepBodyTypes)
         {
             services.AddTransient(stepBodyType);
@@ -229,7 +233,7 @@ public class ErrorHandlingTests : IClassFixture<MongoFixture>
         var workflowRegistry = provider.GetRequiredService<IWorkflowRegistry>();
         var persistence = provider.GetRequiredService<IPersistenceProvider>();
 
-        var loader = new SwitchyardDefinitionLoader(stepTypes, policyStore);
+        var loader = new SwitchyardDefinitionLoader(stepTypes, policyStore, new StepSchemaProvider());
         var definition = loader.Load(MaxRetriesSuspendJson);
         workflowRegistry.RegisterWorkflow(definition);
 
@@ -309,7 +313,7 @@ public class ErrorHandlingTests : IClassFixture<MongoFixture>
         var workflowRegistry = provider.GetRequiredService<IWorkflowRegistry>();
         var persistence = provider.GetRequiredService<IPersistenceProvider>();
 
-        var loader = new SwitchyardDefinitionLoader(stepTypes, policyStore);
+        var loader = new SwitchyardDefinitionLoader(stepTypes, policyStore, new StepSchemaProvider());
         var definition = loader.Load(MaxRetriesTerminateJson);
         workflowRegistry.RegisterWorkflow(definition);
 
@@ -385,7 +389,7 @@ public class ErrorHandlingTests : IClassFixture<MongoFixture>
         var workflowRegistry = provider.GetRequiredService<IWorkflowRegistry>();
         var persistence = provider.GetRequiredService<IPersistenceProvider>();
 
-        var loader = new SwitchyardDefinitionLoader(stepTypes, policyStore);
+        var loader = new SwitchyardDefinitionLoader(stepTypes, policyStore, new StepSchemaProvider());
         var definition = loader.Load(MaxRetriesCompensateJson);
         workflowRegistry.RegisterWorkflow(definition);
 
@@ -462,7 +466,7 @@ public class ErrorHandlingTests : IClassFixture<MongoFixture>
         var workflowRegistry = provider.GetRequiredService<IWorkflowRegistry>();
         var persistence = provider.GetRequiredService<IPersistenceProvider>();
 
-        var loader = new SwitchyardDefinitionLoader(stepTypes, new StepErrorPolicyStore());
+        var loader = new SwitchyardDefinitionLoader(stepTypes, new StepErrorPolicyStore(), new StepSchemaProvider());
         var definition = loader.Load(TerminateJson);
         workflowRegistry.RegisterWorkflow(definition);
 
@@ -518,7 +522,7 @@ public class ErrorHandlingTests : IClassFixture<MongoFixture>
         var workflowRegistry = provider.GetRequiredService<IWorkflowRegistry>();
         var persistence = provider.GetRequiredService<IPersistenceProvider>();
 
-        var loader = new SwitchyardDefinitionLoader(stepTypes, new StepErrorPolicyStore());
+        var loader = new SwitchyardDefinitionLoader(stepTypes, new StepErrorPolicyStore(), new StepSchemaProvider());
         var definition = loader.Load(CompensateJson);
         workflowRegistry.RegisterWorkflow(definition);
 

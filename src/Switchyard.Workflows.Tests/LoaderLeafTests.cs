@@ -11,6 +11,7 @@ using Switchyard.Workflows.Binding;
 using Switchyard.Workflows.ErrorHandling;
 using Switchyard.Workflows.Loading;
 using Switchyard.Workflows.Persistence;
+using Switchyard.Workflows.Schemas;
 using Switchyard.Workflows.Steps;
 using WorkflowCore.Interface;
 using WorkflowCore.Models;
@@ -69,6 +70,9 @@ public class LoaderLeafTests : IClassFixture<MongoFixture>
         });
         services.AddSingleton(registry);
         services.AddSingleton(stepTypes);
+        // Task 9a's Minor M1 handoff: register IStepSchemaProvider in the test hosts' ServiceCollection
+        // too, even though this loader is constructed directly (not DI-resolved) in these tests.
+        services.AddSingleton<IStepSchemaProvider>(new StepSchemaProvider());
         foreach (var stepBodyType in stepBodyTypes)
         {
             services.AddTransient(stepBodyType);
@@ -157,7 +161,7 @@ public class LoaderLeafTests : IClassFixture<MongoFixture>
         var workflowRegistry = provider.GetRequiredService<IWorkflowRegistry>();
         var persistence = provider.GetRequiredService<IPersistenceProvider>();
 
-        var loader = new SwitchyardDefinitionLoader(stepTypes, new StepErrorPolicyStore());
+        var loader = new SwitchyardDefinitionLoader(stepTypes, new StepErrorPolicyStore(), new StepSchemaProvider());
         var definition = loader.Load(json);
 
         workflowRegistry.RegisterWorkflow(definition);
@@ -220,7 +224,7 @@ public class LoaderLeafTests : IClassFixture<MongoFixture>
         """;
 
         var stepTypes = new StepTypeRegistry(new Dictionary<string, Type>());
-        var loader = new SwitchyardDefinitionLoader(stepTypes, new StepErrorPolicyStore());
+        var loader = new SwitchyardDefinitionLoader(stepTypes, new StepErrorPolicyStore(), new StepSchemaProvider());
 
         var act = () => loader.Load(json);
 
@@ -246,7 +250,7 @@ public class LoaderLeafTests : IClassFixture<MongoFixture>
             ["compute-sum"] = typeof(ComputeSumStep),
             ["double-sum"] = typeof(DoubleSumStep),
         });
-        var loader = new SwitchyardDefinitionLoader(stepTypes, new StepErrorPolicyStore());
+        var loader = new SwitchyardDefinitionLoader(stepTypes, new StepErrorPolicyStore(), new StepSchemaProvider());
 
         var act = () => loader.Load(json);
 
@@ -276,7 +280,7 @@ public class LoaderLeafTests : IClassFixture<MongoFixture>
         {
             ["compute-sum"] = typeof(ComputeSumStep),
         });
-        var loader = new SwitchyardDefinitionLoader(stepTypes, new StepErrorPolicyStore());
+        var loader = new SwitchyardDefinitionLoader(stepTypes, new StepErrorPolicyStore(), new StepSchemaProvider());
 
         var act = () => loader.Load(json);
 
@@ -301,7 +305,7 @@ public class LoaderLeafTests : IClassFixture<MongoFixture>
         {
             ["compute-sum"] = typeof(ComputeSumStep),
         });
-        var loader = new SwitchyardDefinitionLoader(stepTypes, new StepErrorPolicyStore());
+        var loader = new SwitchyardDefinitionLoader(stepTypes, new StepErrorPolicyStore(), new StepSchemaProvider());
 
         var act = () => loader.Load(json);
 
