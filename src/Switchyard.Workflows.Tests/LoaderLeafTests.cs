@@ -8,6 +8,7 @@ using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Newtonsoft.Json.Linq;
 using Switchyard.Workflows.Binding;
+using Switchyard.Workflows.ErrorHandling;
 using Switchyard.Workflows.Loading;
 using Switchyard.Workflows.Persistence;
 using Switchyard.Workflows.Steps;
@@ -156,7 +157,7 @@ public class LoaderLeafTests : IClassFixture<MongoFixture>
         var workflowRegistry = provider.GetRequiredService<IWorkflowRegistry>();
         var persistence = provider.GetRequiredService<IPersistenceProvider>();
 
-        var loader = new SwitchyardDefinitionLoader(stepTypes);
+        var loader = new SwitchyardDefinitionLoader(stepTypes, new StepErrorPolicyStore());
         var definition = loader.Load(json);
 
         workflowRegistry.RegisterWorkflow(definition);
@@ -219,7 +220,7 @@ public class LoaderLeafTests : IClassFixture<MongoFixture>
         """;
 
         var stepTypes = new StepTypeRegistry(new Dictionary<string, Type>());
-        var loader = new SwitchyardDefinitionLoader(stepTypes);
+        var loader = new SwitchyardDefinitionLoader(stepTypes, new StepErrorPolicyStore());
 
         var act = () => loader.Load(json);
 
@@ -245,7 +246,7 @@ public class LoaderLeafTests : IClassFixture<MongoFixture>
             ["compute-sum"] = typeof(ComputeSumStep),
             ["double-sum"] = typeof(DoubleSumStep),
         });
-        var loader = new SwitchyardDefinitionLoader(stepTypes);
+        var loader = new SwitchyardDefinitionLoader(stepTypes, new StepErrorPolicyStore());
 
         var act = () => loader.Load(json);
 
@@ -275,7 +276,7 @@ public class LoaderLeafTests : IClassFixture<MongoFixture>
         {
             ["compute-sum"] = typeof(ComputeSumStep),
         });
-        var loader = new SwitchyardDefinitionLoader(stepTypes);
+        var loader = new SwitchyardDefinitionLoader(stepTypes, new StepErrorPolicyStore());
 
         var act = () => loader.Load(json);
 
@@ -300,7 +301,7 @@ public class LoaderLeafTests : IClassFixture<MongoFixture>
         {
             ["compute-sum"] = typeof(ComputeSumStep),
         });
-        var loader = new SwitchyardDefinitionLoader(stepTypes);
+        var loader = new SwitchyardDefinitionLoader(stepTypes, new StepErrorPolicyStore());
 
         var act = () => loader.Load(json);
 

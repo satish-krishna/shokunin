@@ -5,6 +5,7 @@ using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Newtonsoft.Json.Linq;
 using Switchyard.Workflows.Binding;
+using Switchyard.Workflows.ErrorHandling;
 using Switchyard.Workflows.Loading;
 using Switchyard.Workflows.Persistence;
 using Switchyard.Workflows.Steps;
@@ -214,7 +215,7 @@ public class LoaderBranchingTests : IClassFixture<MongoFixture>
         var workflowRegistry = provider.GetRequiredService<IWorkflowRegistry>();
         var persistence = provider.GetRequiredService<IPersistenceProvider>();
 
-        var loader = new SwitchyardDefinitionLoader(stepTypes);
+        var loader = new SwitchyardDefinitionLoader(stepTypes, new StepErrorPolicyStore());
         var definition = loader.Load(BranchingJson);
 
         // Idempotent-ish across the three [InlineData] cases within one test class instance run:

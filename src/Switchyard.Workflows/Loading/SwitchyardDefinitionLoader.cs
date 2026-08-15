@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq.Expressions;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
+using Switchyard.Workflows.ErrorHandling;
 using Switchyard.Workflows.Steps;
 using WorkflowCore.Models;
 
@@ -109,10 +110,23 @@ namespace Switchyard.Workflows.Loading;
 public class SwitchyardDefinitionLoader
 {
     private readonly IStepTypeRegistry _stepTypes;
+    private readonly IStepErrorPolicyStore _stepErrorPolicyStore;
 
-    public SwitchyardDefinitionLoader(IStepTypeRegistry stepTypes)
+    /// <summary>
+    /// <paramref name="stepErrorPolicyStore"/> is REQUIRED, not optional -- Task 8 Part 2's
+    /// engine-enforced <c>maxRetries</c> cap (ADR-0008) has no native Workflow-Core home to live in
+    /// (<see cref="WorkflowStep"/> has no <c>MaxRetries</c>/<c>OnExhausted</c> property), so
+    /// <see cref="Load"/> writes any step's <c>onError.maxRetries</c> policy here as it parses. A
+    /// nullable/optional store would let a workflow declare <c>maxRetries</c> and have it silently
+    /// ignored with no store to write it into -- exactly the "silent no-op" this constructor refuses
+    /// to allow. See <see cref="Switchyard.Workflows.ErrorHandling.StepErrorPolicyEnforcer"/> for the
+    /// runtime reader (a host-attached <c>IWorkflowHost.OnStepError</c> subscriber -- this loader
+    /// never touches an <c>IWorkflowHost</c> itself, per ADR-0001).
+    /// </summary>
+    public SwitchyardDefinitionLoader(IStepTypeRegistry stepTypes, IStepErrorPolicyStore stepErrorPolicyStore)
     {
         _stepTypes = stepTypes ?? throw new ArgumentNullException(nameof(stepTypes));
+        _stepErrorPolicyStore = stepErrorPolicyStore ?? throw new ArgumentNullException(nameof(stepErrorPolicyStore));
     }
 
     /// <summary>
@@ -167,7 +181,9 @@ public class SwitchyardDefinitionLoader
             var stepDefinition = parsed.Steps[i];
             var stepBodyType = _stepTypes.Resolve(stepDefinition.StepType);
 
-            var step = BuildStep(stepBodyType, i, stepDefinition, parsed.InputLanguage, idsByStringId, parsed.Id);
+            var step = BuildStep(
+                stepBodyType, i, stepDefinition, parsed.InputLanguage, idsByStringId, parsed.Id, parsed.Version,
+                _stepErrorPolicyStore);
             definition.Steps.Add(step);
         }
 
@@ -190,7 +206,9 @@ public class SwitchyardDefinitionLoader
         StepDefinition stepDefinition,
         string? workflowInputLanguage,
         IReadOnlyDictionary<string, int> idsByStringId,
-        string workflowId)
+        string workflowId,
+        int workflowVersion,
+        IStepErrorPolicyStore stepErrorPolicyStore)
     {
         var workflowStepType = typeof(WorkflowStep<>).MakeGenericType(stepBodyType);
         var step = (WorkflowStep)Activator.CreateInstance(workflowStepType)!;
@@ -210,7 +228,7 @@ public class SwitchyardDefinitionLoader
 
         if (stepDefinition.OnError is not null)
         {
-            ApplyOnError(step, stepDefinition, idsByStringId, workflowId);
+            ApplyOnError(step, intId, stepDefinition, idsByStringId, workflowId, workflowVersion, stepErrorPolicyStore);
         }
 
         if (stepDefinition.Outcomes is { Count: > 0 })
@@ -253,24 +271,30 @@ public class SwitchyardDefinitionLoader
     /// (<c>WorkflowCore.Models.WorkflowStep</c>, WorkflowCore.dll 3.14.0, ilspycmd) confirms it is a
     /// plain <c>int?</c>, exactly like <c>IStepOutcome.NextStep</c>).
     /// <para>
-    /// Deliberately does NOT enforce <see cref="OnErrorDefinition.MaxRetries"/>/
-    /// <see cref="OnErrorDefinition.OnExhausted"/> -- decompiling
-    /// <c>WorkflowCore.Services.ErrorHandlers.RetryHandler.Handle</c> confirms native <c>Retry</c> is
-    /// uncapped (it only increments <c>ExecutionPointer.RetryCount</c> and sets <c>SleepUntil</c>;
-    /// there is no cap check anywhere in the native retry path), matching ADR-0008. Capping requires a
-    /// seam OUTSIDE this loader (a step body cannot suspend/terminate the workflow from inside
-    /// <c>RunAsync</c> -- confirmed by decompiling <c>WorkflowCore.Models.ExecutionResult</c>: its only
-    /// factory methods are <c>Next</c>/<c>Outcome</c>/<c>Persist</c>/<c>Branch</c>/<c>Sleep</c>/
-    /// <c>WaitForEvent</c>/<c>WaitForActivity</c> -- none of which reach <c>WorkflowInstance.Status</c>).
-    /// This is the task-8 gate: see the task-8 report for the decompiled seam candidates and the
-    /// pending ruling.
+    /// Task 8 Part 2 -- the engine-enforced <c>maxRetries</c> cap (ADR-0008, gate cleared): when
+    /// <paramref name="stepDefinition"/> declares <c>behavior: retry</c> AND a <c>maxRetries</c>, this
+    /// also writes a <see cref="StepErrorPolicy"/> into <paramref name="stepErrorPolicyStore"/> keyed
+    /// by <c>(workflowId, workflowVersion, intId)</c> -- native <see cref="WorkflowStep"/> has no
+    /// <c>MaxRetries</c>/<c>OnExhausted</c> property to carry this on (decompile-confirmed: its only
+    /// error-related members are <c>ErrorBehavior</c>/<c>RetryInterval</c>/<c>CompensationStepId</c>),
+    /// so the cap lives in this app-registered store instead, read back at runtime by
+    /// <see cref="Switchyard.Workflows.ErrorHandling.StepErrorPolicyEnforcer"/> from a host-attached
+    /// <c>IWorkflowHost.OnStepError</c> subscription (this loader itself still never touches a host,
+    /// per ADR-0001). <c>onExhausted</c> defaults to <see cref="WorkflowErrorHandling.Suspend"/> per
+    /// spec §4.2 and is fail-fast validated against <c>suspend</c>/<c>terminate</c>/<c>compensate</c>
+    /// (never <c>retry</c> -- that would be a cap escalating back into the very thing it caps).
+    /// <c>onExhausted: compensate</c> reuses <c>compensateWith</c> (v1 has only one compensation
+    /// target per step) and fails fast if it's absent.
     /// </para>
     /// </summary>
     private static void ApplyOnError(
         WorkflowStep step,
+        int intId,
         StepDefinition stepDefinition,
         IReadOnlyDictionary<string, int> idsByStringId,
-        string workflowId)
+        string workflowId,
+        int workflowVersion,
+        IStepErrorPolicyStore stepErrorPolicyStore)
     {
         var onError = stepDefinition.OnError!;
 
@@ -284,19 +308,68 @@ public class SwitchyardDefinitionLoader
         step.ErrorBehavior = behavior;
         step.RetryInterval = onError.RetryInterval;
 
-        if (string.IsNullOrEmpty(onError.CompensateWith))
+        int? compensateIntId = null;
+        if (!string.IsNullOrEmpty(onError.CompensateWith))
+        {
+            if (!idsByStringId.TryGetValue(onError.CompensateWith, out var resolvedCompensateIntId))
+            {
+                throw new InvalidOperationException(
+                    $"Workflow '{workflowId}': step '{stepDefinition.Id}' declares onError.compensateWith " +
+                    $"'{onError.CompensateWith}', which does not match any step id in this workflow.");
+            }
+
+            compensateIntId = resolvedCompensateIntId;
+            step.CompensationStepId = compensateIntId;
+        }
+
+        if (behavior != WorkflowErrorHandling.Retry || !onError.MaxRetries.HasValue)
         {
             return;
         }
 
-        if (!idsByStringId.TryGetValue(onError.CompensateWith, out var compensateIntId))
+        var onExhausted = ParseOnExhausted(onError.OnExhausted, stepDefinition, workflowId);
+
+        int? exhaustedCompensationStepId = null;
+        if (onExhausted == WorkflowErrorHandling.Compensate)
         {
-            throw new InvalidOperationException(
-                $"Workflow '{workflowId}': step '{stepDefinition.Id}' declares onError.compensateWith " +
-                $"'{onError.CompensateWith}', which does not match any step id in this workflow.");
+            if (compensateIntId is null)
+            {
+                throw new InvalidOperationException(
+                    $"Workflow '{workflowId}': step '{stepDefinition.Id}' declares onError.onExhausted " +
+                    "'compensate' but no onError.compensateWith target to compensate with.");
+            }
+
+            exhaustedCompensationStepId = compensateIntId;
         }
 
-        step.CompensationStepId = compensateIntId;
+        stepErrorPolicyStore.Set(
+            workflowId, workflowVersion, intId,
+            new StepErrorPolicy(onError.MaxRetries.Value, onExhausted, exhaustedCompensationStepId));
+    }
+
+    /// <summary>
+    /// Resolves <c>onError.onExhausted</c> (spec §4.2) -- null/empty defaults to
+    /// <see cref="WorkflowErrorHandling.Suspend"/>; otherwise fail-fast parses it, rejecting
+    /// <see cref="WorkflowErrorHandling.Retry"/> (not one of the spec's three valid onExhausted
+    /// values) as clearly as an unrecognized string.
+    /// </summary>
+    private static WorkflowErrorHandling ParseOnExhausted(
+        string? rawOnExhausted, StepDefinition stepDefinition, string workflowId)
+    {
+        if (string.IsNullOrEmpty(rawOnExhausted))
+        {
+            return WorkflowErrorHandling.Suspend;
+        }
+
+        if (!Enum.TryParse<WorkflowErrorHandling>(rawOnExhausted, ignoreCase: true, out var onExhausted)
+            || onExhausted == WorkflowErrorHandling.Retry)
+        {
+            throw new InvalidOperationException(
+                $"Workflow '{workflowId}': step '{stepDefinition.Id}' declares onError.onExhausted " +
+                $"'{rawOnExhausted}', which is not one of suspend/terminate/compensate.");
+        }
+
+        return onExhausted;
     }
 
     /// <summary>
