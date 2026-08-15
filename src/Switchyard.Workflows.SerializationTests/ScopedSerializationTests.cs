@@ -6,12 +6,12 @@ using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Newtonsoft.Json.Linq;
-using Switchyard.Persistence;
+using Switchyard.Workflows.Persistence;
 using WorkflowCore.Interface;
 using WorkflowCore.Models;
 using Xunit;
 
-namespace Switchyard.SerializationTests;
+namespace Switchyard.Workflows.SerializationTests;
 
 /// <summary>
 /// A SEPARATE test assembly/process for anything that calls
@@ -24,7 +24,7 @@ namespace Switchyard.SerializationTests;
 /// permanent for the life of the process. Ported ported the reference spike's finding
 /// (<c>WorkflowBinding.Spike.ScopedTests</c>) directly: a separate test PROJECT is a separate compiled
 /// assembly, and <c>dotnet test</c> runs each test assembly in its own OS process (its own VSTest
-/// host), so this class's registration can never collide with <c>Switchyard.Tests</c>'s stock,
+/// host), so this class's registration can never collide with <c>Switchyard.Workflows.Tests</c>'s stock,
 /// zero-custom-registration Mongo tests, regardless of run order. No <c>ITestCollectionOrderer</c>,
 /// <c>[Collection]</c>, or <c>DisableTestParallelization</c> band-aid is needed for this reason.
 /// </para>

@@ -8,7 +8,7 @@ using WorkflowCore.Interface;
 using WorkflowCore.Models;
 using Xunit;
 
-namespace Switchyard.Tests;
+namespace Switchyard.Workflows.Tests;
 
 /// <summary>
 /// THE RISK GATE (spec §9.2 / v1-loader plan Task 2): proves that a <see cref="WorkflowDefinition"/>

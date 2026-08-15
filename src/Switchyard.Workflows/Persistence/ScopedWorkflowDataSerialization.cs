@@ -8,7 +8,7 @@ using Newtonsoft.Json.Linq;
 using WorkflowCore.Models;
 using WorkflowCore.Persistence.MongoDB.Services;
 
-namespace Switchyard.Persistence;
+namespace Switchyard.Workflows.Persistence;
 
 /// <summary>
 /// Scopes <see cref="JObjectBsonSerializer"/> to <see cref="WorkflowInstance.Data"/> ONLY, via a
@@ -18,7 +18,7 @@ namespace Switchyard.Persistence;
 /// <c>MongoDB.Bson.BsonDefaults.DynamicDocumentSerializer</c> default (unlike the spike's OTHER,
 /// deliberately-not-ported variant, <c>BindingSerializerRegistration</c>), so other Mongo document
 /// shapes in this same process keep the driver's stock decoding behavior -- proved by
-/// <c>Switchyard.SerializationTests.ScopedSerializationTests.Other_mongo_documents_are_unaffected_by_the_scope</c>.
+/// <c>Switchyard.Workflows.SerializationTests.ScopedSerializationTests.Other_mongo_documents_are_unaffected_by_the_scope</c>.
 ///
 /// <para>
 /// <b>THE CRUX -- confirmed in the reference spike by decompiling WorkflowCore.Persistence.MongoDB.dll
@@ -89,7 +89,7 @@ namespace Switchyard.Persistence;
 /// <c>BsonDefaults.DynamicDocumentSerializer</c> is never touched by this class, so any OTHER Mongo
 /// document type in the same process -- e.g. an unrelated collection with an <c>object</c>-typed
 /// field -- keeps the driver's stock "decode as the driver default" behavior. See
-/// <c>Switchyard.SerializationTests.ScopedSerializationTests.Other_mongo_documents_are_unaffected_by_the_scope</c>
+/// <c>Switchyard.Workflows.SerializationTests.ScopedSerializationTests.Other_mongo_documents_are_unaffected_by_the_scope</c>
 /// for the proof.
 /// </para>
 /// </summary>

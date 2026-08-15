@@ -19,10 +19,19 @@
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="9.0.0" />
     <PackageReference Include="Microsoft.Extensions.Logging" Version="9.0.0" />
+    <PackageReference Include="WorkflowCore.DSL" Version="3.14.0" />
+
+    <!--
+      CVE-2024-51417 (GHSA-4cv2-4hjh-77rx, HIGH): WorkflowCore.DSL 3.14.0 transitively pulls
+      System.Linq.Dynamic.Core 1.3.0, which is vulnerable. This explicit override forces the
+      resolved version to 1.6.0 (the fix). DslCompatTests proves the DSL still runs correctly
+      under this override, per section 9.3 of the design spec.
+    -->
+    <PackageReference Include="System.Linq.Dynamic.Core" Version="1.6.0" />
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\Switchyard\Switchyard.csproj" />
+    <ProjectReference Include="..\Switchyard.Workflows\Switchyard.Workflows.csproj" />
   </ItemGroup>
 
 </Project>

@@ -8,14 +8,14 @@ using WorkflowCore.Models;
 using WorkflowCore.Services.DefinitionStorage;
 using Xunit;
 
-namespace Switchyard.Tests;
+namespace Switchyard.Workflows.Tests;
 
 /// <summary>
 /// Proves spec §9.3: WorkflowCore.DSL 3.14.0's <c>IDefinitionLoader</c> still loads and runs a
 /// JSON-sourced workflow definition when <c>System.Linq.Dynamic.Core</c> — a package the DSL
 /// transitively depends on at 1.3.0, and evaluates every scalar <c>Inputs</c> value through — is
 /// forced to 1.6.0 (the CVE-2024-51417 fix) via an explicit <c>PackageReference</c> override in
-/// <c>Switchyard.Tests.csproj</c>. Switchyard's real loader (later tasks) bypasses dynamic-LINQ
+/// <c>Switchyard.Workflows.Tests.csproj</c>. Switchyard's real loader (later tasks) bypasses dynamic-LINQ
 /// entirely, but the DSL itself is kept for control structures, so this coexistence must hold.
 ///
 /// <para>
@@ -44,7 +44,7 @@ public class DslCompatTests
       "Steps": [
         {
           "Id": "Step1",
-          "StepType": "Switchyard.Tests.TrivialLeafStep, Switchyard.Tests"
+          "StepType": "Switchyard.Workflows.Tests.TrivialLeafStep, Switchyard.Workflows.Tests"
         }
       ]
     }

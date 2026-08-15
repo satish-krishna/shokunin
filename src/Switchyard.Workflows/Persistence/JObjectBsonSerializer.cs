@@ -5,7 +5,7 @@ using MongoDB.Bson.Serialization.Serializers;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
-namespace Switchyard.Persistence;
+namespace Switchyard.Workflows.Persistence;
 
 /// <summary>
 /// Round-trips a Newtonsoft <see cref="JObject"/> through BSON. Ported from

@@ -2,7 +2,7 @@ using System;
 using System.Threading.Tasks;
 using Xunit;
 
-namespace Switchyard.Tests;
+namespace Switchyard.Workflows.Tests;
 
 /// <summary>
 /// Ported from <c>D:\Repos\workflow-binding-spike\src\WorkflowBinding.Spike.Tests\MongoFixture.cs</c>.

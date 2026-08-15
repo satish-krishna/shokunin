@@ -4,7 +4,7 @@ using MongoDB.Bson;
 using MongoDB.Driver;
 using Xunit;
 
-namespace Switchyard.Tests;
+namespace Switchyard.Workflows.Tests;
 
 /// <summary>
 /// Proves the EphemeralMongo-backed <see cref="MongoFixture"/> stands up a reachable mongod (single-
