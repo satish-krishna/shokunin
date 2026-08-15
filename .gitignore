@@ -2,3 +2,5 @@ bin/
 obj/
 .superpowers/
 *.user
+/.idea
+*.DotSettings

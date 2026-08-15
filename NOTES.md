@@ -1,0 +1,51 @@
+# Switchyard.Workflows — v1 Loader Notes
+
+Switchyard.Workflows is a schema-driven orchestration engine library built on **unmodified workflow-core 3.14.0** (no fork — every customization goes through public extension points). It replaces `WorkflowCore.DSL` with a custom JSON-to-`WorkflowDefinition` loader in which the workflow data is a Newtonsoft `JObject` and every step binds typed DTOs over it through declared JSON schemas and path expressions.
+
+The load-bearing decisions are recorded as ADRs in `docs/adr/` (0000-0009); the format is specified in `docs/superpowers/specs/2026-08-15-schema-binding-definition-format-design.md`.
+
+## What v1 proves (all on unmodified workflow-core, no fork)
+
+- **JObject-as-Data** persisted through the stock Mongo provider via a serializer **scoped to `WorkflowInstance.Data` only** — no process-wide blast radius (ADR-0003, ADR-0006).
+- **Custom JSON loader** — no DSL, no dynamic-LINQ, no quoted-string inputs — building `WorkflowDefinition` programmatically with constant-expression `Inputs` (ADR-0004; Task 6).
+- **Routing** — leaf (linear `next`) and branching (`outcomes` / `outcomeFrom` / `default`) via workflow-core's native `Outcomes`: `ValueOutcome` per key plus an `ExpressionOutcome` fallback for `default` (ADR-0007; Tasks 6-7).
+- **Path binding** — JSONPath / JMESPath through a DI binder registry, workflow-level `inputLanguage` (default jsonpath), **no LINQ binder**; the JMESPath binder is stateless (ADR-0005; Task 4).
+- **Step-owned schemas** — input/output JSON schemas derived from each step's `TInput`/`TOutput` DTOs via NJsonSchema (MIT), enabling enum-based branch-exhaustiveness (Task 9a).
+- **Validation and safety** — load-time structural checks (including an unknown `inputLanguage` failing fast at `Load()`, spec §4.1) + enum-exhaustiveness + numeric-enum rejection, and a runtime unmatched-outcome **fail-fast** (a synthetic guard step terminates the instance rather than letting it silently stall) — spec §6/§7 (Task 9b, hardened in the final pre-merge review).
+- **Error handling** — native `onError` (retry / suspend / terminate / compensate) plus engine-enforced `maxRetries` (native retry is uncapped) via a host-attached `OnStepError` enforcer (ADR-0008, ADR-0009; Task 8).
+- **CVE-2024-51417** neutralized by an explicit `System.Linq.Dynamic.Core` 1.6.0 override; the coexisting DSL confirmed to run under it (ADR-0004; Task 1).
+
+## Host integration — what a consuming host MUST register and wire
+
+The library ships mechanisms; the host owns hosting (ADR-0001). A consuming host must:
+
+- Register DI singletons: `IStepTypeRegistry` (logical name to step `Type`), `IBinderRegistry` (jsonpath / jmespath), `IStepSchemaProvider`, and `IStepErrorPolicyStore`.
+- **Register your step types in DI — this is the primary construction model.** A `SchemaStep` subclass is built by workflow-core's `ConstructBody`, which resolves `GetService(BodyType)` first and falls back to a public parameterless constructor only when that returns null. Register each concrete step (`services.AddTransient<MyStep>()`) so it can constructor-inject its own dependencies — an HTTP client, a repository, a domain service — because reaching the systems it orchestrates is what a real step does. A pure, dependency-free step may skip registration and ride the parameterless fallback, but DI is the intended path; reflection is the convenience for the trivial case. Either way `SchemaStep` itself carries no framework dependency: the loader resolves `inputLanguage` against `IBinderRegistry` once at `Load()` and injects the resulting `IPathBinder` into each step's `Binder` property as a constant Input (the same mechanism `inputPath`/`outputPath` use), so a step never re-resolves a binder at runtime.
+- **`Load()` validates step constructibility, fail-fast.** Each JSON-declared step type must be EITHER DI-registered OR have a public parameterless constructor — otherwise `Load()` throws immediately, naming the step's logical id and the resolved type. This closes the "silently never constructs" footgun above at its root: previously, a step type with a constructor dependency that the consumer forgot to register in DI would make `ConstructBody`'s `GetService` return null, the parameterless `Activator` fallback throw, and the workflow instance silently stall at `WorkflowStatus.Runnable` forever with no error and no page. Backing this, `SwitchyardDefinitionLoader`'s constructor takes a required `Microsoft.Extensions.DependencyInjection.IServiceProviderIsService`, which MS DI's own `ServiceProvider` supplies automatically — a DI-resolved loader needs no extra host registration for it.
+- Register `SwitchyardDefinitionLoader` itself as a DI singleton (`services.AddSingleton<SwitchyardDefinitionLoader>();`) and **resolve it from the same container** (`provider.GetRequiredService<SwitchyardDefinitionLoader>()`) rather than constructing it by hand with `new`. Its constructor takes `(IStepTypeRegistry, IStepErrorPolicyStore, IStepSchemaProvider, IBinderRegistry, IServiceProviderIsService)` — the binder registry lets `Load()` fail fast on an unknown `inputLanguage` instead of only discovering it at the first step's first execution (where native workflow-core's default `ErrorBehavior` is uncapped `Retry`), and the `IServiceProviderIsService` backs the step-constructibility check above. Resolving the loader from DI, rather than passing it a separately-constructed `IStepErrorPolicyStore`, is what makes the loader's `maxRetries` writes and the enforcer's reads land on the **same store instance by construction** — the alternative, passing the same instance by hand, is a doc-only mitigation for a silent safety-mechanism failure and ships no structural guard.
+- **Persistence is provider-specific — and only Mongo and in-memory are verified.** For the Mongo async mode, call `ScopedWorkflowDataSerialization.EnsureRegistered()` before the first persist: it scopes a `JObject` Bson serializer to `WorkflowInstance.Data` (MongoDB.Bson machinery — do NOT call it on a non-Mongo host, its WALL guards will throw). For the in-memory sync mode, call nothing — the provider holds `Data` by reference, so a `JObject` round-trips with no serialization at all (proven by `InMemoryPersistenceTests`). Both shipped modes are tested. Any OTHER workflow-core provider (SQL/EF, etc.) is UNVERIFIED and would need its own `Data`-serialization hook — but that coupling is quarantined to `Persistence/`, so adding a provider is a contained change, not an engine rewrite.
+- For `maxRetries` enforcement: register `StepErrorPolicyEnforcer` as a DI singleton too (`services.AddSingleton<StepErrorPolicyEnforcer>();` — its own dependencies, `IEnumerable<IWorkflowErrorHandler>`/`IWorkflowRegistry`/`IExecutionPointerFactory`, all come from `AddWorkflow`), then attach it: `host.OnStepError += stepErrorPolicyEnforcer.Handle;` — the library ships no `AddSwitchyardWorkflow`/`UseSwitchyardErrorHandling` wrapper by design.
+- Add `System.Linq.Dynamic.Core` 1.6.0 as an explicit `PackageReference` in the consuming project (the CVE override).
+
+## Coexist-separate bridge
+
+`WorkflowCore.DSL` remains present (running under the 1.6.0 override) as a bridge until the custom loader fully supersedes it. The v1 custom format covers leaf routing, branching, and error handling; it does not yet cover control structures — those still belong to the DSL for now.
+
+## Committed follow-ons (not in v1)
+
+- **Control structures** (if / while / foreach / parallel) reimplemented on the JSONPath/JMESPath binding model, then drop the DSL entirely — one expression model. Keeping the DSL for control flow would drag its separate dynamic-LINQ binder back in, which is exactly the awkwardness this engine removes.
+- **Saga / compensation blocks** (multi-step) — v1 supports a single `compensateWith` step only.
+- **Full path-vs-schema compatibility** — v1 validates `outputPath` syntax only and does not validate `inputPath` at all (no tractable path-into-schema API yet); the check is partial and documented as such.
+- **Numeric-enum routing** — v1 requires string-serialized routing enums (`StringEnumConverter`) and rejects numeric-serialized routing enums at load; reconciling numeric enums is deferred.
+
+## Known issues (pre-merge)
+
+Resolved in the final pre-merge review's fix pass (see the task-9b report's "Final-review fixes" section for full detail):
+
+- ~~EphemeralMongo test-concurrency flake~~ — fixed: `Switchyard.Workflows.Tests` ships an `xunit.runner.json` (`parallelizeAssembly`/`parallelizeTestCollections`: `false`) so its Mongo-backed test classes run one `mongod` at a time instead of contending under xunit's default cross-collection parallelism. Verified with several consecutive clean `dotnet test Switchyard.sln` runs.
+- ~~Policy-store instance-identity footgun~~ — fixed structurally: `SwitchyardDefinitionLoader` is now DI-resolved (see "Host integration" above) rather than hand-constructed with a separately-constructed `IStepErrorPolicyStore`, so the loader's writes and the enforcer's reads share one instance by construction, not by a caller remembering to pass "the same one."
+- ~~Triplicated simple-location-path parser~~ — fixed: `SchemaStep`, `StepSchema`, and `SwitchyardDefinitionLoader` now all call one shared `Switchyard.Workflows.Paths.SimpleLocationPathGrammar.TryParse` for the accept/reject grammar decision (each site keeps its own diagnostic wording — see that type's remarks for why unifying the wording itself would be wrong, not just unnecessary).
+
+Still open (see "Committed follow-ons" above):
+
+- **Partial path-vs-schema compatibility** — `outputPath` is validated syntax-only; `inputPath` is not validated at all. No tractable path-into-schema API exists yet (see `SwitchyardDefinitionLoader.ValidateOutputPathSyntax`'s remarks for the full accounting of why). Correctly scoped and documented as partial for v1.
