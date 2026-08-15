@@ -1,8 +1,6 @@
 using System;
 using System.Collections.Concurrent;
 using NJsonSchema.NewtonsoftJson.Generation;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Converters;
 using Switchyard.Workflows.Steps;
 
 namespace Switchyard.Workflows.Schemas;
@@ -28,28 +26,26 @@ namespace Switchyard.Workflows.Schemas;
 /// runtime.
 /// </para>
 /// <para>
-/// The shared <see cref="NewtonsoftJsonSchemaGeneratorSettings"/> registers a global
-/// <see cref="StringEnumConverter"/> so NJsonSchema treats EVERY enum as string-serialized when
-/// generating (this pinned 11.6.1 has no bare <c>DefaultEnumHandling</c> switch; registering a global
-/// <see cref="StringEnumConverter"/> on <see cref="NewtonsoftJsonSchemaGeneratorSettings.SerializerSettings"/>
-/// is the settings-level mechanism this version exposes for the same effect -- confirmed by decompiling
-/// <c>NJsonSchema.NewtonsoftJson.Generation.NewtonsoftJsonReflectionService.IsStringEnum</c>/
-/// <c>GetEnumValueConverter</c>, both of which check <c>SerializerSettings.Converters.OfType&lt;StringEnumConverter&gt;()</c>
-/// first). See <see cref="StepSchema"/>'s remarks for why this is a v1 ASSUMPTION about the DTOs, not an
-/// enforced guarantee -- an enum property whose <c>TOutput</c> DTO does not itself carry
-/// <c>[JsonConverter(typeof(StringEnumConverter))]</c> will still get string values in the generated
-/// schema while the runtime emits a number for it.
+/// <b>Deliberately does NOT register a global <c>StringEnumConverter</c></b> on the shared
+/// <see cref="NewtonsoftJsonSchemaGeneratorSettings"/> -- a plain <c>new NewtonsoftJsonSchemaGeneratorSettings()</c>
+/// (default, empty <c>SerializerSettings.Converters</c>) is used instead, so generation HONORS each
+/// <c>TInput</c>/<c>TOutput</c> DTO's own Newtonsoft enum serialization rather than overriding it. Decompiling
+/// <c>NJsonSchema.NewtonsoftJson.Generation.NewtonsoftJsonReflectionService.IsStringEnum</c> confirms it
+/// checks <c>SerializerSettings.Converters.OfType&lt;StringEnumConverter&gt;()</c> FIRST (a global
+/// converter would force every enum to string, erasing the string-vs-numeric signal) and only falls back,
+/// when that list is empty, to checking whether the enum TYPE/PROPERTY itself carries
+/// <c>[JsonConverter(typeof(StringEnumConverter))]</c> -- exactly the same attribute-driven contract
+/// resolution <c>JObject.FromObject</c>'s Newtonsoft default serializer applies at runtime (see
+/// <see cref="StepSchema"/>'s remarks). The result: an attributed enum generates a STRING-typed schema
+/// (<c>Enumeration</c> holds string names), an unattributed enum generates an INTEGER-typed schema
+/// (<c>Enumeration</c> holds numeric values) -- both cases now genuinely match what the runtime emits,
+/// and <see cref="StepSchema.IsRoutingEnumStringSerialized"/> lets a caller (Task 9b) tell which one it
+/// got instead of the schema silently lying about it.
 /// </para>
 /// </remarks>
 public sealed class StepSchemaProvider : IStepSchemaProvider
 {
-    private static readonly NewtonsoftJsonSchemaGeneratorSettings GeneratorSettings = new()
-    {
-        SerializerSettings = new JsonSerializerSettings
-        {
-            Converters = { new StringEnumConverter() },
-        },
-    };
+    private static readonly NewtonsoftJsonSchemaGeneratorSettings GeneratorSettings = new();
 
     private readonly ConcurrentDictionary<Type, StepSchema> _cache = new();
 
