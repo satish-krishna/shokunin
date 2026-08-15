@@ -3,13 +3,15 @@ using System.Collections.Generic;
 using System.Linq.Expressions;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
+using Switchyard.Workflows.Steps;
 using WorkflowCore.Models;
 
 namespace Switchyard.Workflows.Loading;
 
 /// <summary>
-/// Parses the v1 JSON workflow-definition format (spec §4, leaf steps only -- Task 6 scope) into a
-/// registrable <see cref="WorkflowDefinition"/>, entirely via public workflow-core model types. This
+/// Parses the v1 JSON workflow-definition format (spec §4: leaf routing (Task 6) and branching
+/// (Task 7)) into a registrable <see cref="WorkflowDefinition"/>, entirely via public workflow-core
+/// model types. This
 /// is the custom loader that REPLACES <c>WorkflowCore.DSL</c>: NO <c>WorkflowCore.DSL</c>, NO
 /// <c>System.Linq.Dynamic.Core</c>, NO dynamic-LINQ, NO quoted-string Inputs anywhere in this class
 /// (ADR-0004). <c>inputPath</c>/<c>outputPath</c>/<c>inputLanguage</c> are carried onto each freshly
@@ -61,6 +63,47 @@ namespace Switchyard.Workflows.Loading;
 /// <c>SchemaStepTests.BuildLinearDefinition</c> (Task 5) exactly, generalized from a compile-time
 /// <c>Type[]</c> to a runtime-resolved step <see cref="Type"/> per JSON step.
 /// </description></item>
+/// <item><description>
+/// <b>Branching (Task 7): <c>outcomes</c>/<c>outcomeFrom</c>/<c>default</c>, native, no engine-side
+/// resolver.</b> Decompiling <c>WorkflowCore.Models.ValueOutcome.Matches</c> (WorkflowCore.dll 3.14.0,
+/// ilspycmd) shows it is NOT pure equality:
+/// <code>
+/// public bool Matches(ExecutionResult executionResult, object data)
+/// {
+///     if (!object.Equals(GetValue(data), executionResult.OutcomeValue))
+///         return GetValue(data) == null;
+///     return true;
+/// }
+/// </code>
+/// A null-returning <c>Value</c> lambda (trap 4's linear-<c>next</c> shape) therefore matches ANY
+/// <c>OutcomeValue</c>, not just null -- this is precisely why a branching step must never carry one
+/// alongside value-matching outcomes (a stray null-matcher would fire on every branch, every time,
+/// not just on a typo'd path). <c>ExecutionResultProcessor.ProcessExecutionResult</c> also confirms
+/// via <c>step.Outcomes.Where(x =&gt; x.Matches(result, workflow.Data))</c> that it builds a pointer for
+/// EVERY matching outcome (not first-match), so any accidental double-match becomes a real double
+/// pointer, not just a benign redundant check.
+/// <para>
+/// For each JSON <c>outcomes</c> entry, this loader builds a <see cref="ValueOutcome"/> whose
+/// (reflection-built) <c>Value</c> lambda ignores <c>data</c> and returns the JSON key as a constant --
+/// the same "constant match-value delegate" shape <c>ProgrammaticBranchingTests</c> (Task 2) proved,
+/// just built via <see cref="Expression"/> APIs since the match value is only known at load time.
+/// </para>
+/// <para>
+/// <c>default</c> is expressed NATIVELY (option A of the Task 7 brief's discovery point) via
+/// <c>WorkflowCore.Models.ExpressionOutcome&lt;TData&gt;</c> -- a second public <c>IStepOutcome</c>
+/// implementation (also decompiled) whose constructor takes an
+/// <c>Expression&lt;Func&lt;TData, object, bool&gt;&gt;</c> PREDICATE and whose <c>Matches</c> invokes it
+/// as <c>_func((TData)data, executionResult.OutcomeValue)</c> -- i.e., unlike <see cref="ValueOutcome"/>,
+/// it receives the actual emitted <c>OutcomeValue</c> and can express an arbitrary boolean condition
+/// over it, not just constant equality. This loader's <c>default</c> outcome is an
+/// <c>ExpressionOutcome&lt;object&gt;</c> whose predicate is
+/// <c>(data, outcomeValue) =&gt; !explicitValues.Contains(outcomeValue)</c> -- it matches an emitted value
+/// if and only if that value is NOT one of the step's explicit <c>outcomes</c> keys, so it can never
+/// double-fire alongside a matched <see cref="ValueOutcome"/>. No SchemaStep change and no
+/// Switchyard-layer resolver were needed; both outcome kinds are unmodified public workflow-core model
+/// types sitting side by side in the same <c>step.Outcomes</c> list.
+/// </para>
+/// </description></item>
 /// </list>
 /// </remarks>
 public class SwitchyardDefinitionLoader
@@ -73,7 +116,7 @@ public class SwitchyardDefinitionLoader
     }
 
     /// <summary>
-    /// Parses <paramref name="json"/> (spec §4 v1 envelope, leaf steps only) and builds a
+    /// Parses <paramref name="json"/> (spec §4 v1 envelope; leaf and branching steps) and builds a
     /// registrable <see cref="WorkflowDefinition"/>: <see cref="WorkflowDefinition.Id"/>/
     /// <see cref="WorkflowDefinition.Version"/> from the envelope's <c>id</c>/<c>version</c>, one
     /// <see cref="WorkflowStep"/> per JSON step (built via <c>typeof(WorkflowStep&lt;&gt;).MakeGenericType</c>
@@ -136,7 +179,10 @@ public class SwitchyardDefinitionLoader
     /// (<c>typeof(WorkflowStep&lt;&gt;).MakeGenericType(stepBodyType)</c> -- generalizing Task 2/5's
     /// compile-time-known <c>WorkflowStep&lt;TStepBody&gt;</c> construction to a resolved runtime
     /// Type; the generic constructor sets <c>BodyType</c>), wires its constant-expression Inputs
-    /// (trap 1), and its null-matching linear-routing outcome if it declares a <c>next</c> (trap 4).
+    /// (trap 1), and its routing outcomes -- EITHER the null-matching linear-routing outcome if it
+    /// declares a <c>next</c> (trap 4, leaf shape) OR the value-matching <c>outcomes</c>/<c>default</c>
+    /// outcomes if it declares <see cref="StepDefinition.Outcomes"/> (Task 7, branch shape) -- never
+    /// both, per this class's remarks on the branching trap.
     /// </summary>
     private static WorkflowStep BuildStep(
         Type stepBodyType,
@@ -153,15 +199,20 @@ public class SwitchyardDefinitionLoader
         step.Name = stepDefinition.Id;
         step.ExternalId = stepDefinition.Id;
 
-        // Property names match Switchyard.Workflows.Steps.SchemaStep<TInput,TOutput>'s public
-        // InputPath/OutputPath/InputLanguage properties (Task 5) -- string literals, not nameof,
-        // since the loader only knows the resolved step Type at runtime, not the SchemaStep base
-        // generic closure.
-        AddConstantInput(step, stepBodyType, "InputPath", stepDefinition.InputPath);
-        AddConstantInput(step, stepBodyType, "OutputPath", stepDefinition.OutputPath);
-        AddConstantInput(step, stepBodyType, "InputLanguage", workflowInputLanguage);
+        // Property names are hardened to nameof() against SchemaStep<object, object> -- the loader
+        // only knows the RESOLVED step Type at runtime (it could be any SchemaStep<TIn, TOut> closure),
+        // but InputPath/OutputPath/InputLanguage/OutcomeFrom are declared non-generically on the
+        // SchemaStep<,> base itself, so nameof() against any closed generic instantiation of it
+        // resolves to the same property name and now breaks at COMPILE time if SchemaStep is renamed.
+        AddConstantInput(step, stepBodyType, nameof(SchemaStep<object, object>.InputPath), stepDefinition.InputPath);
+        AddConstantInput(step, stepBodyType, nameof(SchemaStep<object, object>.OutputPath), stepDefinition.OutputPath);
+        AddConstantInput(step, stepBodyType, nameof(SchemaStep<object, object>.InputLanguage), workflowInputLanguage);
 
-        if (!string.IsNullOrEmpty(stepDefinition.Next))
+        if (stepDefinition.Outcomes is { Count: > 0 })
+        {
+            BuildBranchOutcomes(step, stepBodyType, stepDefinition, idsByStringId, workflowId);
+        }
+        else if (!string.IsNullOrEmpty(stepDefinition.Next))
         {
             if (!idsByStringId.TryGetValue(stepDefinition.Next, out var nextIntId))
             {
@@ -174,7 +225,9 @@ public class SwitchyardDefinitionLoader
             {
                 // Trap 4: ExecutionResult.Next() sets OutcomeValue = null; a hand-built definition
                 // only advances through a matching Outcome, so the match-value lambda must also
-                // return null (ignoring `data`) rather than some non-null constant.
+                // return null (ignoring `data`) rather than some non-null constant. This shape is
+                // LEAF-ONLY -- see the branching trap in this class's remarks for why it must never
+                // coexist with the value-matching outcomes BuildBranchOutcomes adds.
                 Value = (Expression<Func<object, object>>)(_ => null!),
                 NextStep = nextIntId,
                 ExternalNextStepId = stepDefinition.Next,
@@ -182,6 +235,87 @@ public class SwitchyardDefinitionLoader
         }
 
         return step;
+    }
+
+    /// <summary>
+    /// Wires the Task 7 branch shape onto <paramref name="step"/>: <see cref="StepDefinition.OutcomeFrom"/>
+    /// as a constant Input (so the DI-constructed <c>SchemaStep</c> emits
+    /// <c>ExecutionResult.Outcome(&lt;selected value&gt;)</c> -- Task 5's mechanism), one value-matching
+    /// <see cref="ValueOutcome"/> per <see cref="StepDefinition.Outcomes"/> entry, and -- if
+    /// <see cref="StepDefinition.Default"/> is set -- a native NOT-any-explicit-key
+    /// <c>ExpressionOutcome&lt;object&gt;</c> fallback. See this class's remarks for the decompiled
+    /// evidence behind why the fallback is expressed this way (option A: native, no engine-side
+    /// resolver) rather than reshaping <c>SchemaStep</c>. Adds NO null-matching outcome -- this method
+    /// and the leaf `next` branch in <see cref="BuildStep"/> are mutually exclusive by construction
+    /// (hard constraint 1: leaf and branch step shapes stay disjoint).
+    /// </summary>
+    private static void BuildBranchOutcomes(
+        WorkflowStep step,
+        Type stepBodyType,
+        StepDefinition stepDefinition,
+        IReadOnlyDictionary<string, int> idsByStringId,
+        string workflowId)
+    {
+        AddConstantInput(step, stepBodyType, nameof(SchemaStep<object, object>.OutcomeFrom), stepDefinition.OutcomeFrom);
+
+        // EqualityComparer<object>.Default dispatches to each element's own Equals override at
+        // runtime -- for the strings JSON outcome keys deserialize to, that is ordinal value equality,
+        // matching ValueOutcome.Matches' own object.Equals(...) comparison exactly.
+        var explicitValues = new HashSet<object>();
+
+        foreach (var (matchValue, targetStepId) in stepDefinition.Outcomes!)
+        {
+            if (!idsByStringId.TryGetValue(targetStepId, out var targetIntId))
+            {
+                throw new InvalidOperationException(
+                    $"Workflow '{workflowId}': step '{stepDefinition.Id}' declares outcome " +
+                    $"'{matchValue}' -> '{targetStepId}', which does not match any step id in this " +
+                    "workflow.");
+            }
+
+            explicitValues.Add(matchValue);
+
+            // Reflection-built equivalent of `(Expression<Func<object, object>>)(_ => matchValue)` --
+            // ProgrammaticBranchingTests' (Task 2) proven "constant match-value delegate" shape, built
+            // via Expression APIs since matchValue is only known at load time, not compile time.
+            var dataParameter = Expression.Parameter(typeof(object), "data");
+            var valueLambda = Expression.Lambda(Expression.Constant(matchValue, typeof(object)), dataParameter);
+
+            step.Outcomes.Add(new ValueOutcome
+            {
+                Value = valueLambda,
+                NextStep = targetIntId,
+                ExternalNextStepId = targetStepId,
+                Label = matchValue,
+            });
+        }
+
+        if (string.IsNullOrEmpty(stepDefinition.Default))
+        {
+            return;
+        }
+
+        if (!idsByStringId.TryGetValue(stepDefinition.Default, out var defaultIntId))
+        {
+            throw new InvalidOperationException(
+                $"Workflow '{workflowId}': step '{stepDefinition.Id}' declares default " +
+                $"'{stepDefinition.Default}', which does not match any step id in this workflow.");
+        }
+
+        // Native fallback (decompile option A -- see this class's remarks): an ExpressionOutcome<object>
+        // whose predicate is TRUE exactly when the emitted OutcomeValue is NOT one of this step's
+        // explicit outcomes keys. Cannot double-fire alongside a matched ValueOutcome above, unlike a
+        // null-matching ValueOutcome (which ValueOutcome.Matches' decompiled equality quirk would make
+        // match every value, matched or not).
+        Expression<Func<object, object, bool>> defaultPredicate =
+            (data, outcomeValue) => !explicitValues.Contains(outcomeValue);
+
+        step.Outcomes.Add(new ExpressionOutcome<object>(defaultPredicate)
+        {
+            NextStep = defaultIntId,
+            ExternalNextStepId = stepDefinition.Default,
+            Label = "default",
+        });
     }
 
     /// <summary>

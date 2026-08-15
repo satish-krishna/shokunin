@@ -4,10 +4,11 @@ using Newtonsoft.Json;
 namespace Switchyard.Workflows.Loading;
 
 /// <summary>
-/// The parsed v1 JSON workflow envelope (spec §4.1) -- a plain POCO, Newtonsoft-deserialized.
-/// LEAF STEPS ONLY (Task 6 scope): no <c>outcomes</c>/<c>outcomeFrom</c>/<c>default</c> (branching,
-/// Task 7) and no <c>onError</c> (Task 8) fields here by design -- adding them now, unwired, would
-/// misrepresent this task's actual surface.
+/// The parsed v1 JSON workflow envelope (spec §4.1) -- a plain POCO, Newtonsoft-deserialized. Steps
+/// support leaf routing (Task 6, <see cref="StepDefinition.Next"/>) and branching (Task 7,
+/// <see cref="StepDefinition.Outcomes"/>/<see cref="StepDefinition.OutcomeFrom"/>/
+/// <see cref="StepDefinition.Default"/>). No <c>onError</c> (Task 8) field here by design -- adding it
+/// now, unwired, would misrepresent this task's actual surface.
 /// </summary>
 public class SwitchyardDefinition
 {
@@ -33,9 +34,11 @@ public class SwitchyardDefinition
 }
 
 /// <summary>
-/// The parsed v1 JSON step (spec §4.2) -- leaf shape only (Task 6 scope). See
-/// <see cref="SwitchyardDefinition"/>'s remarks for why <c>outcomes</c>/<c>outcomeFrom</c>/
-/// <c>default</c>/<c>onError</c> are intentionally absent here.
+/// The parsed v1 JSON step (spec §4.2). Task 6 shipped leaf routing (<see cref="Next"/>) only; Task 7
+/// adds branching (<see cref="Outcomes"/>/<see cref="OutcomeFrom"/>/<see cref="Default"/>). See
+/// <see cref="SwitchyardDefinitionLoader"/>'s remarks for why a step is EITHER a leaf (<see cref="Next"/>
+/// only) OR a branch point (<see cref="Outcomes"/>/<see cref="OutcomeFrom"/>/<see cref="Default"/>
+/// only) -- never both on the same step. <c>onError</c> (Task 8) is still intentionally absent.
 /// </summary>
 public class StepDefinition
 {
@@ -66,10 +69,38 @@ public class StepDefinition
     public string? OutputPath { get; set; }
 
     /// <summary>
-    /// Unconditional next step id (spec §4.2). LEAF ROUTING ONLY: this task does not wire
-    /// <c>outcomes</c>/<c>outcomeFrom</c>/<c>default</c> (Task 7). Omitted -> this step ends the
-    /// workflow.
+    /// Unconditional next step id (spec §4.2). LEAF ROUTING ONLY -- a step declaring <see cref="Next"/>
+    /// must not also declare <see cref="Outcomes"/> (see <see cref="SwitchyardDefinitionLoader"/>'s
+    /// remarks). Omitted -> this step ends the workflow (unless it is a branch point instead).
     /// </summary>
     [JsonProperty("next")]
     public string? Next { get; set; }
+
+    /// <summary>
+    /// Branch routing map: matched value (as it appears after <see cref="OutcomeFrom"/> selects it) ->
+    /// target step id (spec §4.2/§9.1). Presence of a non-empty <see cref="Outcomes"/> makes this step
+    /// a BRANCH POINT: the loader wires <see cref="OutcomeFrom"/> onto the step body and builds one
+    /// value-matching outcome per entry instead of a <see cref="Next"/>-style linear outcome. Null/
+    /// omitted -> this is a leaf step (see <see cref="Next"/>).
+    /// </summary>
+    [JsonProperty("outcomes")]
+    public Dictionary<string, string>? Outcomes { get; set; }
+
+    /// <summary>
+    /// Read expression (in the workflow's <c>inputLanguage</c>), evaluated over this step's
+    /// POST-output data, whose selected value is matched against <see cref="Outcomes"/>' keys (spec
+    /// §9.1). Only meaningful when <see cref="Outcomes"/> is set; wired onto the step body as a
+    /// constant Input identically to <c>inputPath</c>/<c>outputPath</c> (Task 6's mechanism).
+    /// </summary>
+    [JsonProperty("outcomeFrom")]
+    public string? OutcomeFrom { get; set; }
+
+    /// <summary>
+    /// Fallback target step id when the <see cref="OutcomeFrom"/> value matches none of
+    /// <see cref="Outcomes"/>' keys (spec §9.1). Optional even on a branch step in THIS task -- an
+    /// unmatched value with no <see cref="Default"/> is Task 9's load-time-validation/fail-fast
+    /// concern, not Task 7's.
+    /// </summary>
+    [JsonProperty("default")]
+    public string? Default { get; set; }
 }
