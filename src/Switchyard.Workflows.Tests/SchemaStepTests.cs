@@ -15,12 +15,12 @@ using Xunit;
 namespace Switchyard.Workflows.Tests;
 
 /// <summary>
-/// Tests for <see cref="SchemaStep{TInput, TOutput}"/>. Covers a DI-injected
-/// <see cref="IBinderRegistry"/> (no static default,
-/// proven via the host's <see cref="ServiceCollection"/> -- see
-/// <see cref="Typed_output_flows_as_json_to_next_step_typed_input_via_DI_injected_registry"/>), a
-/// guarded <c>JObject</c> cast, and <c>OutputPath</c> always JSONPath regardless of
-/// <c>InputLanguage</c>.
+/// Tests for <see cref="SchemaStep{TInput, TOutput}"/>. Covers the injected <see cref="Binding.IPathBinder"/>
+/// (no ctor-resolved <c>IBinderRegistry</c> -- each hand-built step below sets its own
+/// <see cref="SchemaStep{TInput, TOutput}.Binder"/> directly, mirroring what
+/// <c>SwitchyardDefinitionLoader</c> does for a JSON-loaded workflow; see <c>LoaderLeafTests</c>/
+/// <c>LoaderBranchingTests</c> for the loader-injected end-to-end proof), a guarded <c>JObject</c>
+/// cast, and <c>OutputPath</c> always JSONPath regardless of the read <c>Binder</c>'s language.
 ///
 /// <para>
 /// All scenarios use one shared <see cref="MongoFixture"/> (class fixture) and register a fresh
@@ -118,93 +118,21 @@ public class SchemaStepTests : IClassFixture<MongoFixture>
     }
 
     // ------------------------------------------------------------------------------------------
-    // A: typed two-step flow, Mongo-persisted, DI-injected registry (THE load-bearing proof).
-    // ------------------------------------------------------------------------------------------
-
-    public record TypedFlowAOut(int Sum);
-
-    public class TypedFlowStepA : SchemaStep<JObject, TypedFlowAOut>
-    {
-        public TypedFlowStepA(IBinderRegistry registry) : base(registry)
-        {
-        }
-
-        protected override Task<TypedFlowAOut> Execute(JObject input, IStepExecutionContext ctx)
-        {
-            return Task.FromResult(new TypedFlowAOut(21 + 21));
-        }
-    }
-
-    public record TypedFlowBIn(int Sum);
-
-    public record TypedFlowBOut(bool Ok);
-
-    public class TypedFlowStepB : SchemaStep<TypedFlowBIn, TypedFlowBOut>
-    {
-        public TypedFlowStepB(IBinderRegistry registry) : base(registry)
-        {
-        }
-
-        protected override Task<TypedFlowBOut> Execute(TypedFlowBIn input, IStepExecutionContext ctx)
-        {
-            input.Sum.Should().Be(42);
-            return Task.FromResult(new TypedFlowBOut(true));
-        }
-    }
-
-    [Fact]
-    public async Task Typed_output_flows_as_json_to_next_step_typed_input_via_DI_injected_registry()
-    {
-        // Deliberately NOT a static default: this IBinderRegistry instance only exists in this
-        // test's ServiceCollection. If SchemaStep resolved a static/default registry instead of
-        // the one injected here, this specific instance would never be consulted -- but it IS the
-        // one seeded with the binders StepA/StepB resolve against, so the workflow only completes
-        // correctly if workflow-core's step-body construction actually threaded THIS instance
-        // through the constructor.
-        var registry = new BinderRegistry();
-
-        using var provider = BuildHost(
-            _fixture, "switchyard_schemastep_a", registry, typeof(TypedFlowStepA), typeof(TypedFlowStepB));
-        var host = provider.GetRequiredService<IWorkflowHost>();
-        var workflowRegistry = provider.GetRequiredService<IWorkflowRegistry>();
-        var persistence = provider.GetRequiredService<IPersistenceProvider>();
-
-        const string definitionId = "schema-step-typed-flow";
-        workflowRegistry.RegisterWorkflow(
-            BuildLinearDefinition(definitionId, typeof(TypedFlowStepA), typeof(TypedFlowStepB)));
-
-        host.Start();
-        try
-        {
-            var workflowId = await host.StartWorkflow(definitionId, new JObject());
-
-            var instance = await WaitForCompletionOrTimeout(persistence, workflowId, TimeSpan.FromSeconds(10));
-            instance.Status.Should().Be(WorkflowStatus.Complete);
-
-            // Fresh read from Mongo -- not the in-memory instance either step held -- proves the
-            // typed round-trip persisted, not just that the same CLR JObject stayed alive.
-            var persisted = await persistence.GetWorkflowInstance(workflowId);
-            var data = persisted.Data.Should().BeOfType<JObject>().Subject;
-
-            data["Sum"]!.Value<int>().Should().Be(42);
-            data["Ok"]!.Value<bool>().Should().BeTrue();
-        }
-        finally
-        {
-            host.Stop();
-        }
-    }
-
-    // ------------------------------------------------------------------------------------------
-    // B: OutputPath writes-at-path (always JSONPath).
+    // B: OutputPath writes-at-path (always JSONPath). Note: the typed two-step flow this class
+    // used to prove here (a step's typed output flowing as JSON into the next step's typed input)
+    // is now proven end-to-end, loader-driven, by LoaderLeafTests.Linear_json_workflow_loads_and_binds_typed_dtos
+    // -- dropped here rather than duplicated, since ctor-DI-injection of a shared IBinderRegistry
+    // (what this section used to demonstrate) is no longer how SchemaStep gets its binder; see this
+    // class's remarks.
     // ------------------------------------------------------------------------------------------
 
     public record ScoreOut(int Value);
 
     public class OutputPathStep : SchemaStep<JObject, ScoreOut>
     {
-        public OutputPathStep(IBinderRegistry registry) : base(registry)
+        public OutputPathStep()
         {
+            Binder = new JsonPathBinder();
             OutputPath = "$.score";
         }
 
@@ -258,8 +186,9 @@ public class SchemaStepTests : IClassFixture<MongoFixture>
 
     public class OutcomeFromStep : SchemaStep<JObject, DecisionOut>
     {
-        public OutcomeFromStep(IBinderRegistry registry) : base(registry)
+        public OutcomeFromStep()
         {
+            Binder = new JsonPathBinder();
             OutputPath = "$.score";
             OutcomeFrom = "$.score.Decision";
         }
@@ -273,8 +202,7 @@ public class SchemaStepTests : IClassFixture<MongoFixture>
     [Fact]
     public async Task OutcomeFrom_reads_the_post_output_data_and_produces_a_native_outcome()
     {
-        var registry = new BinderRegistry();
-        var step = new OutcomeFromStep(registry);
+        var step = new OutcomeFromStep();
         var ctx = new StepExecutionContext
         {
             Workflow = new WorkflowInstance { Data = new JObject() },
@@ -292,7 +220,7 @@ public class SchemaStepTests : IClassFixture<MongoFixture>
     }
 
     // ------------------------------------------------------------------------------------------
-    // D: mixed read/write grammars -- InputLanguage = jmespath (reads), OutputPath always JSONPath
+    // D: mixed read/write grammars -- a JMESPath Binder (reads), OutputPath always JSONPath
     // (writes). Proves reads and writes use independent grammars cleanly.
     // ------------------------------------------------------------------------------------------
 
@@ -300,9 +228,9 @@ public class SchemaStepTests : IClassFixture<MongoFixture>
 
     public class MixedGrammarStep : SchemaStep<int, ResultOut>
     {
-        public MixedGrammarStep(IBinderRegistry registry) : base(registry)
+        public MixedGrammarStep()
         {
-            InputLanguage = "jmespath";
+            Binder = new JmesPathBinder();
             InputPath = "order.total";
             OutputPath = "$.result";
         }
@@ -319,6 +247,9 @@ public class SchemaStepTests : IClassFixture<MongoFixture>
         var registry = new BinderRegistry();
 
         using var provider = BuildHost(_fixture, "switchyard_schemastep_d", registry, typeof(MixedGrammarStep));
+        // MixedGrammarStep sets its own Binder = new JmesPathBinder() directly (see this class's
+        // remarks) -- `registry` above is only used to build the host's DI container, no longer
+        // consulted for this step's binder.
         var host = provider.GetRequiredService<IWorkflowHost>();
         var workflowRegistry = provider.GetRequiredService<IWorkflowRegistry>();
         var persistence = provider.GetRequiredService<IPersistenceProvider>();
@@ -353,10 +284,6 @@ public class SchemaStepTests : IClassFixture<MongoFixture>
 
     public class GuardedCastStep : SchemaStep<JObject, JObject>
     {
-        public GuardedCastStep(IBinderRegistry registry) : base(registry)
-        {
-        }
-
         protected override Task<JObject> Execute(JObject input, IStepExecutionContext ctx)
         {
             return Task.FromResult(input);
@@ -368,7 +295,9 @@ public class SchemaStepTests : IClassFixture<MongoFixture>
     [Fact]
     public async Task RunAsync_throws_a_diagnostic_naming_the_actual_type_when_workflow_data_is_not_a_JObject()
     {
-        var step = new GuardedCastStep(new BinderRegistry());
+        // No Binder set -- irrelevant here: RunAsync's JObject guard throws before ReadInput ever
+        // calls ResolveReadBinder(), so this step never needs one.
+        var step = new GuardedCastStep();
         var ctx = new StepExecutionContext
         {
             Workflow = new WorkflowInstance { Data = new NotAJObject(1) },
@@ -387,8 +316,9 @@ public class SchemaStepTests : IClassFixture<MongoFixture>
 
     public class MissingPathStep : SchemaStep<JObject, JObject>
     {
-        public MissingPathStep(IBinderRegistry registry) : base(registry)
+        public MissingPathStep()
         {
+            Binder = new JsonPathBinder();
             InputPath = "$.nonexistent.path";
         }
 
@@ -401,7 +331,7 @@ public class SchemaStepTests : IClassFixture<MongoFixture>
     [Fact]
     public async Task RunAsync_throws_a_diagnostic_naming_the_path_when_InputPath_does_not_match()
     {
-        var step = new MissingPathStep(new BinderRegistry());
+        var step = new MissingPathStep();
         var ctx = new StepExecutionContext
         {
             Workflow = new WorkflowInstance { Data = new JObject() },

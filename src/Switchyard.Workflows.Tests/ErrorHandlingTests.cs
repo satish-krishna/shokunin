@@ -178,7 +178,7 @@ public class ErrorHandlingTests : IClassFixture<MongoFixture>
         /// counting -- see <see cref="BuildHost"/>'s remarks); the default lets DI construct this step
         /// even when no <see cref="ExecutionCounter"/> is registered in the container.
         /// </summary>
-        public AlwaysThrowsStep(IBinderRegistry registry, ExecutionCounter? executionCounter = null) : base(registry)
+        public AlwaysThrowsStep(ExecutionCounter? executionCounter = null)
         {
             _executionCounter = executionCounter;
         }
@@ -193,10 +193,6 @@ public class ErrorHandlingTests : IClassFixture<MongoFixture>
     /// <summary>Resolved by <c>"stepType": "mark-compensated"</c> -- the compensation target for the compensate test.</summary>
     public class MarkCompensatedStep : SchemaStep<Ignored, MarkerOut>
     {
-        public MarkCompensatedStep(IBinderRegistry registry) : base(registry)
-        {
-        }
-
         protected override Task<MarkerOut> Execute(Ignored input, IStepExecutionContext ctx)
         {
             return Task.FromResult(new MarkerOut("compensated"));

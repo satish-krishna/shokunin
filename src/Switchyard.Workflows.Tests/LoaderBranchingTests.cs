@@ -97,10 +97,6 @@ public class LoaderBranchingTests : IClassFixture<MongoFixture>
     /// </summary>
     public class DecideBranchStep : SchemaStep<SeedChoice, DecisionOut>
     {
-        public DecideBranchStep(IBinderRegistry registry) : base(registry)
-        {
-        }
-
         protected override Task<DecisionOut> Execute(SeedChoice input, IStepExecutionContext ctx)
         {
             return Task.FromResult(new DecisionOut(input.Choice));
@@ -115,10 +111,6 @@ public class LoaderBranchingTests : IClassFixture<MongoFixture>
     /// <summary>Resolved by <c>"stepType": "mark-ship"</c>. Writes the distinct marker <c>"ship"</c>.</summary>
     public class MarkShipStep : SchemaStep<Ignored, MarkerOut>
     {
-        public MarkShipStep(IBinderRegistry registry) : base(registry)
-        {
-        }
-
         protected override Task<MarkerOut> Execute(Ignored input, IStepExecutionContext ctx)
         {
             return Task.FromResult(new MarkerOut("ship"));
@@ -128,10 +120,6 @@ public class LoaderBranchingTests : IClassFixture<MongoFixture>
     /// <summary>Resolved by <c>"stepType": "mark-cancel"</c>. Writes the distinct marker <c>"cancel"</c>.</summary>
     public class MarkCancelStep : SchemaStep<Ignored, MarkerOut>
     {
-        public MarkCancelStep(IBinderRegistry registry) : base(registry)
-        {
-        }
-
         protected override Task<MarkerOut> Execute(Ignored input, IStepExecutionContext ctx)
         {
             return Task.FromResult(new MarkerOut("cancel"));
@@ -144,10 +132,6 @@ public class LoaderBranchingTests : IClassFixture<MongoFixture>
     /// </summary>
     public class MarkManualReviewStep : SchemaStep<Ignored, MarkerOut>
     {
-        public MarkManualReviewStep(IBinderRegistry registry) : base(registry)
-        {
-        }
-
         protected override Task<MarkerOut> Execute(Ignored input, IStepExecutionContext ctx)
         {
             return Task.FromResult(new MarkerOut("manual-review"));

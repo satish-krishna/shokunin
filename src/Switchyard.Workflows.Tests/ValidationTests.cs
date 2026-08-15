@@ -53,10 +53,6 @@ public class ValidationTests : IClassFixture<MongoFixture>
     /// <summary>Root-merge branching step (no outputPath) -- outcomeFrom resolves as "$.Decision".</summary>
     public class DecideStep : SchemaStep<DecisionInput, DecisionOutput>
     {
-        public DecideStep(IBinderRegistry registry) : base(registry)
-        {
-        }
-
         protected override Task<DecisionOutput> Execute(DecisionInput input, IStepExecutionContext ctx)
         {
             return Task.FromResult(new DecisionOutput(Decision.Approve));
@@ -77,10 +73,6 @@ public class ValidationTests : IClassFixture<MongoFixture>
 
     public class NumericDecideStep : SchemaStep<DecisionInput, NumericDecisionOutput>
     {
-        public NumericDecideStep(IBinderRegistry registry) : base(registry)
-        {
-        }
-
         protected override Task<NumericDecisionOutput> Execute(DecisionInput input, IStepExecutionContext ctx)
         {
             return Task.FromResult(new NumericDecisionOutput(UnattributedDecision.Approve));
@@ -94,10 +86,6 @@ public class ValidationTests : IClassFixture<MongoFixture>
 
     public class MarkStep : SchemaStep<Ignored, MarkerOut>
     {
-        public MarkStep(IBinderRegistry registry) : base(registry)
-        {
-        }
-
         protected override Task<MarkerOut> Execute(Ignored input, IStepExecutionContext ctx)
         {
             return Task.FromResult(new MarkerOut("marked"));
@@ -473,10 +461,6 @@ public class ValidationTests : IClassFixture<MongoFixture>
 
     public class DecideByStringStep : SchemaStep<ChoiceInput, ChoiceOutput>
     {
-        public DecideByStringStep(IBinderRegistry registry) : base(registry)
-        {
-        }
-
         protected override Task<ChoiceOutput> Execute(ChoiceInput input, IStepExecutionContext ctx)
         {
             return Task.FromResult(new ChoiceOutput(input.Seed));

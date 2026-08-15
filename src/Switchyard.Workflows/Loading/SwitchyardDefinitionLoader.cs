@@ -18,12 +18,14 @@ namespace Switchyard.Workflows.Loading;
 /// <see cref="WorkflowDefinition"/>, entirely via public workflow-core model types. This
 /// is the custom loader that REPLACES <c>WorkflowCore.DSL</c>: NO <c>WorkflowCore.DSL</c>, NO
 /// <c>System.Linq.Dynamic.Core</c>, NO dynamic-LINQ, NO quoted-string Inputs anywhere in this class
-/// (ADR-0004). <c>inputPath</c>/<c>outputPath</c>/<c>inputLanguage</c> are carried onto each freshly
-/// DI-constructed <c>SchemaStep</c> body as PLAIN CONSTANT string values via workflow-core's own
-/// setter-delegate <c>Inputs</c> mechanism (<see cref="MemberMapParameter"/>) -- the exact mechanism
-/// the fluent <c>.Input(step => step.Prop, data => value)</c> builder uses internally (decompiled
-/// from <c>WorkflowCore.Services.StepBuilder&lt;TData,TStepBody&gt;.Input</c>, WorkflowCore.dll
-/// 3.14.0, ilspycmd).
+/// (ADR-0004). <c>inputPath</c>/<c>outputPath</c> are carried onto each freshly DI-constructed
+/// <c>SchemaStep</c> body as PLAIN CONSTANT string values via workflow-core's own setter-delegate
+/// <c>Inputs</c> mechanism (<see cref="MemberMapParameter"/>) -- the exact mechanism the fluent
+/// <c>.Input(step => step.Prop, data => value)</c> builder uses internally (decompiled from
+/// <c>WorkflowCore.Services.StepBuilder&lt;TData,TStepBody&gt;.Input</c>, WorkflowCore.dll 3.14.0,
+/// ilspycmd). The workflow's <c>inputLanguage</c> is resolved to an <c>IPathBinder</c> ONCE, at load
+/// time, and that resolved instance is carried onto each step's <c>Binder</c> property via the same
+/// mechanism, generalized to carry a non-string constant object.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -32,10 +34,12 @@ namespace Switchyard.Workflows.Loading;
 /// <list type="number">
 /// <item><description>
 /// <b>Constant-expression Inputs, never dynamic-LINQ.</b> Each non-null <c>inputPath</c>/
-/// <c>outputPath</c>/<c>inputLanguage</c> value becomes a <see cref="MemberMapParameter"/> whose
-/// source lambda is <c>Expression.Constant(theParsedString)</c> (ignoring its <c>data</c> parameter)
-/// and whose target lambda is a runtime-built member-access expression onto the resolved step Type's
-/// property. Workflow-core applies these via <c>IStepParameter.AssignInput</c> AFTER
+/// <c>outputPath</c> value becomes a <see cref="MemberMapParameter"/> whose source lambda is
+/// <c>Expression.Constant(theParsedString)</c> (ignoring its <c>data</c> parameter) and whose target
+/// lambda is a runtime-built member-access expression onto the resolved step Type's property; the
+/// workflow's load-time-resolved <c>IPathBinder</c> is carried the same way onto the step's
+/// <c>Binder</c> property, just with a non-string constant. Workflow-core applies these via
+/// <c>IStepParameter.AssignInput</c> AFTER
 /// <c>WorkflowStep.ConstructBody</c> (DI construction) and BEFORE <c>RunAsync</c> (confirmed by
 /// decompiling <c>WorkflowCore.Services.WorkflowExecutor.ExecuteStep</c>) -- exactly the seam
 /// <c>Switchyard.Workflows.Steps.SchemaStep</c> needs, since the loader never holds the step
@@ -145,7 +149,9 @@ public class SwitchyardDefinitionLoader
     /// silent-uncapped-retry landmine <see cref="UnmatchedOutcomeGuardStep"/>'s own remarks describe
     /// for a different trigger). The spec requires "unknown -&gt; fail-fast at load"; before this fix
     /// the registry was consulted only at RUNTIME, inside <c>SchemaStep.ResolveReadBinder()</c>, which
-    /// structurally could not honor that guarantee.
+    /// structurally could not honor that guarantee. The resolved <c>IPathBinder</c> itself is then
+    /// injected into every step's <c>Binder</c> property (see <see cref="BuildStep"/>), so
+    /// <c>SchemaStep</c> no longer re-resolves it from a registry on every execution.
     /// </para>
     /// <para>
     /// IMPORTANT: <see cref="Load"/> also writes any step's
@@ -202,10 +208,13 @@ public class SwitchyardDefinitionLoader
         // time -- the "unknown -> fail-fast at load" guarantee. IBinderRegistry.Resolve
         // already throws InvalidOperationException naming the unknown language and listing the
         // registered ones (null/empty resolves to the default language and does not throw); wrapped
-        // here to also name the workflow, matching every other diagnostic this loader throws.
+        // here to also name the workflow, matching every other diagnostic this loader throws. The
+        // resolved binder itself is captured and injected into every step below (BuildStep) --
+        // SchemaStep no longer re-resolves it from a registry on every execution.
+        IPathBinder resolvedBinder;
         try
         {
-            _binderRegistry.Resolve(parsed.InputLanguage);
+            resolvedBinder = _binderRegistry.Resolve(parsed.InputLanguage);
         }
         catch (InvalidOperationException ex)
         {
@@ -251,7 +260,7 @@ public class SwitchyardDefinitionLoader
             var stepBodyType = _stepTypes.Resolve(stepDefinition.StepType);
 
             var step = BuildStep(
-                stepBodyType, i, stepDefinition, parsed.InputLanguage, idsByStringId, parsed.Id, parsed.Version,
+                stepBodyType, i, stepDefinition, resolvedBinder, idsByStringId, parsed.Id, parsed.Version,
                 _stepErrorPolicyStore, _schemaProvider, pendingGuards);
             definition.Steps.Add(step);
         }
@@ -275,7 +284,7 @@ public class SwitchyardDefinitionLoader
         Type stepBodyType,
         int intId,
         StepDefinition stepDefinition,
-        string? workflowInputLanguage,
+        IPathBinder resolvedBinder,
         IReadOnlyDictionary<string, int> idsByStringId,
         string workflowId,
         int workflowVersion,
@@ -297,12 +306,12 @@ public class SwitchyardDefinitionLoader
 
         // Property names are hardened to nameof() against SchemaStep<object, object> -- the loader
         // only knows the RESOLVED step Type at runtime (it could be any SchemaStep<TIn, TOut> closure),
-        // but InputPath/OutputPath/InputLanguage/OutcomeFrom are declared non-generically on the
+        // but InputPath/OutputPath/Binder/OutcomeFrom are declared non-generically on the
         // SchemaStep<,> base itself, so nameof() against any closed generic instantiation of it
         // resolves to the same property name and now breaks at COMPILE time if SchemaStep is renamed.
         AddConstantInput(step, stepBodyType, nameof(SchemaStep<object, object>.InputPath), stepDefinition.InputPath);
         AddConstantInput(step, stepBodyType, nameof(SchemaStep<object, object>.OutputPath), stepDefinition.OutputPath);
-        AddConstantInput(step, stepBodyType, nameof(SchemaStep<object, object>.InputLanguage), workflowInputLanguage);
+        AddConstantObjectInput(step, stepBodyType, nameof(SchemaStep<object, object>.Binder), resolvedBinder);
 
         if (stepDefinition.OnError is not null)
         {
@@ -575,6 +584,22 @@ public class SwitchyardDefinitionLoader
             return;
         }
 
+        AddConstantObjectInput(step, stepBodyType, propertyName, value);
+    }
+
+    /// <summary>
+    /// Adds a <see cref="MemberMapParameter"/> to <paramref name="step"/>'s <c>Inputs</c> that
+    /// assigns the plain constant object <paramref name="value"/> onto <paramref name="stepBodyType"/>'s
+    /// <paramref name="propertyName"/> property -- the same constant-expression mechanism
+    /// <see cref="AddConstantInput"/> uses for strings, generalized to any reference-typed constant
+    /// (e.g. the load-time-resolved <c>IPathBinder</c> carried onto <c>SchemaStep.Binder</c>).
+    /// Unlike <see cref="AddConstantInput"/>, <paramref name="value"/> must be non-null -- there is
+    /// no null/empty "nothing to carry" case for a resolved binder.
+    /// </summary>
+    private static void AddConstantObjectInput(WorkflowStep step, Type stepBodyType, string propertyName, object value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+
         var property = stepBodyType.GetProperty(propertyName)
             ?? throw new InvalidOperationException(
                 $"Step type '{stepBodyType.FullName}' has no public '{propertyName}' property to bind " +
@@ -590,7 +615,7 @@ public class SwitchyardDefinitionLoader
 
         // Source: a constant-returning lambda over `data` -- ignores its input, never parses a
         // dynamic-LINQ string, never quotes the value. MemberMapParameter.Assign converts the
-        // resulting boxed string to the target property's declared type (string) at invoke time.
+        // resulting boxed value to the target property's declared type at invoke time.
         var dataParameter = Expression.Parameter(typeof(object), "data");
         var source = Expression.Lambda(Expression.Constant(value, typeof(object)), dataParameter);
 

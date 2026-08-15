@@ -20,60 +20,52 @@ namespace Switchyard.Workflows.Steps;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>The <see cref="IBinderRegistry"/> is constructor-injected -- there is no static default
-/// anywhere in this class.</b> Register it as a singleton in the app's <c>ServiceCollection</c>
-/// (<c>services.AddSingleton&lt;IBinderRegistry&gt;(appRegistry)</c>) alongside the concrete
-/// <see cref="SchemaStep{TInput, TOutput}"/> subclass itself (e.g.
-/// <c>services.AddTransient&lt;MyStep&gt;()</c>). This is not an assumption: decompiling
-/// <c>WorkflowCore.Models.WorkflowStep.ConstructBody(IServiceProvider)</c> (WorkflowCore.dll
-/// 3.14.0, ilspycmd) shows it calls <c>serviceProvider.GetService(BodyType)</c> first, falling back
-/// to a public parameterless-constructor invocation only if that returns null. Registering the
-/// concrete step type in the same <c>ServiceCollection</c> that <c>AddWorkflow(...)</c> builds
-/// means <c>GetService(BodyType)</c> resolves it through the standard
-/// <c>Microsoft.Extensions.DependencyInjection</c> container -- which performs ordinary
-/// constructor injection, including this <see cref="IBinderRegistry"/> parameter -- with no
-/// service-locator call anywhere in this class. <c>WorkflowCore.Services.WorkflowExecutor</c>
-/// resolves step bodies from a fresh <c>IServiceScope</c> per step execution
-/// (<c>_serviceProvider.CreateScope()</c> -> <c>step.ConstructBody(scope.ServiceProvider)</c>), so a
-/// singleton-registered <see cref="IBinderRegistry"/> is handed to every execution of every
-/// registered step type. Proven end-to-end (Mongo-persisted, DI-registered concrete step types) by
-/// <c>SchemaStepTests.Typed_output_flows_as_json_to_next_step_typed_input_via_DI_injected_registry</c>.
+/// <b><see cref="Binder"/> is INJECTED, not constructor-resolved -- there is no
+/// <see cref="IBinderRegistry"/> dependency anywhere in this class.</b>
+/// <see cref="Loading.SwitchyardDefinitionLoader"/> resolves the workflow's <c>inputLanguage</c>
+/// against the registry ONCE, at <c>Load()</c> time (the "unknown language fails fast at load"
+/// guarantee), and wires the resulting stateless <see cref="IPathBinder"/> instance onto every
+/// step's <see cref="Binder"/> property via the same constant-expression <c>Inputs</c> mechanism
+/// used for <see cref="InputPath"/>/<see cref="OutputPath"/> -- decompiling
+/// <c>WorkflowCore.Models.WorkflowStep.ConstructBody(IServiceProvider)</c> and
+/// <c>WorkflowCore.Services.WorkflowExecutor.ExecuteStep</c> (WorkflowCore.dll 3.14.0, ilspycmd)
+/// confirms <c>IStepParameter.AssignInput</c> runs AFTER <c>ConstructBody</c> and BEFORE
+/// <c>RunAsync</c> -- exactly the seam this class needs, since the loader never holds the step body
+/// instance itself. A step constructed directly (bypassing the loader) must set
+/// <see cref="Binder"/> itself before <see cref="RunAsync"/> runs -- <see cref="ResolveReadBinder"/>
+/// throws a clear diagnostic otherwise.
 /// </para>
 /// </remarks>
 public abstract class SchemaStep<TInput, TOutput> : StepBodyAsync
 {
-    private readonly IBinderRegistry _registry;
-
     /// <summary>
-    /// Constructs the step with its <see cref="IBinderRegistry"/> dependency. Concrete subclasses
-    /// declare their own public constructor accepting <see cref="IBinderRegistry"/> and forward it
-    /// here -- workflow-core resolves that constructor's parameters via DI (see this class's
-    /// remarks); there is no parameterless constructor and no static default registry.
+    /// Constructs the step. No dependencies -- see this class's remarks for why
+    /// <see cref="Binder"/> is injected rather than constructor-resolved.
     /// </summary>
-    protected SchemaStep(IBinderRegistry registry)
+    protected SchemaStep()
     {
-        _registry = registry ?? throw new ArgumentNullException(nameof(registry));
     }
 
     /// <summary>
-    /// The binding language this workflow declares for READ expressions (<see cref="InputPath"/>,
-    /// <see cref="OutcomeFrom"/>) -- e.g. "jsonpath", "jmespath". Null/empty resolves to the
-    /// registry's default (JSONPath). Resolved into an <see cref="IPathBinder"/> via the
-    /// constructor-injected registry on every read. Does NOT govern <see cref="OutputPath"/> --
-    /// writing is a location operation, not a query, so <see cref="OutputPath"/> is always JSONPath
-    /// regardless of this property.
+    /// The resolved binder for this step's READ expressions (<see cref="InputPath"/>,
+    /// <see cref="OutcomeFrom"/>) -- e.g. a <c>JsonPathBinder</c> or <c>JmesPathBinder</c>, resolved
+    /// from the workflow's declared <c>inputLanguage</c>. Injected by
+    /// <see cref="Loading.SwitchyardDefinitionLoader"/> at load time as a constant Input (see this
+    /// class's remarks); a directly hand-constructed step must set this itself. Does NOT govern
+    /// <see cref="OutputPath"/> -- writing is a location operation, not a query, so
+    /// <see cref="OutputPath"/> is always JSONPath regardless of this property.
     /// </summary>
-    public string? InputLanguage { get; set; }
+    public IPathBinder? Binder { get; set; }
 
     /// <summary>
-    /// Read expression (in <see cref="InputLanguage"/>) selecting <typeparamref name="TInput"/> from
-    /// the workflow data. Null/empty selects the whole document.
+    /// Read expression, evaluated by <see cref="Binder"/>, selecting <typeparamref name="TInput"/>
+    /// from the workflow data. Null/empty selects the whole document.
     /// </summary>
     public string? InputPath { get; set; }
 
     /// <summary>
     /// JSONPath write destination for the <typeparamref name="TOutput"/> result -- ALWAYS JSONPath,
-    /// never governed by <see cref="InputLanguage"/> (see this class's remarks). Null/empty merges
+    /// never governed by <see cref="Binder"/> (see this class's remarks). Null/empty merges
     /// the output at the document root (<c>JObject.Merge</c>, array-replace). When set, must be a
     /// simple dotted location path (e.g. <c>"$.score"</c>, <c>"$.order.decision"</c>) -- a JSONPath
     /// with filters/wildcards is not a valid write target and throws a diagnostic.
@@ -81,24 +73,27 @@ public abstract class SchemaStep<TInput, TOutput> : StepBodyAsync
     public string? OutputPath { get; set; }
 
     /// <summary>
-    /// Read expression (in <see cref="InputLanguage"/>), evaluated over the POST-output workflow
-    /// data, whose selected value becomes a native <see cref="ExecutionResult.Outcome(object)"/> for
-    /// the loader's branching (ADR-0007) to route on. Null/empty means this step is not a branch
+    /// Read expression, evaluated by <see cref="Binder"/> over the POST-output workflow data, whose
+    /// selected value becomes a native <see cref="ExecutionResult.Outcome(object)"/> for the
+    /// loader's branching (ADR-0007) to route on. Null/empty means this step is not a branch
     /// point -- <see cref="RunAsync"/> returns <see cref="ExecutionResult.Next()"/> instead.
     /// </summary>
     public string? OutcomeFrom { get; set; }
 
     /// <summary>
     /// Typed step logic. <paramref name="input"/> is bound from the workflow data via
-    /// <see cref="InputPath"/>/<see cref="InputLanguage"/>; the returned <typeparamref
+    /// <see cref="InputPath"/>, evaluated by <see cref="Binder"/>; the returned <typeparamref
     /// name="TOutput"/> is written back via <see cref="OutputPath"/>.
     /// </summary>
     protected abstract Task<TOutput> Execute(TInput input, IStepExecutionContext ctx);
 
-    private IPathBinder ResolveReadBinder() => _registry.Resolve(InputLanguage);
+    private IPathBinder ResolveReadBinder() =>
+        Binder ?? throw new InvalidOperationException(
+            "SchemaStep.Binder was not set -- the loader injects the read binder resolved from " +
+            "the workflow's inputLanguage; a directly-constructed step must set Binder.");
 
     /// <summary>
-    /// Selects <see cref="InputPath"/> (in <see cref="InputLanguage"/>) from <paramref name="data"/>
+    /// Selects <see cref="InputPath"/> (evaluated by <see cref="Binder"/>) from <paramref name="data"/>
     /// and deserializes it to <typeparamref name="TInput"/>. Throws a diagnostic naming the path
     /// when it matches nothing.
     /// </summary>
@@ -108,9 +103,8 @@ public abstract class SchemaStep<TInput, TOutput> : StepBodyAsync
         if (token is null)
         {
             throw new InvalidOperationException(
-                $"InputPath '{InputPath ?? "(null)"}' (language " +
-                $"'{InputLanguage ?? BinderRegistry.DefaultLanguage}') did not match any data in the " +
-                "workflow object.");
+                $"InputPath '{InputPath ?? "(null)"}' did not match any data in the workflow " +
+                "object.");
         }
 
         return token.ToObject<TInput>()!;

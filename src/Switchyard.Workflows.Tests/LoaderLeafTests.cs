@@ -25,9 +25,9 @@ namespace Switchyard.Workflows.Tests;
 /// v1 JSON envelope, resolves each <c>stepType</c> via <see cref="IStepTypeRegistry"/>, builds a
 /// registrable <see cref="WorkflowDefinition"/> entirely from public workflow-core model types (no
 /// DSL, no dynamic-LINQ, no quoted-string Inputs), and that the resulting definition runs to
-/// completion end-to-end (Mongo-persisted, DI-injected <see cref="IBinderRegistry"/>, fresh-read
-/// verified) -- proving typed binding AND linear routing both actually work when driven purely from
-/// JSON, not hand-built code.
+/// completion end-to-end (Mongo-persisted, load-time-resolved <see cref="IBinderRegistry"/> binder
+/// injected into each step's <c>Binder</c> property, fresh-read verified) -- proving typed binding
+/// AND linear routing both actually work when driven purely from JSON, not hand-built code.
 /// </summary>
 public class LoaderLeafTests : IClassFixture<MongoFixture>
 {
@@ -112,10 +112,6 @@ public class LoaderLeafTests : IClassFixture<MongoFixture>
     /// <summary>Resolved by the JSON's <c>"stepType": "compute-sum"</c>.</summary>
     public class ComputeSumStep : SchemaStep<SeedIn, SumOut>
     {
-        public ComputeSumStep(IBinderRegistry registry) : base(registry)
-        {
-        }
-
         protected override Task<SumOut> Execute(SeedIn input, IStepExecutionContext ctx)
         {
             return Task.FromResult(new SumOut(input.Value * 2));
@@ -129,10 +125,6 @@ public class LoaderLeafTests : IClassFixture<MongoFixture>
     /// <summary>Resolved by the JSON's <c>"stepType": "double-sum"</c>.</summary>
     public class DoubleSumStep : SchemaStep<SumIn, DoubledOut>
     {
-        public DoubleSumStep(IBinderRegistry registry) : base(registry)
-        {
-        }
-
         protected override Task<DoubledOut> Execute(SumIn input, IStepExecutionContext ctx)
         {
             return Task.FromResult(new DoubledOut(true, input.Sum));

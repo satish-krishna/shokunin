@@ -5,7 +5,6 @@ using FluentAssertions;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Converters;
 using Newtonsoft.Json.Linq;
-using Switchyard.Workflows.Binding;
 using Switchyard.Workflows.Schemas;
 using Switchyard.Workflows.Steps;
 using WorkflowCore.Interface;
@@ -45,7 +44,7 @@ public class StepSchemaTests
 
     public class ApprovalStep : SchemaStep<ApprovalInput, ApprovalOutput>
     {
-        public ApprovalStep(IBinderRegistry registry) : base(registry)
+        public ApprovalStep()
         {
             OutputPath = "$.score";
             OutcomeFrom = "$.score.Decision";
@@ -70,7 +69,7 @@ public class StepSchemaTests
 
     public class NumericDecisionStep : SchemaStep<ApprovalInput, NumericOutput>
     {
-        public NumericDecisionStep(IBinderRegistry registry) : base(registry)
+        public NumericDecisionStep()
         {
             OutputPath = "$.score";
             OutcomeFrom = "$.score.Decision";
@@ -85,7 +84,7 @@ public class StepSchemaTests
     // A root-merge step (no OutputPath) -- OutcomeFrom resolves directly against TOutput's root.
     public class RootMergeStep : SchemaStep<ApprovalInput, ApprovalOutput>
     {
-        public RootMergeStep(IBinderRegistry registry) : base(registry)
+        public RootMergeStep()
         {
             OutcomeFrom = "$.Decision";
         }

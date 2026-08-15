@@ -20,4 +20,4 @@ Definitions carry the language they were written against, so they run the same a
 
 ## Enforced by
 
-The loader resolves `inputLanguage` against the registry at load time and fails fast on an unknown language. The v1 format has no per-step binding field, so step-level override is unrepresentable rather than merely discouraged.
+The loader resolves `inputLanguage` against the registry at load time and fails fast on an unknown language. The v1 format has no per-step binding field, so step-level override is unrepresentable rather than merely discouraged. The resolved `IPathBinder` (not the language string) is then injected into each step's `Binder` property as a constant Input — the step body carries a ready-to-use binder, not a language name it would otherwise have to re-resolve against the registry on every execution.
