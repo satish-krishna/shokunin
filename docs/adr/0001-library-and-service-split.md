@@ -4,7 +4,7 @@ Status: accepted
 
 ## Context
 
-This began as an argument — a new hire pushing self-hosted Temporal against our workflow-core setup, citing Temporal's UI. The argument was wrong on its merits for our workloads, but it surfaced a real opportunity underneath it: an opinionated, schema-driven orchestration engine built on unmodified workflow-core. Two different things want to exist. One is a reusable engine: the JSON-to-`WorkflowDefinition` loader, the path binders, the scoped serializer, and the step machinery. The other is a deployable product: a service with a UI and the full orchestration experience. Conflate them and the engine can only ever run inside the one product, while the product's hosting and UI concerns leak back into the engine and make it un-reusable and hard to test.
+This engine can be one thing or two, and the split is the decision. There is a reusable engine — the JSON-to-`WorkflowDefinition` loader, the path binders, the scoped serializer, and the step machinery. And there is a deployable product: a service with a UI and the full orchestration experience. Conflate them and the engine can only ever run inside the one product, while the product's hosting and UI concerns leak back into the engine and make it un-reusable and hard to test.
 
 ## Decision
 

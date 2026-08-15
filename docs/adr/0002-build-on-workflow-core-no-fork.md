@@ -4,7 +4,7 @@ Status: accepted
 
 ## Context
 
-The trigger was an argument: Temporal versus workflow-core, with Temporal pushed largely for its UI. Judged on our actual workloads the argument collapses. Our workflows are not long-running; sync mode runs on the in-memory store, async mode on Mongo with our own lock-contention and polling. Temporal's durable-execution model and its operational cost — a server cluster with its own datastore to run and keep alive — buy durability we mostly do not need. Elsa was floated as a .NET-native alternative, but its execution and JSON models do not fit the schema-binding engine we want to build. workflow-core itself we are happy with — but its DSL and default binding carry foot-guns we have to route around.
+workflow-core is the foundation, weighed against the alternatives on our actual workloads. Our workflows are not long-running; sync mode runs on the in-memory store, async mode on Mongo with our own lock-contention and polling. Temporal's durable-execution model and its operational cost — a server cluster with its own datastore to run and keep alive — buy durability we mostly do not need. Elsa was considered as a .NET-native alternative, but its execution and JSON models do not fit the schema-binding engine we want to build. workflow-core itself we are happy with — but its DSL and default binding carry foot-guns we have to route around.
 
 ## Decision
 

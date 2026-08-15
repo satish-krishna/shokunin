@@ -4,7 +4,7 @@ Status: accepted
 
 ## Context
 
-This engine is a pile of deliberate, non-obvious calls: build on workflow-core instead of Temporal, carry JSON as the workflow data instead of a typed model, replace the DSL with a custom loader, scope a Mongo serializer instead of swapping the global one. Each was argued against real alternatives and real decompiled internals. Left in commit messages, a spike's FINDINGS file, or my own memory, that reasoning rots — the next person relitigates a settled question, or violates it without knowing it was ever decided.
+This engine is a pile of deliberate, non-obvious calls: build on workflow-core, carry JSON as the workflow data instead of a typed model, replace the DSL with a custom loader, scope a Mongo serializer instead of swapping the global one. Each was argued against real alternatives and real decompiled internals. Left in commit messages, a spike's FINDINGS file, or my own memory, that reasoning rots — the next person relitigates a settled question, or violates it without knowing it was ever decided.
 
 ## Decision
 
