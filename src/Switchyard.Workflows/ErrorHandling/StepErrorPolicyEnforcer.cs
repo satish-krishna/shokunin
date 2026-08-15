@@ -74,9 +74,11 @@ public class StepErrorPolicyEnforcer
     /// Matches <c>WorkflowCore.Interface.StepErrorEventHandler</c> -- attach directly:
     /// <c>host.OnStepError += enforcer.Handle;</c> (host/service responsibility, see this class's
     /// remarks). No-ops when the failed step has no <see cref="StepErrorPolicy"/> (no engine-enforced
-    /// cap declared) or its <see cref="WorkflowCore.Models.ExecutionPointer.RetryCount"/> has not yet
-    /// reached <see cref="StepErrorPolicy.MaxRetries"/> -- letting native <c>Retry</c> keep handling
-    /// the attempt (it already has, by the time this fires; see this class's remarks on timing).
+    /// cap declared) or the number of RETRIES so far (<see cref="WorkflowCore.Models.ExecutionPointer.RetryCount"/>,
+    /// which counts every failure including the first -- see the <c>&lt;=</c> check's inline remarks)
+    /// has not yet exceeded <see cref="StepErrorPolicy.MaxRetries"/> -- letting native <c>Retry</c>
+    /// keep handling the attempt (it already has, by the time this fires; see this class's remarks on
+    /// timing).
     /// </summary>
     public void Handle(WorkflowInstance workflow, WorkflowStep step, Exception exception)
     {
@@ -91,7 +93,22 @@ public class StepErrorPolicyEnforcer
         // this handler firing -- see this class's remarks on timing).
         var pointer = workflow.ExecutionPointers
             .FirstOrDefault(p => p.StepId == step.Id && p.Status == PointerStatus.Failed);
-        if (pointer is null || pointer.RetryCount < policy.MaxRetries)
+        if (pointer is null)
+        {
+            return;
+        }
+
+        // <= , not < : native RetryHandler.Handle increments RetryCount on EVERY failure, including
+        // the very first one -- so after K failures, RetryCount == K (1-based, not 0-based). We want
+        // to escalate once the number of RETRIES (failures after the first) reaches MaxRetries, i.e.
+        // once total failures reaches 1 + MaxRetries, i.e. once RetryCount >= 1 + MaxRetries -- which
+        // is the same test as RetryCount > MaxRetries, i.e. NOT (RetryCount <= MaxRetries). Worked
+        // examples: maxRetries=0 -> escalate on the 1st failure (RetryCount=1, 0 retries happened);
+        // maxRetries=1 -> escalate on the 2nd failure (RetryCount=2, 1 retry happened); maxRetries=2
+        // -> escalate on the 3rd failure (RetryCount=3, 2 retries happened). A `<` here previously
+        // escalated one failure too early (e.g. maxRetries=1 escalated on the 1st failure, i.e. zero
+        // retries ever happened) -- see the task-8 report's Part 2 fix-round section.
+        if (pointer.RetryCount <= policy.MaxRetries)
         {
             return;
         }
@@ -104,7 +121,10 @@ public class StepErrorPolicyEnforcer
 
         // Suspend/Terminate: override the native retry-in-progress state (RetryCount already
         // incremented, SleepUntil already primed) by reusing the native handler for this behavior --
-        // see this class's remarks for why that's safe here but not for Compensate.
+        // see this class's remarks for why that's safe here but not for Compensate. bubbleUpQueue is
+        // passed only because IWorkflowErrorHandler.Handle's signature requires one -- SuspendHandler/
+        // TerminateHandler never enqueue into it (only CompensateHandler does, for scope walking, and
+        // it isn't reached via this branch), so an empty, immediately-discarded Queue is correct here.
         var def = _registry.GetDefinition(workflow.WorkflowDefinitionId, workflow.Version);
         var bubbleUpQueue = new Queue<ExecutionPointer>();
         foreach (var handler in _errorHandlers.Where(h => h.Type == policy.OnExhausted))
@@ -128,7 +148,11 @@ public class StepErrorPolicyEnforcer
 
         // Mirrors WorkflowCore.Services.ErrorHandlers.CompensateHandler's own pointer bookkeeping for
         // the single-step (no nested scope) case -- see this class's remarks for why the native
-        // handler itself isn't called directly.
+        // handler itself isn't called directly. Deliberately does NOT replicate CompensateHandler's
+        // ResumeChildrenAfterCompensation/RevertChildrenAfterCompensation scope-walking (the
+        // flag/flag2 logic that resumes or reverts SIBLING/CHILD pointers after compensation) -- that
+        // machinery only matters for nested scopes (loops/ForEach/sub-workflows), none of which exist
+        // in v1's flat step model, so a single compensation pointer is the complete continuation here.
         pointer.Active = false;
         pointer.EndTime = DateTime.UtcNow;
         pointer.Status = PointerStatus.Compensated;
