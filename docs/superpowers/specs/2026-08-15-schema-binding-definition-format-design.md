@@ -32,7 +32,7 @@ Define the **v1 JSON workflow-definition format** for a schema-driven orchestrat
 {
   "id": "order-fulfillment",
   "version": 1,
-  "bindingLanguage": "jsonpath",
+  "inputLanguage": "jsonpath",
   "steps": [
     {
       "id": "score-order",
@@ -53,14 +53,14 @@ Define the **v1 JSON workflow-definition format** for a schema-driven orchestrat
 ### 4.1 Workflow envelope
 - `id` (string, required) — workflow definition id.
 - `version` (int, required) — definition version; the loader validates strictly against this version's schema. New capabilities arrive only as new optional fields in a new version; old definitions keep loading under their version. **This `version` + additive-only evolution is the entire extensibility mechanism** — no extension grab-bags, no pre-added future fields.
-- `bindingLanguage` (string, optional, default `"jsonpath"`) — the expression language for *all* path/outcome expressions in this workflow. **Workflow-level only; no per-step override.** Resolved via the binder registry (`jsonpath`, `jmespath`; unknown → fail-fast at load). No `linq`.
+- `inputLanguage` (string, optional, default `"jsonpath"`) — the expression language for this workflow's **input-side read expressions** (`inputPath` and `outcomeFrom`). **Workflow-level only; no per-step override.** Resolved via the binder registry (`jsonpath`, `jmespath`; unknown → fail-fast at load). No `linq`. It does **not** govern `outputPath`, which is always JSONPath (see §4.2) — writing is a location operation, not a query, and JMESPath is read-only. Naming the field for its input scope is deliberate: it keeps `outputPath` cleanly outside the language selection, so there is no "language honored only for one value" wart and no `jmespath`+`outputPath` conflict to validate.
 - `steps` (array, required).
 
 ### 4.2 Step
 - `id` (string, required, unique in the workflow) — used for wiring targets.
 - `stepType` (string, required) — a **logical name** resolved via the app's step-type registry to a `SchemaStep` subclass. Not an assembly-qualified type name.
 - `inputPath` (string, optional) — expression selecting this step's input slice from the workflow data. Omitted → whole-document bind.
-- `outputPath` (string, optional) — where the step's output DTO is written **at** that path (sets the subtree). Omitted → merge at root (current `SchemaStep` behavior).
+- `outputPath` (string, optional) — a **JSONPath location** where the step's output DTO is written (sets the subtree). **Always JSONPath, independent of `inputLanguage`** — writing is a location, not a query, and JMESPath cannot express a write target. A JSONPath with filters/wildcards is not a valid write target (a single location only). Omitted → merge at root (current `SchemaStep` behavior).
 - **Routing (one of):**
   - `next` (string) — unconditional next step id.
   - `outcomes` (object: value→stepId) + `outcomeFrom` (string expression) — conditional branching. After the step writes its output, the engine evaluates `outcomeFrom` over the workflow data via the workflow's binder; the resulting value is matched against `outcomes` to select the next step.
@@ -76,7 +76,7 @@ Per-step input/output JSON schemas are **not** in the definition. Each registere
 The custom loader constructs a `WorkflowDefinition` programmatically — **no `WorkflowCore.DSL`, no dynamic-LINQ** for the new format:
 - Resolve `stepType` → `SchemaStep` subclass via the step-type registry.
 - Build each `WorkflowStep`; carry `inputPath`/`outputPath`/`outcomeFrom` to the step instance via **direct setter-delegate Inputs** (`(step, data) => step.InputPath = "$.order"`) — the fluent-builder mechanism, read from plain JSON values, no string-expression parsing, no quotes.
-- Resolve the workflow's `bindingLanguage` from the binder registry and make it available to each step (the step's `Binder`/language is set from the workflow-level value).
+- Resolve the workflow's `inputLanguage` from the binder registry and make it available to each step for its read expressions (the step's `Binder`/language is set from the workflow-level value); `outputPath` writes are always JSONPath regardless.
 - Branching: build `WorkflowStep.Outcomes` as `IStepOutcome`s with **constant match-value delegates** (`_ => "approve"`) and the resolved next-step id. `default` becomes an outcome that matches the fallback. `next` becomes a single unconditional outcome. Routing itself is workflow-core's native `Outcomes`/`OutcomeValue` matching — the engine does it, the loader only populates it.
 - Outcome production: the `SchemaStep` base, after `Execute` + write-output, evaluates `outcomeFrom` via the binder over the (post-output) data and returns `ExecutionResult.Outcome(value)`; absent `outcomeFrom`/branching → `ExecutionResult.Next()`.
 - `onError` → set `WorkflowStep.ErrorBehavior`/`RetryInterval`/compensation.
