@@ -225,4 +225,86 @@ public class LoaderLeafTests : IClassFixture<MongoFixture>
 
         act.Should().Throw<InvalidOperationException>().WithMessage("*does-not-exist*");
     }
+
+    [Fact]
+    public void Duplicate_step_id_fails_fast_naming_it()
+    {
+        const string json = """
+        {
+          "id": "loader-leaf-duplicate-id",
+          "version": 1,
+          "steps": [
+            { "id": "step-a", "stepType": "compute-sum" },
+            { "id": "step-a", "stepType": "double-sum" }
+          ]
+        }
+        """;
+
+        var stepTypes = new StepTypeRegistry(new Dictionary<string, Type>
+        {
+            ["compute-sum"] = typeof(ComputeSumStep),
+            ["double-sum"] = typeof(DoubleSumStep),
+        });
+        var loader = new SwitchyardDefinitionLoader(stepTypes);
+
+        var act = () => loader.Load(json);
+
+        act.Should().Throw<InvalidOperationException>()
+            .WithMessage("*duplicate step id*step-a*");
+    }
+
+    [Fact]
+    public void Missing_step_id_fails_fast_naming_the_index()
+    {
+        // An empty string "id" (present, non-null) -- NOT an omitted "id" key -- is what actually
+        // reaches the loader's own null/empty guard: StepDefinition.Id is [JsonProperty(Required =
+        // Required.Always)], so an omitted key is intercepted earlier by Newtonsoft's own required-
+        // property check (JsonSerializationException, not InvalidOperationException) before the
+        // loader's code ever runs. Required.Always means "present and non-null", not "non-empty".
+        const string json = """
+        {
+          "id": "loader-leaf-missing-id",
+          "version": 1,
+          "steps": [
+            { "id": "", "stepType": "compute-sum" }
+          ]
+        }
+        """;
+
+        var stepTypes = new StepTypeRegistry(new Dictionary<string, Type>
+        {
+            ["compute-sum"] = typeof(ComputeSumStep),
+        });
+        var loader = new SwitchyardDefinitionLoader(stepTypes);
+
+        var act = () => loader.Load(json);
+
+        act.Should().Throw<InvalidOperationException>()
+            .WithMessage("*index 0*has no 'id'*");
+    }
+
+    [Fact]
+    public void Dangling_next_target_fails_fast_naming_the_step_and_target()
+    {
+        const string json = """
+        {
+          "id": "loader-leaf-dangling-next",
+          "version": 1,
+          "steps": [
+            { "id": "step-a", "stepType": "compute-sum", "next": "does-not-exist" }
+          ]
+        }
+        """;
+
+        var stepTypes = new StepTypeRegistry(new Dictionary<string, Type>
+        {
+            ["compute-sum"] = typeof(ComputeSumStep),
+        });
+        var loader = new SwitchyardDefinitionLoader(stepTypes);
+
+        var act = () => loader.Load(json);
+
+        act.Should().Throw<InvalidOperationException>()
+            .WithMessage("*step 'step-a'*next*'does-not-exist'*does not match any step id*");
+    }
 }
