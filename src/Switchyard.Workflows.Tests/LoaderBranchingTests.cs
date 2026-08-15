@@ -160,28 +160,43 @@ public class LoaderBranchingTests : IClassFixture<MongoFixture>
           "outcomeFrom": "$.decision.Choice",
           "default": "manual-review"
         },
-        { "id": "ship", "stepType": "mark-ship", "outputPath": "$.finalMarker" },
-        { "id": "cancel", "stepType": "mark-cancel", "outputPath": "$.finalMarker" },
-        { "id": "manual-review", "stepType": "mark-manual-review", "outputPath": "$.finalMarker" }
+        { "id": "ship", "stepType": "mark-ship", "outputPath": "$.shipped" },
+        { "id": "cancel", "stepType": "mark-cancel", "outputPath": "$.cancelled" },
+        { "id": "manual-review", "stepType": "mark-manual-review", "outputPath": "$.escalated" }
       ]
     }
     """;
+
+    /// <summary>
+    /// All three leaf steps' distinct JSONPath write locations (spec §9.1 -- each writes ONLY its own
+    /// path, deliberately NOT a shared location), keyed the same way as <see cref="ExpectedMarker"/>
+    /// so a test case can assert both "this one is present" and "the other two are absent" from the
+    /// same list.
+    /// </summary>
+    private static readonly string[] AllMarkerPaths = { "shipped", "cancelled", "escalated" };
 
     /// <summary>
     /// Runs THREE instances of the same loader-built branching definition -- seed choices
     /// <c>"approve"</c>, <c>"reject"</c> (both explicit <c>outcomes</c> entries), and
     /// <c>"escalate"</c> (matches neither, must fall through to <c>default</c>) -- and asserts each
     /// routes to its distinct terminal step (<c>ship</c> / <c>cancel</c> / <c>manual-review</c>
-    /// respectively), verified via a fresh Mongo read of the persisted <c>finalMarker</c>. Also
-    /// asserts the OTHER two terminal steps' markers never appear for a given run, which would
-    /// catch the double-routing hazard (multiple outcome pointers created for one execution) the
-    /// brief's GATE point warns about.
+    /// respectively), verified via a fresh Mongo read.
+    /// <para>
+    /// Each leaf step writes its marker to its OWN JSONPath (<c>$.shipped</c>/<c>$.cancelled</c>/
+    /// <c>$.escalated</c>) rather than a shared location, and the assertions check both that the
+    /// taken branch's path is present AND that the other two paths are ABSENT. This makes a
+    /// double-routing regression (a matched value also hitting <c>default</c>, or vice versa) a
+    /// deterministic RED: two leaf steps running in the same instance would leave two distinct paths
+    /// populated instead of one, which a single shared-path assertion could miss (whichever step's
+    /// write landed last would silently determine the "expected" value) but a per-path
+    /// presence/absence assertion cannot.
+    /// </para>
     /// </summary>
     [Theory]
-    [InlineData("approve", "ship")]
-    [InlineData("reject", "cancel")]
-    [InlineData("escalate", "manual-review")]
-    public async Task Branching_json_workflow_routes_matched_and_default_outcomes(string seedChoice, string expectedMarker)
+    [InlineData("approve", "shipped")]
+    [InlineData("reject", "cancelled")]
+    [InlineData("escalate", "escalated")]
+    public async Task Branching_json_workflow_routes_matched_and_default_outcomes(string seedChoice, string expectedMarkerPath)
     {
         var registry = new BinderRegistry();
         var stepTypes = new StepTypeRegistry(new Dictionary<string, Type>
@@ -220,7 +235,33 @@ public class LoaderBranchingTests : IClassFixture<MongoFixture>
             var persisted = await persistence.GetWorkflowInstance(workflowId);
             var data = persisted.Data.Should().BeOfType<JObject>().Subject;
 
-            data["finalMarker"]!["Marker"]!.Value<string>().Should().Be(expectedMarker);
+            // The taken branch's own path is present with its expected marker value...
+            data[expectedMarkerPath].Should().NotBeNull(
+                $"the '{seedChoice}' branch should have routed to the step writing '$.{expectedMarkerPath}'");
+            data[expectedMarkerPath]!["Marker"]!.Value<string>().Should().Be(expectedMarkerPath switch
+            {
+                "shipped" => "ship",
+                "cancelled" => "cancel",
+                "escalated" => "manual-review",
+                _ => throw new InvalidOperationException($"Unexpected marker path '{expectedMarkerPath}'."),
+            });
+
+            // ...and NEITHER of the other two leaf steps' paths exist. If a future regression made
+            // the matched ValueOutcome and the default ExpressionOutcome (or two ValueOutcomes) both
+            // match the same emitted OutcomeValue, two leaf steps would run in this one instance and
+            // a second path would appear here -- turning this into a deterministic failure rather
+            // than a coin-flip on write order into a shared location.
+            foreach (var otherPath in AllMarkerPaths)
+            {
+                if (otherPath == expectedMarkerPath)
+                {
+                    continue;
+                }
+
+                data[otherPath].Should().BeNull(
+                    $"only the '{expectedMarkerPath}' branch should have run, not '{otherPath}' too " +
+                    "(double-routing regression guard)");
+            }
         }
         finally
         {
