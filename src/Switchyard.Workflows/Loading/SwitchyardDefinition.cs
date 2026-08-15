@@ -5,10 +5,9 @@ namespace Switchyard.Workflows.Loading;
 
 /// <summary>
 /// The parsed v1 JSON workflow envelope (spec §4.1) -- a plain POCO, Newtonsoft-deserialized. Steps
-/// support leaf routing (Task 6, <see cref="StepDefinition.Next"/>) and branching (Task 7,
+/// support leaf routing (Task 6, <see cref="StepDefinition.Next"/>), branching (Task 7,
 /// <see cref="StepDefinition.Outcomes"/>/<see cref="StepDefinition.OutcomeFrom"/>/
-/// <see cref="StepDefinition.Default"/>). No <c>onError</c> (Task 8) field here by design -- adding it
-/// now, unwired, would misrepresent this task's actual surface.
+/// <see cref="StepDefinition.Default"/>), and error handling (Task 8, <see cref="StepDefinition.OnError"/>).
 /// </summary>
 public class SwitchyardDefinition
 {
@@ -35,10 +34,11 @@ public class SwitchyardDefinition
 
 /// <summary>
 /// The parsed v1 JSON step (spec §4.2). Task 6 shipped leaf routing (<see cref="Next"/>) only; Task 7
-/// adds branching (<see cref="Outcomes"/>/<see cref="OutcomeFrom"/>/<see cref="Default"/>). See
-/// <see cref="SwitchyardDefinitionLoader"/>'s remarks for why a step is EITHER a leaf (<see cref="Next"/>
-/// only) OR a branch point (<see cref="Outcomes"/>/<see cref="OutcomeFrom"/>/<see cref="Default"/>
-/// only) -- never both on the same step. <c>onError</c> (Task 8) is still intentionally absent.
+/// added branching (<see cref="Outcomes"/>/<see cref="OutcomeFrom"/>/<see cref="Default"/>); Task 8
+/// adds step-level error handling (<see cref="OnError"/>). See <see cref="SwitchyardDefinitionLoader"/>'s
+/// remarks for why a step is EITHER a leaf (<see cref="Next"/> only) OR a branch point
+/// (<see cref="Outcomes"/>/<see cref="OutcomeFrom"/>/<see cref="Default"/> only) -- never both on the
+/// same step. <see cref="OnError"/> is orthogonal to routing and may accompany either shape.
 /// </summary>
 public class StepDefinition
 {
@@ -103,4 +103,72 @@ public class StepDefinition
     /// </summary>
     [JsonProperty("default")]
     public string? Default { get; set; }
+
+    /// <summary>
+    /// Step-level error-handling policy (spec §4.2/§9.4/§9.5, ADR-0008). Null/omitted -> workflow-
+    /// core's own defaults apply (unmodified <see cref="WorkflowCore.Models.WorkflowStep.ErrorBehavior"/>
+    /// etc. all stay null, i.e. workflow-core's own <c>DefaultErrorBehavior</c> governs). See
+    /// <see cref="OnErrorDefinition"/> for the field-by-field mapping to native
+    /// <see cref="WorkflowCore.Models.WorkflowStep"/> properties, and this task's report for why
+    /// <see cref="OnErrorDefinition.MaxRetries"/>/<see cref="OnErrorDefinition.OnExhausted"/> are
+    /// parsed here but NOT yet enforced by <see cref="SwitchyardDefinitionLoader"/> (native
+    /// Workflow-Core <c>Retry</c> is uncapped; capping needs a seam outside the loader -- pending a
+    /// ruling, see the task-8 report).
+    /// </summary>
+    [JsonProperty("onError")]
+    public OnErrorDefinition? OnError { get; set; }
+}
+
+/// <summary>
+/// The parsed v1 JSON <c>onError</c> object (spec §4.2). <see cref="Behavior"/>/
+/// <see cref="RetryInterval"/>/<see cref="CompensateWith"/> map directly onto native
+/// <see cref="WorkflowCore.Models.WorkflowStep"/> properties (<c>ErrorBehavior</c>/<c>RetryInterval</c>/
+/// <c>CompensationStepId</c>) -- <see cref="SwitchyardDefinitionLoader"/>'s straightforward Part 1
+/// mapping. <see cref="MaxRetries"/>/<see cref="OnExhausted"/> have NO native Workflow-Core
+/// equivalent (ADR-0008: native <c>Retry</c> retries forever) and are Part 2 -- currently parsed but
+/// NOT enforced (see this task's report).
+/// </summary>
+public class OnErrorDefinition
+{
+    /// <summary>
+    /// One of <c>retry</c>/<c>suspend</c>/<c>compensate</c>/<c>terminate</c> (spec §4.2), matched
+    /// case-insensitively against <see cref="WorkflowCore.Models.WorkflowErrorHandling"/>'s member
+    /// names. Required when <see cref="StepDefinition.OnError"/> is present.
+    /// </summary>
+    [JsonProperty("behavior", Required = Required.Always)]
+    public string Behavior { get; set; } = default!;
+
+    /// <summary>
+    /// TimeSpan string (e.g. <c>"00:00:30"</c>), for <c>behavior: retry</c> -- maps to
+    /// <see cref="WorkflowCore.Models.WorkflowStep.RetryInterval"/>. Optional; workflow-core falls
+    /// back to <c>WorkflowDefinition.DefaultErrorRetryInterval</c>/<c>WorkflowOptions.ErrorRetryInterval</c>
+    /// when null (decompiled: <c>RetryHandler.Handle</c>).
+    /// </summary>
+    [JsonProperty("retryInterval")]
+    public TimeSpan? RetryInterval { get; set; }
+
+    /// <summary>
+    /// Engine-enforced retry cap (spec §4.2, ADR-0008) -- NOT a native Workflow-Core concept. Parsed
+    /// here but not yet wired to any enforcement (see this task's report for the pending seam
+    /// ruling).
+    /// </summary>
+    [JsonProperty("maxRetries")]
+    public int? MaxRetries { get; set; }
+
+    /// <summary>
+    /// Target stepId for <c>behavior: compensate</c> -- resolved to
+    /// <see cref="WorkflowCore.Models.WorkflowStep.CompensationStepId"/> (an int) via the same
+    /// string-id -&gt; int-id map <see cref="SwitchyardDefinitionLoader"/> uses for <c>next</c>/
+    /// <c>outcomes</c> targets.
+    /// </summary>
+    [JsonProperty("compensateWith")]
+    public string? CompensateWith { get; set; }
+
+    /// <summary>
+    /// One of <c>suspend</c>/<c>terminate</c>/<c>compensate</c> (spec §4.2), applied when
+    /// <see cref="MaxRetries"/> is reached. Default (null/omitted) is <c>suspend</c>. Parsed but not
+    /// yet enforced (see this task's report).
+    /// </summary>
+    [JsonProperty("onExhausted")]
+    public string? OnExhausted { get; set; }
 }

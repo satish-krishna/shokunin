@@ -208,6 +208,11 @@ public class SwitchyardDefinitionLoader
         AddConstantInput(step, stepBodyType, nameof(SchemaStep<object, object>.OutputPath), stepDefinition.OutputPath);
         AddConstantInput(step, stepBodyType, nameof(SchemaStep<object, object>.InputLanguage), workflowInputLanguage);
 
+        if (stepDefinition.OnError is not null)
+        {
+            ApplyOnError(step, stepDefinition, idsByStringId, workflowId);
+        }
+
         if (stepDefinition.Outcomes is { Count: > 0 })
         {
             BuildBranchOutcomes(step, stepBodyType, stepDefinition, idsByStringId, workflowId);
@@ -235,6 +240,63 @@ public class SwitchyardDefinitionLoader
         }
 
         return step;
+    }
+
+    /// <summary>
+    /// Task 8 Part 1 -- the straightforward native <c>onError</c> mapping (spec §4.2): <c>behavior</c>
+    /// -&gt; <see cref="WorkflowStep.ErrorBehavior"/> (parsed against the decompiled
+    /// <see cref="WorkflowErrorHandling"/> enum -- <c>Retry</c>/<c>Suspend</c>/<c>Terminate</c>/
+    /// <c>Compensate</c>), <c>retryInterval</c> -&gt; <see cref="WorkflowStep.RetryInterval"/>, and
+    /// <c>compensateWith</c> -&gt; <see cref="WorkflowStep.CompensationStepId"/> (resolved from the
+    /// JSON's string stepId to its int id via the same <paramref name="idsByStringId"/> map trap-2
+    /// uses for <c>next</c>/<c>outcomes</c> targets -- decompiling <c>WorkflowStep.CompensationStepId</c>
+    /// (<c>WorkflowCore.Models.WorkflowStep</c>, WorkflowCore.dll 3.14.0, ilspycmd) confirms it is a
+    /// plain <c>int?</c>, exactly like <c>IStepOutcome.NextStep</c>).
+    /// <para>
+    /// Deliberately does NOT enforce <see cref="OnErrorDefinition.MaxRetries"/>/
+    /// <see cref="OnErrorDefinition.OnExhausted"/> -- decompiling
+    /// <c>WorkflowCore.Services.ErrorHandlers.RetryHandler.Handle</c> confirms native <c>Retry</c> is
+    /// uncapped (it only increments <c>ExecutionPointer.RetryCount</c> and sets <c>SleepUntil</c>;
+    /// there is no cap check anywhere in the native retry path), matching ADR-0008. Capping requires a
+    /// seam OUTSIDE this loader (a step body cannot suspend/terminate the workflow from inside
+    /// <c>RunAsync</c> -- confirmed by decompiling <c>WorkflowCore.Models.ExecutionResult</c>: its only
+    /// factory methods are <c>Next</c>/<c>Outcome</c>/<c>Persist</c>/<c>Branch</c>/<c>Sleep</c>/
+    /// <c>WaitForEvent</c>/<c>WaitForActivity</c> -- none of which reach <c>WorkflowInstance.Status</c>).
+    /// This is the task-8 gate: see the task-8 report for the decompiled seam candidates and the
+    /// pending ruling.
+    /// </para>
+    /// </summary>
+    private static void ApplyOnError(
+        WorkflowStep step,
+        StepDefinition stepDefinition,
+        IReadOnlyDictionary<string, int> idsByStringId,
+        string workflowId)
+    {
+        var onError = stepDefinition.OnError!;
+
+        if (!Enum.TryParse<WorkflowErrorHandling>(onError.Behavior, ignoreCase: true, out var behavior))
+        {
+            throw new InvalidOperationException(
+                $"Workflow '{workflowId}': step '{stepDefinition.Id}' declares onError.behavior " +
+                $"'{onError.Behavior}', which is not one of retry/suspend/compensate/terminate.");
+        }
+
+        step.ErrorBehavior = behavior;
+        step.RetryInterval = onError.RetryInterval;
+
+        if (string.IsNullOrEmpty(onError.CompensateWith))
+        {
+            return;
+        }
+
+        if (!idsByStringId.TryGetValue(onError.CompensateWith, out var compensateIntId))
+        {
+            throw new InvalidOperationException(
+                $"Workflow '{workflowId}': step '{stepDefinition.Id}' declares onError.compensateWith " +
+                $"'{onError.CompensateWith}', which does not match any step id in this workflow.");
+        }
+
+        step.CompensationStepId = compensateIntId;
     }
 
     /// <summary>
