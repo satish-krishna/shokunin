@@ -4,7 +4,9 @@ using System.Linq;
 using System.Linq.Expressions;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
+using Switchyard.Workflows.Binding;
 using Switchyard.Workflows.ErrorHandling;
+using Switchyard.Workflows.Paths;
 using Switchyard.Workflows.Schemas;
 using Switchyard.Workflows.Steps;
 using WorkflowCore.Models;
@@ -114,6 +116,7 @@ public class SwitchyardDefinitionLoader
     private readonly IStepTypeRegistry _stepTypes;
     private readonly IStepErrorPolicyStore _stepErrorPolicyStore;
     private readonly IStepSchemaProvider _schemaProvider;
+    private readonly IBinderRegistry _binderRegistry;
 
     /// <summary>
     /// <paramref name="stepErrorPolicyStore"/> is REQUIRED, not optional -- Task 8 Part 2's
@@ -127,18 +130,46 @@ public class SwitchyardDefinitionLoader
     /// never touches an <c>IWorkflowHost</c> itself, per ADR-0001).
     /// </summary>
     /// <remarks>
+    /// <para>
     /// <paramref name="schemaProvider"/> is likewise REQUIRED (Task 9b) -- <see cref="Load"/> uses it
     /// to enforce enum-exhaustiveness (spec §6) on every branching step, which is this task's
     /// headline feature; a nullable/optional provider would let that validation silently no-op for a
     /// caller that forgot to supply one, exactly the failure mode <paramref name="stepErrorPolicyStore"/>'s
     /// own required-ness above already refuses to allow.
+    /// </para>
+    /// <para>
+    /// <paramref name="binderRegistry"/> is REQUIRED as of the final pre-merge review's Important
+    /// finding I-1: <see cref="Load"/> resolves the workflow's <c>inputLanguage</c> against it ONCE,
+    /// at load time, so an unknown language (e.g. a typo'd <c>"jsonpatch"</c>) fails fast at
+    /// <see cref="Load"/> instead of at the first step's first execution -- where, absent an
+    /// <c>onError</c> declaration, native workflow-core's default <see cref="WorkflowErrorHandling"/>
+    /// is UNCAPPED <c>Retry</c>, so the resolve failure would otherwise retry forever (the exact
+    /// silent-uncapped-retry landmine <see cref="UnmatchedOutcomeGuardStep"/>'s own remarks describe
+    /// for a different trigger). Spec §4.1 requires "unknown -&gt; fail-fast at load"; before this fix
+    /// the registry was consulted only at RUNTIME, inside <c>SchemaStep.ResolveReadBinder()</c>, which
+    /// structurally could not honor that guarantee.
+    /// </para>
+    /// <para>
+    /// IMPORTANT (final pre-merge review, I-2): <see cref="Load"/> also writes any step's
+    /// <c>onError.maxRetries</c> policy into <paramref name="stepErrorPolicyStore"/>, which
+    /// <see cref="Switchyard.Workflows.ErrorHandling.StepErrorPolicyEnforcer"/> reads back at
+    /// runtime -- if the store instance passed HERE differs from the one the enforcer resolves via
+    /// DI, the cap silently degrades to native-uncapped retry with no error at all. The safe pattern
+    /// is to register this loader itself as a DI singleton (<c>services.AddSingleton&lt;SwitchyardDefinitionLoader&gt;()</c>)
+    /// and resolve it from the SAME container the enforcer is resolved from, rather than constructing
+    /// it by hand with a separately-constructed store -- that way the store instance is shared by
+    /// CONSTRUCTION, not by a caller remembering to pass "the same one" (see NOTES.md's host
+    /// integration section and this task's report).
+    /// </para>
     /// </remarks>
     public SwitchyardDefinitionLoader(
-        IStepTypeRegistry stepTypes, IStepErrorPolicyStore stepErrorPolicyStore, IStepSchemaProvider schemaProvider)
+        IStepTypeRegistry stepTypes, IStepErrorPolicyStore stepErrorPolicyStore, IStepSchemaProvider schemaProvider,
+        IBinderRegistry binderRegistry)
     {
         _stepTypes = stepTypes ?? throw new ArgumentNullException(nameof(stepTypes));
         _stepErrorPolicyStore = stepErrorPolicyStore ?? throw new ArgumentNullException(nameof(stepErrorPolicyStore));
         _schemaProvider = schemaProvider ?? throw new ArgumentNullException(nameof(schemaProvider));
+        _binderRegistry = binderRegistry ?? throw new ArgumentNullException(nameof(binderRegistry));
     }
 
     /// <summary>
@@ -168,6 +199,21 @@ public class SwitchyardDefinitionLoader
         if (parsed.Steps.Count == 0)
         {
             throw new InvalidOperationException($"Workflow '{parsed.Id}' declares no steps.");
+        }
+
+        // Final pre-merge review, I-1: resolve the workflow-level inputLanguage ONCE, here, at load
+        // time -- spec §4.1's "unknown -> fail-fast at load" guarantee. IBinderRegistry.Resolve
+        // already throws InvalidOperationException naming the unknown language and listing the
+        // registered ones (null/empty resolves to the default language and does not throw); wrapped
+        // here to also name the workflow, matching every other diagnostic this loader throws.
+        try
+        {
+            _binderRegistry.Resolve(parsed.InputLanguage);
+        }
+        catch (InvalidOperationException ex)
+        {
+            throw new InvalidOperationException(
+                $"Workflow '{parsed.Id}' declares inputLanguage '{parsed.InputLanguage}': {ex.Message}", ex);
         }
 
         // Trap 2/3: string step id -> sequential integer id (definition order). The first step
@@ -355,6 +401,17 @@ public class SwitchyardDefinitionLoader
 
             compensateIntId = resolvedCompensateIntId;
             step.CompensationStepId = compensateIntId;
+        }
+
+        // Final pre-merge review, M-1: symmetric to the onExhausted:compensate check below -- native
+        // `behavior: compensate` with no compensateWith target leaves CompensationStepId null, and
+        // CompensateHandler has nothing to compensate WITH. Reject at load rather than let it reach
+        // that state at runtime.
+        if (behavior == WorkflowErrorHandling.Compensate && compensateIntId is null)
+        {
+            throw new InvalidOperationException(
+                $"Workflow '{workflowId}': step '{stepDefinition.Id}' declares onError.behavior " +
+                "'compensate' but no onError.compensateWith target to compensate with.");
         }
 
         if (behavior != WorkflowErrorHandling.Retry || !onError.MaxRetries.HasValue)
@@ -580,14 +637,13 @@ public class SwitchyardDefinitionLoader
         }
     }
 
-    private static readonly char[] InvalidOutputPathChars = { '*', '?', '[', ']', '(', ')' };
-
     /// <summary>
     /// Part A.3 (best-effort, §6): validates <see cref="StepDefinition.OutputPath"/>'s SYNTAX against
     /// the same simple-dotted-location grammar <c>SchemaStep</c>'s private <c>WriteAtPath</c>/
-    /// <c>ParseSimpleLocationPath</c> enforce at RUNTIME (reimplemented locally here, same rationale
-    /// <c>StepSchema.ParseSimpleLocationPath</c> already documents for not depending on that private
-    /// method) -- moving a malformed <c>outputPath</c>'s failure from first EXECUTION to LOAD time.
+    /// <c>ParseSimpleLocationPath</c> enforce at RUNTIME -- via the shared
+    /// <see cref="SimpleLocationPathGrammar"/> (extracted per the final pre-merge review's M-3, see
+    /// that type's remarks) -- moving a malformed <c>outputPath</c>'s failure from first EXECUTION to
+    /// LOAD time.
     /// </summary>
     /// <remarks>
     /// <b>What this does NOT check (see the task-9b report for the full accounting):</b> this is
@@ -613,45 +669,31 @@ public class SwitchyardDefinitionLoader
             return;
         }
 
-        var trimmed = outputPath.Trim();
-        if (!trimmed.StartsWith('$'))
+        if (SimpleLocationPathGrammar.TryParse(outputPath, out _, out var failureReason))
         {
-            throw new InvalidOperationException(
-                $"Workflow '{workflowId}': step '{stepDefinition.Id}' declares outputPath " +
-                $"'{outputPath}', which is not a valid JSONPath location: it must start with '$'.");
+            return;
         }
 
-        var rest = trimmed[1..];
-        if (rest.Length == 0)
+        throw failureReason switch
         {
-            throw new InvalidOperationException(
+            SimpleLocationPathGrammar.FailureReason.MissingDollarPrefix => new InvalidOperationException(
+                $"Workflow '{workflowId}': step '{stepDefinition.Id}' declares outputPath " +
+                $"'{outputPath}', which is not a valid JSONPath location: it must start with '$'."),
+            SimpleLocationPathGrammar.FailureReason.BareRoot => new InvalidOperationException(
                 $"Workflow '{workflowId}': step '{stepDefinition.Id}' declares outputPath " +
                 $"'{outputPath}', which selects the whole document. Omit outputPath instead of " +
-                "using '$' to merge the output at root.");
-        }
-
-        if (rest.IndexOfAny(InvalidOutputPathChars) >= 0)
-        {
-            throw new InvalidOperationException(
+                "using '$' to merge the output at root."),
+            SimpleLocationPathGrammar.FailureReason.InvalidCharacters => new InvalidOperationException(
                 $"Workflow '{workflowId}': step '{stepDefinition.Id}' declares outputPath " +
                 $"'{outputPath}', which is not a simple JSONPath location -- filters, wildcards, and " +
-                "array indexers are query constructs and are not valid write targets.");
-        }
-
-        if (rest[0] != '.')
-        {
-            throw new InvalidOperationException(
+                "array indexers are query constructs and are not valid write targets."),
+            SimpleLocationPathGrammar.FailureReason.MissingDotAfterDollar => new InvalidOperationException(
                 $"Workflow '{workflowId}': step '{stepDefinition.Id}' declares outputPath " +
-                $"'{outputPath}', which is not a valid JSONPath location: expected '.' after '$'.");
-        }
-
-        var segments = rest.Split('.', StringSplitOptions.RemoveEmptyEntries);
-        if (segments.Length == 0)
-        {
-            throw new InvalidOperationException(
+                $"'{outputPath}', which is not a valid JSONPath location: expected '.' after '$'."),
+            _ => new InvalidOperationException(
                 $"Workflow '{workflowId}': step '{stepDefinition.Id}' declares outputPath " +
-                $"'{outputPath}', which does not name any property.");
-        }
+                $"'{outputPath}', which does not name any property."),
+        };
     }
 
     /// <summary>

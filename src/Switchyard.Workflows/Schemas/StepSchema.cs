@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using NJsonSchema;
+using Switchyard.Workflows.Paths;
 
 namespace Switchyard.Workflows.Schemas;
 
@@ -49,8 +50,6 @@ public sealed class StepSchema
 
     /// <summary>The schema generated from the step's <c>TOutput</c> DTO.</summary>
     public JsonSchema Output { get; }
-
-    private static readonly char[] InvalidLocationPathChars = { '*', '?', '[', ']', '(', ')' };
 
     /// <summary>
     /// Resolves a simple dotted JSONPath LOCATION taken as a path directly INTO <see cref="Output"/>
@@ -222,46 +221,29 @@ public sealed class StepSchema
 
     /// <summary>
     /// Parses a simple dotted JSONPath location (e.g. <c>"$.order.decision"</c>) into its property
-    /// segments. Mirrors <c>SchemaStep</c>'s private <c>ParseSimpleLocationPath</c> grammar AND error
-    /// wording exactly (same order of checks: must start with <c>'$'</c>, bare <c>'$'</c> rejected with
-    /// a directive message, filters/wildcards/array-indexer characters rejected, <c>'.'</c> required
-    /// immediately after <c>'$'</c>) -- reimplemented locally per task-9a-brief.md's instruction not to
-    /// depend on that private method, rather than diverging from it.
+    /// segments, via the grammar shared with <c>SchemaStep</c> and
+    /// <c>SwitchyardDefinitionLoader</c> (<see cref="SimpleLocationPathGrammar"/>, extracted per the
+    /// final pre-merge review's M-3 -- see that type's remarks for why the wording below stays
+    /// distinct from <c>SchemaStep</c>'s own instead of being unified into one literal string).
     /// </summary>
     private static List<string> ParseSimpleLocationPath(string path)
     {
-        var trimmed = path.Trim();
-        if (!trimmed.StartsWith('$'))
+        if (!SimpleLocationPathGrammar.TryParse(path, out var segments, out var failureReason))
         {
-            throw new InvalidOperationException(
-                $"Path '{path}' is not a valid JSONPath location: it must start with '$'.");
-        }
-
-        trimmed = trimmed[1..];
-        if (trimmed.Length == 0)
-        {
-            throw new InvalidOperationException(
-                $"Path '{path}' selects the whole document. A bare '$' has no property to resolve " +
-                "against a step's schema -- name a specific property instead.");
-        }
-
-        if (trimmed.IndexOfAny(InvalidLocationPathChars) >= 0)
-        {
-            throw new InvalidOperationException(
-                $"Path '{path}' is not a simple JSONPath location -- filters, wildcards, and array " +
-                "indexers are query constructs and are not valid locations here.");
-        }
-
-        if (trimmed[0] != '.')
-        {
-            throw new InvalidOperationException(
-                $"Path '{path}' is not a valid JSONPath location: expected '.' after '$'.");
-        }
-
-        var segments = trimmed.Split('.', StringSplitOptions.RemoveEmptyEntries);
-        if (segments.Length == 0)
-        {
-            throw new InvalidOperationException($"Path '{path}' does not name any property.");
+            throw failureReason switch
+            {
+                SimpleLocationPathGrammar.FailureReason.MissingDollarPrefix => new InvalidOperationException(
+                    $"Path '{path}' is not a valid JSONPath location: it must start with '$'."),
+                SimpleLocationPathGrammar.FailureReason.BareRoot => new InvalidOperationException(
+                    $"Path '{path}' selects the whole document. A bare '$' has no property to resolve " +
+                    "against a step's schema -- name a specific property instead."),
+                SimpleLocationPathGrammar.FailureReason.InvalidCharacters => new InvalidOperationException(
+                    $"Path '{path}' is not a simple JSONPath location -- filters, wildcards, and array " +
+                    "indexers are query constructs and are not valid locations here."),
+                SimpleLocationPathGrammar.FailureReason.MissingDotAfterDollar => new InvalidOperationException(
+                    $"Path '{path}' is not a valid JSONPath location: expected '.' after '$'."),
+                _ => new InvalidOperationException($"Path '{path}' does not name any property."),
+            };
         }
 
         return new List<string>(segments);

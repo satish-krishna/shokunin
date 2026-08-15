@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Newtonsoft.Json.Linq;
 using Switchyard.Workflows.Binding;
+using Switchyard.Workflows.Paths;
 using WorkflowCore.Interface;
 using WorkflowCore.Models;
 
@@ -160,49 +161,34 @@ public abstract class SchemaStep<TInput, TOutput> : StepBodyAsync
         current[segments[^1]] = value;
     }
 
-    private static readonly char[] InvalidLocationPathChars = { '*', '?', '[', ']', '(', ')' };
-
     /// <summary>
     /// Parses a simple dotted JSONPath location (e.g. <c>"$.order.decision"</c>) into its property
     /// segments. Throws a clear diagnostic for anything that is not a simple location -- filters,
     /// wildcards, array indexers, or the bare root <c>"$"</c> (use a null/empty
-    /// <see cref="OutputPath"/> to merge at root instead).
+    /// <see cref="OutputPath"/> to merge at root instead). Grammar shared with
+    /// <see cref="Schemas.StepSchema"/> and <see cref="Loading.SwitchyardDefinitionLoader"/> via
+    /// <see cref="SimpleLocationPathGrammar"/> (extracted per the final pre-merge review, M-3) -- this
+    /// method keeps its own OutputPath-specific wording (see that type's remarks).
     /// </summary>
     private static List<string> ParseSimpleLocationPath(string path)
     {
-        var trimmed = path.Trim();
-        if (!trimmed.StartsWith('$'))
+        if (!SimpleLocationPathGrammar.TryParse(path, out var segments, out var failureReason))
         {
-            throw new InvalidOperationException(
-                $"OutputPath '{path}' is not a valid JSONPath location: it must start with '$'.");
-        }
-
-        trimmed = trimmed[1..];
-        if (trimmed.Length == 0)
-        {
-            throw new InvalidOperationException(
-                $"OutputPath '{path}' selects the whole document. Use a null/empty OutputPath " +
-                "instead of '$' to merge the output at root.");
-        }
-
-        if (trimmed.IndexOfAny(InvalidLocationPathChars) >= 0)
-        {
-            throw new InvalidOperationException(
-                $"OutputPath '{path}' is not a simple JSONPath location -- filters, wildcards, and " +
-                "array indexers are query constructs and are not valid write targets. Use a simple " +
-                "dotted path such as '$.order.decision'.");
-        }
-
-        if (trimmed[0] != '.')
-        {
-            throw new InvalidOperationException(
-                $"OutputPath '{path}' is not a valid JSONPath location: expected '.' after '$'.");
-        }
-
-        var segments = trimmed.Split('.', StringSplitOptions.RemoveEmptyEntries);
-        if (segments.Length == 0)
-        {
-            throw new InvalidOperationException($"OutputPath '{path}' does not name any property.");
+            throw failureReason switch
+            {
+                SimpleLocationPathGrammar.FailureReason.MissingDollarPrefix => new InvalidOperationException(
+                    $"OutputPath '{path}' is not a valid JSONPath location: it must start with '$'."),
+                SimpleLocationPathGrammar.FailureReason.BareRoot => new InvalidOperationException(
+                    $"OutputPath '{path}' selects the whole document. Use a null/empty OutputPath " +
+                    "instead of '$' to merge the output at root."),
+                SimpleLocationPathGrammar.FailureReason.InvalidCharacters => new InvalidOperationException(
+                    $"OutputPath '{path}' is not a simple JSONPath location -- filters, wildcards, and " +
+                    "array indexers are query constructs and are not valid write targets. Use a simple " +
+                    "dotted path such as '$.order.decision'."),
+                SimpleLocationPathGrammar.FailureReason.MissingDotAfterDollar => new InvalidOperationException(
+                    $"OutputPath '{path}' is not a valid JSONPath location: expected '.' after '$'."),
+                _ => new InvalidOperationException($"OutputPath '{path}' does not name any property."),
+            };
         }
 
         return new List<string>(segments);

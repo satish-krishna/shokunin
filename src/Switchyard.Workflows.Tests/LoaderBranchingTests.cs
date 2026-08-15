@@ -68,9 +68,12 @@ public class LoaderBranchingTests : IClassFixture<MongoFixture>
         });
         services.AddSingleton(registry);
         services.AddSingleton(stepTypes);
-        // Task 9a's Minor M1 handoff: register IStepSchemaProvider in the test hosts' ServiceCollection
-        // too, even though this loader is constructed directly (not DI-resolved) in these tests.
+        // Task 9a's Minor M1 handoff: register IStepSchemaProvider in the test hosts' ServiceCollection.
         services.AddSingleton<IStepSchemaProvider>(new StepSchemaProvider());
+        // Final pre-merge review, I-2: register IStepErrorPolicyStore and the loader itself as DI
+        // singletons so the loader is RESOLVED (not `new`-ed with a separately-constructed store).
+        services.AddSingleton<IStepErrorPolicyStore>(new StepErrorPolicyStore());
+        services.AddSingleton<SwitchyardDefinitionLoader>();
         foreach (var stepBodyType in stepBodyTypes)
         {
             services.AddTransient(stepBodyType);
@@ -219,7 +222,9 @@ public class LoaderBranchingTests : IClassFixture<MongoFixture>
         var workflowRegistry = provider.GetRequiredService<IWorkflowRegistry>();
         var persistence = provider.GetRequiredService<IPersistenceProvider>();
 
-        var loader = new SwitchyardDefinitionLoader(stepTypes, new StepErrorPolicyStore(), new StepSchemaProvider());
+        // Final pre-merge review, I-2: resolve the loader from the SAME DI container the host was
+        // built from, rather than constructing it by hand with a separately-constructed store.
+        var loader = provider.GetRequiredService<SwitchyardDefinitionLoader>();
         var definition = loader.Load(BranchingJson);
 
         // Idempotent-ish across the three [InlineData] cases within one test class instance run:

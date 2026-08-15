@@ -105,9 +105,18 @@ public class ValidationTests : IClassFixture<MongoFixture>
         }
     }
 
+    /// <summary>
+    /// Direct construction (not DI-resolved) is appropriate for the load-time-only tests below: they
+    /// never run a host or attach a <see cref="Switchyard.Workflows.ErrorHandling.StepErrorPolicyEnforcer"/>,
+    /// so the final pre-merge review's I-2 store-identity footgun cannot manifest here -- that risk is
+    /// specifically about a loader's writes and an enforcer's reads landing on two different store
+    /// instances, which requires a host+enforcer to exist at all. The Mongo-run runtime test further
+    /// down DOES build a host, and DOES resolve its loader from DI accordingly.
+    /// </summary>
     private static SwitchyardDefinitionLoader BuildLoader(IStepTypeRegistry stepTypes)
     {
-        return new SwitchyardDefinitionLoader(stepTypes, new StepErrorPolicyStore(), new StepSchemaProvider());
+        return new SwitchyardDefinitionLoader(
+            stepTypes, new StepErrorPolicyStore(), new StepSchemaProvider(), new BinderRegistry());
     }
 
     private static IStepTypeRegistry DecideAndMarkStepTypes()
@@ -191,6 +200,65 @@ public class ValidationTests : IClassFixture<MongoFixture>
 
         act.Should().Throw<InvalidOperationException>()
             .WithMessage("*step 'a'*'outcomes'*without*'outcomeFrom'*");
+    }
+
+    /// <summary>
+    /// Final pre-merge review, Important I-1: an unknown workflow-level <c>inputLanguage</c> (e.g. a
+    /// typo'd <c>"jsonpatch"</c>) must fail fast at <see cref="SwitchyardDefinitionLoader.Load"/>, per
+    /// spec §4.1 ("unknown -&gt; fail-fast at load"). Before this fix the registry was consulted only
+    /// at RUNTIME (inside <c>SchemaStep.ResolveReadBinder</c>) on the first step's first read -- and
+    /// since that step would declare no <c>onError</c>, native workflow-core's default
+    /// <c>ErrorBehavior</c> is UNCAPPED <c>Retry</c>, so the resolve failure would otherwise retry
+    /// forever instead of failing the instance once.
+    /// </summary>
+    [Fact]
+    public void Unknown_inputLanguage_fails_fast_at_load()
+    {
+        const string json = """
+        {
+          "id": "validation-unknown-input-language",
+          "version": 1,
+          "inputLanguage": "jsonpatch",
+          "steps": [
+            { "id": "a", "stepType": "mark" }
+          ]
+        }
+        """;
+
+        var loader = BuildLoader(DecideAndMarkStepTypes());
+
+        var act = () => loader.Load(json);
+
+        act.Should().Throw<InvalidOperationException>()
+            .WithMessage("*validation-unknown-input-language*'jsonpatch'*");
+    }
+
+    /// <summary>
+    /// Final pre-merge review, Minor M-1: symmetric to the existing
+    /// <c>onExhausted: compensate</c>-without-<c>compensateWith</c> load-time rejection -- native
+    /// <c>behavior: compensate</c> with no <c>compensateWith</c> target leaves
+    /// <c>WorkflowStep.CompensationStepId</c> null, so <c>CompensateHandler</c> would have nothing to
+    /// compensate with at runtime. Reject at load instead.
+    /// </summary>
+    [Fact]
+    public void Behavior_compensate_without_compensateWith_fails_fast()
+    {
+        const string json = """
+        {
+          "id": "validation-compensate-without-target",
+          "version": 1,
+          "steps": [
+            { "id": "a", "stepType": "mark", "onError": { "behavior": "compensate" } }
+          ]
+        }
+        """;
+
+        var loader = BuildLoader(DecideAndMarkStepTypes());
+
+        var act = () => loader.Load(json);
+
+        act.Should().Throw<InvalidOperationException>()
+            .WithMessage("*step 'a'*onError.behavior*'compensate'*no*compensateWith*");
     }
 
     // ------------------------------------------------------------------------------------------
@@ -387,6 +455,10 @@ public class ValidationTests : IClassFixture<MongoFixture>
         services.AddSingleton(registry);
         services.AddSingleton(stepTypes);
         services.AddSingleton<IStepSchemaProvider>(new StepSchemaProvider());
+        // Final pre-merge review, I-2: register IStepErrorPolicyStore and the loader itself as DI
+        // singletons so the loader is RESOLVED (not `new`-ed with a separately-constructed store).
+        services.AddSingleton<IStepErrorPolicyStore>(new StepErrorPolicyStore());
+        services.AddSingleton<SwitchyardDefinitionLoader>();
         foreach (var stepBodyType in stepBodyTypes)
         {
             services.AddTransient(stepBodyType);
@@ -459,7 +531,9 @@ public class ValidationTests : IClassFixture<MongoFixture>
         var workflowRegistry = provider.GetRequiredService<IWorkflowRegistry>();
         var persistence = provider.GetRequiredService<IPersistenceProvider>();
 
-        var loader = new SwitchyardDefinitionLoader(stepTypes, new StepErrorPolicyStore(), new StepSchemaProvider());
+        // Final pre-merge review, I-2: resolve the loader from the SAME DI container the host was
+        // built from, rather than constructing it by hand with a separately-constructed store.
+        var loader = provider.GetRequiredService<SwitchyardDefinitionLoader>();
         var definition = loader.Load(UnmatchedOutcomeJson);
         workflowRegistry.RegisterWorkflow(definition);
 

@@ -11,7 +11,7 @@ The load-bearing decisions are recorded as ADRs in `docs/adr/` (0000-0009); the 
 - **Routing** — leaf (linear `next`) and branching (`outcomes` / `outcomeFrom` / `default`) via workflow-core's native `Outcomes`: `ValueOutcome` per key plus an `ExpressionOutcome` fallback for `default` (ADR-0007; Tasks 6-7).
 - **Path binding** — JSONPath / JMESPath through a DI binder registry, workflow-level `inputLanguage` (default jsonpath), **no LINQ binder**; the JMESPath binder is stateless (ADR-0005; Task 4).
 - **Step-owned schemas** — input/output JSON schemas derived from each step's `TInput`/`TOutput` DTOs via NJsonSchema (MIT), enabling enum-based branch-exhaustiveness (Task 9a).
-- **Validation and safety** — load-time structural checks + enum-exhaustiveness + numeric-enum rejection, and a runtime unmatched-outcome **fail-fast** (a synthetic guard step terminates the instance rather than letting it silently stall) — spec §6/§7 (Task 9b).
+- **Validation and safety** — load-time structural checks (including an unknown `inputLanguage` failing fast at `Load()`, spec §4.1) + enum-exhaustiveness + numeric-enum rejection, and a runtime unmatched-outcome **fail-fast** (a synthetic guard step terminates the instance rather than letting it silently stall) — spec §6/§7 (Task 9b, hardened in the final pre-merge review).
 - **Error handling** — native `onError` (retry / suspend / terminate / compensate) plus engine-enforced `maxRetries` (native retry is uncapped) via a host-attached `OnStepError` enforcer (ADR-0008, ADR-0009; Task 8).
 - **CVE-2024-51417** neutralized by an explicit `System.Linq.Dynamic.Core` 1.6.0 override; the coexisting DSL confirmed to run under it (ADR-0004; Task 1).
 
@@ -21,9 +21,9 @@ The library ships mechanisms; the host owns hosting (ADR-0001). A consuming host
 
 - Register DI singletons: `IStepTypeRegistry` (logical name to step `Type`), `IBinderRegistry` (jsonpath / jmespath), `IStepSchemaProvider`, and `IStepErrorPolicyStore`.
 - Register each concrete `SchemaStep` subtype (transient) so workflow-core's `ConstructBody` DI-injects its `IBinderRegistry` — a step body with no parameterless constructor will silently never construct (and the workflow silently never completes) if its type is not registered.
-- Construct `SwitchyardDefinitionLoader` with `(IStepTypeRegistry, IStepErrorPolicyStore, IStepSchemaProvider)` — and the `IStepErrorPolicyStore` passed here MUST be the same instance registered in DI (see Known Issues).
+- Register `SwitchyardDefinitionLoader` itself as a DI singleton (`services.AddSingleton<SwitchyardDefinitionLoader>();`) and **resolve it from the same container** (`provider.GetRequiredService<SwitchyardDefinitionLoader>()`) rather than constructing it by hand with `new`. Its constructor now takes `(IStepTypeRegistry, IStepErrorPolicyStore, IStepSchemaProvider, IBinderRegistry)` — the fourth dependency (final pre-merge review, I-1) lets `Load()` fail fast on an unknown `inputLanguage` instead of only discovering it at the first step's first execution (where native workflow-core's default `ErrorBehavior` is uncapped `Retry`). Resolving the loader from DI, rather than passing it a separately-constructed `IStepErrorPolicyStore`, is what makes the loader's `maxRetries` writes and the enforcer's reads land on the **same store instance by construction** (final pre-merge review, I-2) — this replaces the earlier guidance to "pass the same instance by hand," which was a doc-only mitigation for a silent safety-mechanism failure and shipped no structural guard.
 - Call `ScopedWorkflowDataSerialization.EnsureRegistered()` before the first persist (Mongo async mode).
-- For `maxRetries` enforcement, attach the enforcer: `host.OnStepError += stepErrorPolicyEnforcer.Handle;` — the library ships no `AddSwitchyardWorkflow`/`UseSwitchyardErrorHandling` wrapper by design.
+- For `maxRetries` enforcement: register `StepErrorPolicyEnforcer` as a DI singleton too (`services.AddSingleton<StepErrorPolicyEnforcer>();` — its own dependencies, `IEnumerable<IWorkflowErrorHandler>`/`IWorkflowRegistry`/`IExecutionPointerFactory`, all come from `AddWorkflow`), then attach it: `host.OnStepError += stepErrorPolicyEnforcer.Handle;` — the library ships no `AddSwitchyardWorkflow`/`UseSwitchyardErrorHandling` wrapper by design.
 - Add `System.Linq.Dynamic.Core` 1.6.0 as an explicit `PackageReference` in the consuming project (the CVE override).
 
 ## Coexist-separate bridge
@@ -39,6 +39,12 @@ The library ships mechanisms; the host owns hosting (ADR-0001). A consuming host
 
 ## Known issues (pre-merge)
 
-- **EphemeralMongo test-concurrency flake** — the two Mongo-backed test projects each start their own `mongod`; under a full-solution parallel `dotnet test`, Mongo-backed workflow tests intermittently time out. Everything passes per-project and in isolation. This needs a dedicated test-infra fix (serialize the Mongo projects / share one fixture / disable cross-collection parallelism) before the suite is relied on as a CI gate.
-- **Policy-store instance-identity footgun** — if the `IStepErrorPolicyStore` the loader writes to and the one the enforcer reads from are different instances, `maxRetries` silently does not enforce and retries fall back to native-uncapped, with no error. The host composition must guard that they are the same singleton.
-- **Triplicated simple-location-path parser** — the same simple-JSONPath-location grammar is hand-copied byte-for-byte in `SchemaStep`, `StepSchema`, and `SwitchyardDefinitionLoader`. Consistent today, but nothing enforces it; extract to one shared helper.
+Resolved in the final pre-merge review's fix pass (see the task-9b report's "Final-review fixes" section for full detail):
+
+- ~~EphemeralMongo test-concurrency flake~~ — fixed: `Switchyard.Workflows.Tests` ships an `xunit.runner.json` (`parallelizeAssembly`/`parallelizeTestCollections`: `false`) so its Mongo-backed test classes run one `mongod` at a time instead of contending under xunit's default cross-collection parallelism. Verified with several consecutive clean `dotnet test Switchyard.sln` runs.
+- ~~Policy-store instance-identity footgun~~ — fixed structurally: `SwitchyardDefinitionLoader` is now DI-resolved (see "Host integration" above) rather than hand-constructed with a separately-constructed `IStepErrorPolicyStore`, so the loader's writes and the enforcer's reads share one instance by construction, not by a caller remembering to pass "the same one."
+- ~~Triplicated simple-location-path parser~~ — fixed: `SchemaStep`, `StepSchema`, and `SwitchyardDefinitionLoader` now all call one shared `Switchyard.Workflows.Paths.SimpleLocationPathGrammar.TryParse` for the accept/reject grammar decision (each site keeps its own diagnostic wording — see that type's remarks for why unifying the wording itself would be wrong, not just unnecessary).
+
+Still open (see "Committed follow-ons" above):
+
+- **Partial path-vs-schema compatibility** — `outputPath` is validated syntax-only; `inputPath` is not validated at all. No tractable path-into-schema API exists yet (see `SwitchyardDefinitionLoader.ValidateOutputPathSyntax`'s remarks for the full accounting of why). Correctly scoped and documented as partial for v1.

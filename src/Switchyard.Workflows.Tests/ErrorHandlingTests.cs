@@ -99,17 +99,23 @@ public class ErrorHandlingTests : IClassFixture<MongoFixture>
         });
         services.AddSingleton(registry);
         services.AddSingleton(stepTypes);
-        // Task 9a's Minor M1 handoff: register IStepSchemaProvider in the test hosts' ServiceCollection
-        // too, even though this loader is constructed directly (not DI-resolved) in these tests.
+        // Task 9a's Minor M1 handoff: register IStepSchemaProvider in the test hosts' ServiceCollection.
         services.AddSingleton<IStepSchemaProvider>(new StepSchemaProvider());
         foreach (var stepBodyType in stepBodyTypes)
         {
             services.AddTransient(stepBodyType);
         }
 
+        // Final pre-merge review, I-2: IStepErrorPolicyStore is ALWAYS registered (falling back to a
+        // fresh, unused store for Test B/C, which need no policy at all) so SwitchyardDefinitionLoader
+        // can ALWAYS be registered and RESOLVED from this same container -- the loader is never
+        // `new`-ed with a separately-constructed store, which is what let the loader's writes and the
+        // enforcer's reads silently diverge onto two different store instances before this fix.
+        services.AddSingleton<IStepErrorPolicyStore>(policyStore ?? new StepErrorPolicyStore());
+        services.AddSingleton<SwitchyardDefinitionLoader>();
+
         if (policyStore is not null)
         {
-            services.AddSingleton(policyStore);
             services.AddSingleton<StepErrorPolicyEnforcer>();
         }
 
@@ -233,7 +239,9 @@ public class ErrorHandlingTests : IClassFixture<MongoFixture>
         var workflowRegistry = provider.GetRequiredService<IWorkflowRegistry>();
         var persistence = provider.GetRequiredService<IPersistenceProvider>();
 
-        var loader = new SwitchyardDefinitionLoader(stepTypes, policyStore, new StepSchemaProvider());
+        // Final pre-merge review, I-2: resolve the loader from the SAME DI container the host and
+        // (when wired) the StepErrorPolicyEnforcer were resolved from.
+        var loader = provider.GetRequiredService<SwitchyardDefinitionLoader>();
         var definition = loader.Load(MaxRetriesSuspendJson);
         workflowRegistry.RegisterWorkflow(definition);
 
@@ -313,7 +321,9 @@ public class ErrorHandlingTests : IClassFixture<MongoFixture>
         var workflowRegistry = provider.GetRequiredService<IWorkflowRegistry>();
         var persistence = provider.GetRequiredService<IPersistenceProvider>();
 
-        var loader = new SwitchyardDefinitionLoader(stepTypes, policyStore, new StepSchemaProvider());
+        // Final pre-merge review, I-2: resolve the loader from the SAME DI container the host and
+        // (when wired) the StepErrorPolicyEnforcer were resolved from.
+        var loader = provider.GetRequiredService<SwitchyardDefinitionLoader>();
         var definition = loader.Load(MaxRetriesTerminateJson);
         workflowRegistry.RegisterWorkflow(definition);
 
@@ -389,7 +399,9 @@ public class ErrorHandlingTests : IClassFixture<MongoFixture>
         var workflowRegistry = provider.GetRequiredService<IWorkflowRegistry>();
         var persistence = provider.GetRequiredService<IPersistenceProvider>();
 
-        var loader = new SwitchyardDefinitionLoader(stepTypes, policyStore, new StepSchemaProvider());
+        // Final pre-merge review, I-2: resolve the loader from the SAME DI container the host and
+        // (when wired) the StepErrorPolicyEnforcer were resolved from.
+        var loader = provider.GetRequiredService<SwitchyardDefinitionLoader>();
         var definition = loader.Load(MaxRetriesCompensateJson);
         workflowRegistry.RegisterWorkflow(definition);
 
@@ -466,7 +478,9 @@ public class ErrorHandlingTests : IClassFixture<MongoFixture>
         var workflowRegistry = provider.GetRequiredService<IWorkflowRegistry>();
         var persistence = provider.GetRequiredService<IPersistenceProvider>();
 
-        var loader = new SwitchyardDefinitionLoader(stepTypes, new StepErrorPolicyStore(), new StepSchemaProvider());
+        // Final pre-merge review, I-2: resolve the loader from the SAME DI container the host was
+        // built from, rather than constructing it by hand with a separately-constructed store.
+        var loader = provider.GetRequiredService<SwitchyardDefinitionLoader>();
         var definition = loader.Load(TerminateJson);
         workflowRegistry.RegisterWorkflow(definition);
 
@@ -522,7 +536,9 @@ public class ErrorHandlingTests : IClassFixture<MongoFixture>
         var workflowRegistry = provider.GetRequiredService<IWorkflowRegistry>();
         var persistence = provider.GetRequiredService<IPersistenceProvider>();
 
-        var loader = new SwitchyardDefinitionLoader(stepTypes, new StepErrorPolicyStore(), new StepSchemaProvider());
+        // Final pre-merge review, I-2: resolve the loader from the SAME DI container the host was
+        // built from, rather than constructing it by hand with a separately-constructed store.
+        var loader = provider.GetRequiredService<SwitchyardDefinitionLoader>();
         var definition = loader.Load(CompensateJson);
         workflowRegistry.RegisterWorkflow(definition);
 
