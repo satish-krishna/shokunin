@@ -8,6 +8,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="JmesPath.Net" Version="1.0.304" />
     <PackageReference Include="WorkflowCore" Version="3.14.0" />
     <PackageReference Include="WorkflowCore.Persistence.MongoDB" Version="3.14.0" />
     <PackageReference Include="MongoDB.Driver" Version="3.4.0" />
