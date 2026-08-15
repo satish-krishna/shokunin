@@ -12,16 +12,13 @@ namespace Switchyard.Workflows.Persistence;
 
 /// <summary>
 /// Scopes <see cref="JObjectBsonSerializer"/> to <see cref="WorkflowInstance.Data"/> ONLY, via a
-/// <c>BsonClassMap</c> member serializer -- the production-clean approach proven in
-/// <c>D:\Repos\workflow-binding-spike\src\WorkflowBinding.Spike\Serialization\ScopedBindingRegistration.cs</c>,
-/// ported here unchanged in mechanism. This class never touches the process-wide
-/// <c>MongoDB.Bson.BsonDefaults.DynamicDocumentSerializer</c> default (unlike the spike's OTHER,
-/// deliberately-not-ported variant, <c>BindingSerializerRegistration</c>), so other Mongo document
+/// <c>BsonClassMap</c> member serializer. This class never touches the process-wide
+/// <c>MongoDB.Bson.BsonDefaults.DynamicDocumentSerializer</c> default, so other Mongo document
 /// shapes in this same process keep the driver's stock decoding behavior -- proved by
 /// <c>Switchyard.Workflows.SerializationTests.ScopedSerializationTests.Other_mongo_documents_are_unaffected_by_the_scope</c>.
 ///
 /// <para>
-/// <b>THE CRUX -- confirmed in the reference spike by decompiling WorkflowCore.Persistence.MongoDB.dll
+/// <b>THE CRUX -- confirmed by decompiling WorkflowCore.Persistence.MongoDB.dll
 /// 3.14.0 directly (ilspycmd), not assumed:</b> <c>WorkflowCore.Persistence.MongoDB.Services.MongoPersistenceProvider</c>
 /// has an explicit static constructor (so it is NOT <c>beforefieldinit</c> -- the CLR guarantees it
 /// runs exactly once, immediately before the first access to any static member or the first

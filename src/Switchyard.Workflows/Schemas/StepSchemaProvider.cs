@@ -39,7 +39,7 @@ namespace Switchyard.Workflows.Schemas;
 /// <see cref="StepSchema"/>'s remarks). The result: an attributed enum generates a STRING-typed schema
 /// (<c>Enumeration</c> holds string names), an unattributed enum generates an INTEGER-typed schema
 /// (<c>Enumeration</c> holds numeric values) -- both cases now genuinely match what the runtime emits,
-/// and <see cref="StepSchema.IsRoutingEnumStringSerialized"/> lets a caller (Task 9b) tell which one it
+/// and <see cref="StepSchema.IsRoutingEnumStringSerialized"/> lets a caller tell which one it
 /// got instead of the schema silently lying about it.
 /// </para>
 /// </remarks>

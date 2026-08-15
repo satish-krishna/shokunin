@@ -19,11 +19,10 @@ using Xunit;
 namespace Switchyard.Workflows.Tests;
 
 /// <summary>
-/// Tests for <see cref="SwitchyardDefinitionLoader"/>'s Task 9b extension: load-time validation (spec
-/// §6 -- structural checks and, via <see cref="IStepSchemaProvider"/>, enum-exhaustiveness) and the
-/// runtime unmatched-outcome fail-fast (spec §7). See the task-9b report for the full accounting of
-/// what this loader validates and what it deliberately does not (e.g. inputPath/outputPath-vs-schema
-/// compatibility beyond outputPath's syntax).
+/// Tests for <see cref="SwitchyardDefinitionLoader"/>'s load-time validation (structural checks and,
+/// via <see cref="IStepSchemaProvider"/>, enum-exhaustiveness) and the runtime unmatched-outcome
+/// fail-fast. Covers what this loader validates and what it deliberately does not (e.g.
+/// inputPath/outputPath-vs-schema compatibility beyond outputPath's syntax).
 /// </summary>
 public class ValidationTests : IClassFixture<MongoFixture>
 {
@@ -65,7 +64,7 @@ public class ValidationTests : IClassFixture<MongoFixture>
     }
 
     // A second TOutput whose routing enum is NOT attributed -- Newtonsoft's default serializer emits
-    // it numerically (mirrors StepSchemaTests' NumericDecisionStep). Proves Part A.2's "false" branch
+    // it numerically (mirrors StepSchemaTests' NumericDecisionStep). Proves the "false" branch
     // (reject a numeric-serialized routing enum) actually fires from the loader, not just from
     // StepSchema in isolation.
     public enum UnattributedDecision
@@ -108,7 +107,7 @@ public class ValidationTests : IClassFixture<MongoFixture>
     /// <summary>
     /// Direct construction (not DI-resolved) is appropriate for the load-time-only tests below: they
     /// never run a host or attach a <see cref="Switchyard.Workflows.ErrorHandling.StepErrorPolicyEnforcer"/>,
-    /// so the final pre-merge review's I-2 store-identity footgun cannot manifest here -- that risk is
+    /// so the store-identity footgun cannot manifest here -- that risk is
     /// specifically about a loader's writes and an enforcer's reads landing on two different store
     /// instances, which requires a host+enforcer to exist at all. The Mongo-run runtime test further
     /// down DOES build a host, and DOES resolve its loader from DI accordingly.
@@ -129,7 +128,7 @@ public class ValidationTests : IClassFixture<MongoFixture>
     }
 
     // ------------------------------------------------------------------------------------------
-    // Part A.1 -- structural (schema-independent) validation.
+    // Structural (schema-independent) validation.
     // ------------------------------------------------------------------------------------------
 
     [Fact]
@@ -203,9 +202,9 @@ public class ValidationTests : IClassFixture<MongoFixture>
     }
 
     /// <summary>
-    /// Final pre-merge review, Important I-1: an unknown workflow-level <c>inputLanguage</c> (e.g. a
-    /// typo'd <c>"jsonpatch"</c>) must fail fast at <see cref="SwitchyardDefinitionLoader.Load"/>, per
-    /// spec §4.1 ("unknown -&gt; fail-fast at load"). Before this fix the registry was consulted only
+    /// An unknown workflow-level <c>inputLanguage</c> (e.g. a
+    /// typo'd <c>"jsonpatch"</c>) must fail fast at <see cref="SwitchyardDefinitionLoader.Load"/>
+    /// ("unknown -&gt; fail-fast at load"). Before this fix the registry was consulted only
     /// at RUNTIME (inside <c>SchemaStep.ResolveReadBinder</c>) on the first step's first read -- and
     /// since that step would declare no <c>onError</c>, native workflow-core's default
     /// <c>ErrorBehavior</c> is UNCAPPED <c>Retry</c>, so the resolve failure would otherwise retry
@@ -234,7 +233,7 @@ public class ValidationTests : IClassFixture<MongoFixture>
     }
 
     /// <summary>
-    /// Final pre-merge review, Minor M-1: symmetric to the existing
+    /// Symmetric to the existing
     /// <c>onExhausted: compensate</c>-without-<c>compensateWith</c> load-time rejection -- native
     /// <c>behavior: compensate</c> with no <c>compensateWith</c> target leaves
     /// <c>WorkflowStep.CompensationStepId</c> null, so <c>CompensateHandler</c> would have nothing to
@@ -262,7 +261,7 @@ public class ValidationTests : IClassFixture<MongoFixture>
     }
 
     // ------------------------------------------------------------------------------------------
-    // Part A.2 -- enum-exhaustiveness (schema-based, via IStepSchemaProvider).
+    // Enum-exhaustiveness (schema-based, via IStepSchemaProvider).
     // ------------------------------------------------------------------------------------------
 
     [Fact]
@@ -409,8 +408,7 @@ public class ValidationTests : IClassFixture<MongoFixture>
     }
 
     // ------------------------------------------------------------------------------------------
-    // Part A.3 -- best-effort outputPath syntax (schema-independent; see the task-9b report for the
-    // exact tractable/not-tractable accounting).
+    // Best-effort outputPath syntax (schema-independent).
     // ------------------------------------------------------------------------------------------
 
     [Fact]
@@ -435,7 +433,7 @@ public class ValidationTests : IClassFixture<MongoFixture>
     }
 
     // ------------------------------------------------------------------------------------------
-    // Part B -- runtime unmatched-outcome fail-fast (Mongo-run: proves the instance genuinely ends
+    // Runtime unmatched-outcome fail-fast (Mongo-run: proves the instance genuinely ends
     // errored/terminated, not silently stalled).
     // ------------------------------------------------------------------------------------------
 
@@ -455,7 +453,7 @@ public class ValidationTests : IClassFixture<MongoFixture>
         services.AddSingleton(registry);
         services.AddSingleton(stepTypes);
         services.AddSingleton<IStepSchemaProvider>(new StepSchemaProvider());
-        // Final pre-merge review, I-2: register IStepErrorPolicyStore and the loader itself as DI
+        // Register IStepErrorPolicyStore and the loader itself as DI
         // singletons so the loader is RESOLVED (not `new`-ed with a separately-constructed store).
         services.AddSingleton<IStepErrorPolicyStore>(new StepErrorPolicyStore());
         services.AddSingleton<SwitchyardDefinitionLoader>();
@@ -467,8 +465,8 @@ public class ValidationTests : IClassFixture<MongoFixture>
         return services.BuildServiceProvider();
     }
 
-    /// <summary>Non-enum routing DTO -- a plain string field, so Part A cannot validate exhaustiveness
-    /// at load (IsRoutingEnumStringSerialized returns null); Part B's runtime guard is the only net.</summary>
+    /// <summary>Non-enum routing DTO -- a plain string field, so load-time validation cannot validate
+    /// exhaustiveness (IsRoutingEnumStringSerialized returns null); the runtime guard is the only net.</summary>
     public record ChoiceInput(string Seed);
 
     public record ChoiceOutput(string Choice);
@@ -508,7 +506,7 @@ public class ValidationTests : IClassFixture<MongoFixture>
     /// Seeded with "unexpected-value" -- which matches neither the explicit key nor (since there is
     /// none) a default. Native workflow-core would build NO next ExecutionPointer for this: the step
     /// simply ends and the instance sits there forever with nothing left to run and no status change
-    /// -- a SILENT STALL, never visible as an error. Proves the loader's Part B guard closes that:
+    /// -- a SILENT STALL, never visible as an error. Proves the loader's runtime guard closes that:
     /// the instance ends TERMINATED (an explicit, queryable failure state), a step-error diagnostic
     /// naming the step and the unmatched value is observed via IWorkflowHost.OnStepError, and -- via
     /// a bounded RE-CHECK after the terminal status is first observed -- that this is a genuine
@@ -531,7 +529,7 @@ public class ValidationTests : IClassFixture<MongoFixture>
         var workflowRegistry = provider.GetRequiredService<IWorkflowRegistry>();
         var persistence = provider.GetRequiredService<IPersistenceProvider>();
 
-        // Final pre-merge review, I-2: resolve the loader from the SAME DI container the host was
+        // Resolve the loader from the SAME DI container the host was
         // built from, rather than constructing it by hand with a separately-constructed store.
         var loader = provider.GetRequiredService<SwitchyardDefinitionLoader>();
         var definition = loader.Load(UnmatchedOutcomeJson);

@@ -18,17 +18,17 @@ using Xunit;
 namespace Switchyard.Workflows.Tests;
 
 /// <summary>
-/// Tests for <see cref="SwitchyardDefinitionLoader"/>'s Task 8 extension: step-level <c>onError</c>
-/// (spec §4.2/§9.4/§9.5, ADR-0008). Part 1 (native mapping: <c>behavior</c>/<c>retryInterval</c>/
+/// Tests for <see cref="SwitchyardDefinitionLoader"/>'s step-level <c>onError</c>
+/// (ADR-0008). The native mapping (<c>behavior</c>/<c>retryInterval</c>/
 /// <c>compensateWith</c> -&gt; <see cref="WorkflowStep.ErrorBehavior"/>/<c>RetryInterval</c>/
 /// <c>CompensationStepId</c>) is proven end-to-end by <see cref="Terminate_behavior_ends_workflow_terminated"/>
 /// and <see cref="Compensate_behavior_runs_the_named_compensation_step"/>.
 /// <para>
-/// Part 2 (the engine-enforced <c>maxRetries</c> cap, ADR-0008) is proven end-to-end by
+/// The engine-enforced <c>maxRetries</c> cap (ADR-0008) is proven end-to-end by
 /// <see cref="MaxRetries_caps_native_infinite_retry_and_suspends_on_exhaustion"/>,
 /// <see cref="MaxRetries_terminates_on_exhaustion_when_onExhausted_is_terminate"/>, and
-/// <see cref="MaxRetries_compensates_on_exhaustion_when_onExhausted_is_compensate"/>, per the gate
-/// ruling: seam (a) -- an <c>IWorkflowHost.OnStepError</c> subscription onto a
+/// <see cref="MaxRetries_compensates_on_exhaustion_when_onExhausted_is_compensate"/>, via
+/// an <c>IWorkflowHost.OnStepError</c> subscription onto a
 /// <c>Switchyard.Workflows.ErrorHandling.StepErrorPolicyEnforcer</c>. This test class plays the HOST
 /// role for that wiring (<c>host.OnStepError += enforcer.Handle;</c> in <see cref="AttachErrorPolicyEnforcer"/>)
 /// -- the library itself ships no such wiring (ADR-0001: library/service split).
@@ -36,9 +36,9 @@ namespace Switchyard.Workflows.Tests;
 /// <para>
 /// The three <c>MaxRetries_*</c> tests assert on <see cref="ExecutionCounter"/> -- a count of ACTUAL
 /// <see cref="AlwaysThrowsStep.Execute"/> invocations -- as their primary evidence, not
-/// <c>ExecutionPointer.RetryCount</c> alone. A prior fix-round review caught that
-/// <c>RetryCount.Should().Be(maxRetries)</c> is TRUE under an off-by-one bug in the enforcer's cap
-/// check (native <c>RetryHandler</c> increments <c>RetryCount</c> on every failure including the
+/// <c>ExecutionPointer.RetryCount</c> alone. <c>RetryCount.Should().Be(maxRetries)</c> is TRUE under
+/// an off-by-one bug in the enforcer's cap check (native <c>RetryHandler</c> increments
+/// <c>RetryCount</c> on every failure including the
 /// first, so the correct escalation point is <c>RetryCount == 1 + maxRetries</c>, not
 /// <c>RetryCount == maxRetries</c>) -- so an assertion phrased only in terms of <c>RetryCount</c>
 /// could not distinguish "escalated at the right time" from "escalated one execution early". Counting
@@ -99,14 +99,14 @@ public class ErrorHandlingTests : IClassFixture<MongoFixture>
         });
         services.AddSingleton(registry);
         services.AddSingleton(stepTypes);
-        // Task 9a's Minor M1 handoff: register IStepSchemaProvider in the test hosts' ServiceCollection.
+        // Register IStepSchemaProvider in the test hosts' ServiceCollection.
         services.AddSingleton<IStepSchemaProvider>(new StepSchemaProvider());
         foreach (var stepBodyType in stepBodyTypes)
         {
             services.AddTransient(stepBodyType);
         }
 
-        // Final pre-merge review, I-2: IStepErrorPolicyStore is ALWAYS registered (falling back to a
+        // IStepErrorPolicyStore is ALWAYS registered (falling back to a
         // fresh, unused store for Test B/C, which need no policy at all) so SwitchyardDefinitionLoader
         // can ALWAYS be registered and RESOLVED from this same container -- the loader is never
         // `new`-ed with a separately-constructed store, which is what let the loader's writes and the
@@ -128,7 +128,7 @@ public class ErrorHandlingTests : IClassFixture<MongoFixture>
     }
 
     /// <summary>
-    /// The HOST-side wiring the gate ruling assigns to the service, not the library (ADR-0001):
+    /// The HOST-side wiring assigned to the service, not the library (ADR-0001):
     /// resolves <see cref="StepErrorPolicyEnforcer"/> from DI and attaches it to
     /// <see cref="IWorkflowHost.OnStepError"/>. <c>Switchyard.Workflows.ErrorHandling</c> ships the
     /// mechanism only; it never touches an <see cref="IWorkflowHost"/> itself.
@@ -204,7 +204,7 @@ public class ErrorHandlingTests : IClassFixture<MongoFixture>
     }
 
     // ------------------------------------------------------------------------------------------
-    // Test A -- maxRetries cap, onExhausted: suspend (Part 2, THE GATE -- now cleared).
+    // Test A -- maxRetries cap, onExhausted: suspend.
     // ------------------------------------------------------------------------------------------
 
     private const string MaxRetriesSuspendJson = """
@@ -239,7 +239,7 @@ public class ErrorHandlingTests : IClassFixture<MongoFixture>
         var workflowRegistry = provider.GetRequiredService<IWorkflowRegistry>();
         var persistence = provider.GetRequiredService<IPersistenceProvider>();
 
-        // Final pre-merge review, I-2: resolve the loader from the SAME DI container the host and
+        // Resolve the loader from the SAME DI container the host and
         // (when wired) the StepErrorPolicyEnforcer were resolved from.
         var loader = provider.GetRequiredService<SwitchyardDefinitionLoader>();
         var definition = loader.Load(MaxRetriesSuspendJson);
@@ -270,7 +270,7 @@ public class ErrorHandlingTests : IClassFixture<MongoFixture>
 
             // Bounded-wait re-check: neither the execution count nor RetryCount may keep growing after
             // suspension. A cap that "passes" only because the test's timeout raced a still-looping
-            // workflow is exactly the fake-pass this brief forbids -- and this would also catch a
+            // workflow is exactly the fake-pass this guards against -- and this would also catch a
             // regression back to the `<` operator, since that escalates (and stops) one execution too
             // early, which THIS assertion (an exact count, not just "did it stop eventually") detects.
             await Task.Delay(TimeSpan.FromSeconds(3));
@@ -286,7 +286,7 @@ public class ErrorHandlingTests : IClassFixture<MongoFixture>
     }
 
     // ------------------------------------------------------------------------------------------
-    // Test D -- maxRetries cap, onExhausted: terminate (Part 2).
+    // Test D -- maxRetries cap, onExhausted: terminate.
     // ------------------------------------------------------------------------------------------
 
     private const string MaxRetriesTerminateJson = """
@@ -321,7 +321,7 @@ public class ErrorHandlingTests : IClassFixture<MongoFixture>
         var workflowRegistry = provider.GetRequiredService<IWorkflowRegistry>();
         var persistence = provider.GetRequiredService<IPersistenceProvider>();
 
-        // Final pre-merge review, I-2: resolve the loader from the SAME DI container the host and
+        // Resolve the loader from the SAME DI container the host and
         // (when wired) the StepErrorPolicyEnforcer were resolved from.
         var loader = provider.GetRequiredService<SwitchyardDefinitionLoader>();
         var definition = loader.Load(MaxRetriesTerminateJson);
@@ -360,9 +360,9 @@ public class ErrorHandlingTests : IClassFixture<MongoFixture>
     }
 
     // ------------------------------------------------------------------------------------------
-    // Test E -- maxRetries cap, onExhausted: compensate (Part 2). Added in the fix round per
-    // review item 3: the compensate-on-exhaust path (StepErrorPolicyEnforcer.Compensate) previously
-    // had no end-to-end proof, only suspend/terminate did.
+    // Test E -- maxRetries cap, onExhausted: compensate. The compensate-on-exhaust path
+    // (StepErrorPolicyEnforcer.Compensate) previously had no end-to-end proof, only
+    // suspend/terminate did.
     // ------------------------------------------------------------------------------------------
 
     private const string MaxRetriesCompensateJson = """
@@ -399,7 +399,7 @@ public class ErrorHandlingTests : IClassFixture<MongoFixture>
         var workflowRegistry = provider.GetRequiredService<IWorkflowRegistry>();
         var persistence = provider.GetRequiredService<IPersistenceProvider>();
 
-        // Final pre-merge review, I-2: resolve the loader from the SAME DI container the host and
+        // Resolve the loader from the SAME DI container the host and
         // (when wired) the StepErrorPolicyEnforcer were resolved from.
         var loader = provider.GetRequiredService<SwitchyardDefinitionLoader>();
         var definition = loader.Load(MaxRetriesCompensateJson);
@@ -449,7 +449,7 @@ public class ErrorHandlingTests : IClassFixture<MongoFixture>
     }
 
     // ------------------------------------------------------------------------------------------
-    // Test B -- terminate (Part 1, native mapping only).
+    // Test B -- terminate (native mapping only).
     // ------------------------------------------------------------------------------------------
 
     private const string TerminateJson = """
@@ -478,7 +478,7 @@ public class ErrorHandlingTests : IClassFixture<MongoFixture>
         var workflowRegistry = provider.GetRequiredService<IWorkflowRegistry>();
         var persistence = provider.GetRequiredService<IPersistenceProvider>();
 
-        // Final pre-merge review, I-2: resolve the loader from the SAME DI container the host was
+        // Resolve the loader from the SAME DI container the host was
         // built from, rather than constructing it by hand with a separately-constructed store.
         var loader = provider.GetRequiredService<SwitchyardDefinitionLoader>();
         var definition = loader.Load(TerminateJson);
@@ -501,7 +501,7 @@ public class ErrorHandlingTests : IClassFixture<MongoFixture>
     }
 
     // ------------------------------------------------------------------------------------------
-    // Test C -- compensate (Part 1, native mapping only).
+    // Test C -- compensate (native mapping only).
     // ------------------------------------------------------------------------------------------
 
     private const string CompensateJson = """
@@ -536,7 +536,7 @@ public class ErrorHandlingTests : IClassFixture<MongoFixture>
         var workflowRegistry = provider.GetRequiredService<IWorkflowRegistry>();
         var persistence = provider.GetRequiredService<IPersistenceProvider>();
 
-        // Final pre-merge review, I-2: resolve the loader from the SAME DI container the host was
+        // Resolve the loader from the SAME DI container the host was
         // built from, rather than constructing it by hand with a separately-constructed store.
         var loader = provider.GetRequiredService<SwitchyardDefinitionLoader>();
         var definition = loader.Load(CompensateJson);

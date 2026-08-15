@@ -15,9 +15,8 @@ using Xunit;
 namespace Switchyard.Workflows.Tests;
 
 /// <summary>
-/// Tests for <see cref="SchemaStep{TInput, TOutput}"/> (Task 5). Ported from
-/// <c>D:\Repos\workflow-binding-spike\src\WorkflowBinding.Spike.Tests\SchemaStepTests.cs</c>, adapted
-/// to fix the three spike caveats: a DI-injected <see cref="IBinderRegistry"/> (no static default,
+/// Tests for <see cref="SchemaStep{TInput, TOutput}"/>. Covers a DI-injected
+/// <see cref="IBinderRegistry"/> (no static default,
 /// proven via the host's <see cref="ServiceCollection"/> -- see
 /// <see cref="Typed_output_flows_as_json_to_next_step_typed_input_via_DI_injected_registry"/>), a
 /// guarded <c>JObject</c> cast, and <c>OutputPath</c> always JSONPath regardless of
@@ -26,7 +25,7 @@ namespace Switchyard.Workflows.Tests;
 /// <para>
 /// All scenarios use one shared <see cref="MongoFixture"/> (class fixture) and register a fresh
 /// <see cref="ServiceCollection"/> + unique Mongo database name per test method, mirroring
-/// <c>ProgrammaticBranchingTests</c>' and the spike's polling-completion pattern.
+/// <c>ProgrammaticBranchingTests</c>' polling-completion pattern.
 /// </para>
 /// </summary>
 public class SchemaStepTests : IClassFixture<MongoFixture>
@@ -56,7 +55,7 @@ public class SchemaStepTests : IClassFixture<MongoFixture>
     }
 
     /// <summary>
-    /// Builds a linear, hand-built <see cref="WorkflowDefinition"/> (Task 2 mechanism -- no DSL, no
+    /// Builds a linear, hand-built <see cref="WorkflowDefinition"/> (no DSL, no
     /// fluent builder) chaining the given step body types in order. Every non-terminal step gets an
     /// explicit null-matching <see cref="ValueOutcome"/> to its successor, because
     /// <see cref="ExecutionResult.Next()"/> sets <c>OutcomeValue = null</c> and workflow-core's
@@ -251,7 +250,7 @@ public class SchemaStepTests : IClassFixture<MongoFixture>
 
     // ------------------------------------------------------------------------------------------
     // C: OutcomeFrom produces a native ExecutionResult.Outcome. Asserted directly against RunAsync
-    // (brief-sanctioned alternative to routing through a full 2-branch host run) since the native
+    // (rather than routing through a full 2-branch host run) since the native
     // outcome-matching mechanism itself is already proven end-to-end by ProgrammaticBranchingTests.
     // ------------------------------------------------------------------------------------------
 

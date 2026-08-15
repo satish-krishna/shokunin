@@ -17,10 +17,10 @@ using Xunit;
 namespace Switchyard.Workflows.Tests;
 
 /// <summary>
-/// Tests for <see cref="SwitchyardDefinitionLoader"/>'s Task 7 branching extension: <c>outcomes</c>/
-/// <c>outcomeFrom</c>/<c>default</c> (spec §4.2/§9.1). Proves the loader parses a v1 JSON envelope
+/// Tests for <see cref="SwitchyardDefinitionLoader"/>'s branching support: <c>outcomes</c>/
+/// <c>outcomeFrom</c>/<c>default</c>. Proves the loader parses a v1 JSON envelope
 /// containing a branching step, wires <see cref="SchemaStep{TInput,TOutput}.OutcomeFrom"/> as a
-/// constant Input (exactly Task 6's <c>AddConstantInput</c> mechanism), and that workflow-core's
+/// constant Input (exactly the <c>AddConstantInput</c> mechanism), and that workflow-core's
 /// native outcome-matching (value-matching <see cref="ValueOutcome"/>s for the explicit
 /// <c>outcomes</c> entries, plus the loader's discovered <c>default</c> mechanism -- see
 /// <c>SwitchyardDefinitionLoader</c>'s remarks for the decompiled evidence) routes each of the three
@@ -68,9 +68,9 @@ public class LoaderBranchingTests : IClassFixture<MongoFixture>
         });
         services.AddSingleton(registry);
         services.AddSingleton(stepTypes);
-        // Task 9a's Minor M1 handoff: register IStepSchemaProvider in the test hosts' ServiceCollection.
+        // Register IStepSchemaProvider in the test hosts' ServiceCollection.
         services.AddSingleton<IStepSchemaProvider>(new StepSchemaProvider());
-        // Final pre-merge review, I-2: register IStepErrorPolicyStore and the loader itself as DI
+        // Register IStepErrorPolicyStore and the loader itself as DI
         // singletons so the loader is RESOLVED (not `new`-ed with a separately-constructed store).
         services.AddSingleton<IStepErrorPolicyStore>(new StepErrorPolicyStore());
         services.AddSingleton<SwitchyardDefinitionLoader>();
@@ -93,7 +93,7 @@ public class LoaderBranchingTests : IClassFixture<MongoFixture>
     /// <summary>
     /// Resolved by the JSON's <c>"stepType": "decide-branch"</c>. Passes the seed's <c>Choice</c>
     /// straight through to its output DTO -- <c>outcomeFrom</c> then reads it back from the
-    /// POST-output data (spec §9.1: outcomeFrom is evaluated after the step writes its output).
+    /// POST-output data (outcomeFrom is evaluated after the step writes its output).
     /// </summary>
     public class DecideBranchStep : SchemaStep<SeedChoice, DecisionOut>
     {
@@ -176,7 +176,7 @@ public class LoaderBranchingTests : IClassFixture<MongoFixture>
     """;
 
     /// <summary>
-    /// All three leaf steps' distinct JSONPath write locations (spec §9.1 -- each writes ONLY its own
+    /// All three leaf steps' distinct JSONPath write locations (each writes ONLY its own
     /// path, deliberately NOT a shared location), keyed the same way as <see cref="ExpectedMarker"/>
     /// so a test case can assert both "this one is present" and "the other two are absent" from the
     /// same list.
@@ -222,7 +222,7 @@ public class LoaderBranchingTests : IClassFixture<MongoFixture>
         var workflowRegistry = provider.GetRequiredService<IWorkflowRegistry>();
         var persistence = provider.GetRequiredService<IPersistenceProvider>();
 
-        // Final pre-merge review, I-2: resolve the loader from the SAME DI container the host was
+        // Resolve the loader from the SAME DI container the host was
         // built from, rather than constructing it by hand with a separately-constructed store.
         var loader = provider.GetRequiredService<SwitchyardDefinitionLoader>();
         var definition = loader.Load(BranchingJson);

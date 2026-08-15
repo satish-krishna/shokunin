@@ -20,7 +20,7 @@ using Xunit;
 namespace Switchyard.Workflows.Tests;
 
 /// <summary>
-/// Tests for <see cref="SwitchyardDefinitionLoader"/> (Task 6) -- the custom JSON loader that
+/// Tests for <see cref="SwitchyardDefinitionLoader"/> -- the custom JSON loader that
 /// REPLACES <c>WorkflowCore.DSL</c> for leaf (non-branching) workflows. Proves the loader parses a
 /// v1 JSON envelope, resolves each <c>stepType</c> via <see cref="IStepTypeRegistry"/>, builds a
 /// registrable <see cref="WorkflowDefinition"/> entirely from public workflow-core model types (no
@@ -70,9 +70,9 @@ public class LoaderLeafTests : IClassFixture<MongoFixture>
         });
         services.AddSingleton(registry);
         services.AddSingleton(stepTypes);
-        // Task 9a's Minor M1 handoff: register IStepSchemaProvider in the test hosts' ServiceCollection.
+        // Register IStepSchemaProvider in the test hosts' ServiceCollection.
         services.AddSingleton<IStepSchemaProvider>(new StepSchemaProvider());
-        // Final pre-merge review, I-2: register IStepErrorPolicyStore and the loader itself as DI
+        // Register IStepErrorPolicyStore and the loader itself as DI
         // singletons so the loader is RESOLVED (not `new`-ed with a separately-constructed store) --
         // structurally guaranteeing this test host's loader and any error-policy enforcer share the
         // same store instance, rather than relying on a caller remembering to pass "the same one".
@@ -166,7 +166,7 @@ public class LoaderLeafTests : IClassFixture<MongoFixture>
         var workflowRegistry = provider.GetRequiredService<IWorkflowRegistry>();
         var persistence = provider.GetRequiredService<IPersistenceProvider>();
 
-        // Final pre-merge review, I-2: resolve the loader from the SAME DI container the host was
+        // Resolve the loader from the SAME DI container the host was
         // built from, rather than constructing it by hand with a separately-constructed store.
         var loader = provider.GetRequiredService<SwitchyardDefinitionLoader>();
         var definition = loader.Load(json);

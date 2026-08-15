@@ -13,7 +13,7 @@ namespace Switchyard.Workflows.Schemas;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>String-vs-numeric enum consistency (THE CONSISTENCY RULE, task-9a-brief.md).</b>
+/// <b>String-vs-numeric enum consistency (THE CONSISTENCY RULE).</b>
 /// <c>SchemaStep.WriteOutput</c> writes <c>TOutput</c> into the workflow's <c>JObject</c> via
 /// <c>JObject.FromObject(output)</c> / <c>JToken.FromObject(output)</c> -- Newtonsoft's DEFAULT
 /// serializer (<c>JsonSerializer.CreateDefault()</c>), with no explicit settings passed. That default
@@ -31,9 +31,9 @@ namespace Switchyard.Workflows.Schemas;
 /// INTEGER-typed schema (numeric values in <c>Enumeration</c>) otherwise -- matching, in both cases,
 /// what the RUNTIME actually emits. <see cref="EnumValuesForOutcome"/> and
 /// <see cref="IsRoutingEnumStringSerialized"/> expose this distinction directly rather than silently
-/// papering over it: a numeric-serialized routing enum is a real usable signal (Task 9b is expected to
-/// REJECT it at load time -- exhaustiveness checking against numeric values is out of scope for v1 --
-/// rather than mis-validate by comparing schema string names against a runtime number).
+/// papering over it: a numeric-serialized routing enum is a real usable signal (it is REJECTED at
+/// load time -- exhaustiveness checking against numeric values is out of scope for v1 --
+/// rather than mis-validated by comparing schema string names against a runtime number).
 /// </para>
 /// </remarks>
 public sealed class StepSchema
@@ -68,13 +68,13 @@ public sealed class StepSchema
     /// <c>"$.score.Decision"</c> here resolves against the BARE <c>TOutput</c> schema (where
     /// <c>Decision</c> lives at the root, not nested under a <c>score</c> property) and returns null.
     /// Use <see cref="EnumValuesForOutcome"/> (which relativizes against a step's <c>OutputPath</c>
-    /// first) for that case -- <see cref="EnumValuesForOutcome"/> is the method Task 9b calls.
+    /// first) for that case.
     /// </para>
     /// <para>
     /// Reimplements, locally and independently, the same simple-location grammar as
     /// <c>SchemaStep</c>'s private <c>ParseSimpleLocationPath</c> (dotted property segments only -- no
-    /// filters/wildcards/array indexers, bare <c>"$"</c> rejected) per task-9a-brief.md's instruction not
-    /// to depend on that private method.
+    /// filters/wildcards/array indexers, bare <c>"$"</c> rejected) rather than depending on that
+    /// private method.
     /// </para>
     /// </remarks>
     public IReadOnlyList<string>? EnumValuesAt(string path)
@@ -86,7 +86,7 @@ public sealed class StepSchema
     }
 
     /// <summary>
-    /// The method Task 9b calls. Resolves <paramref name="outcomeFrom"/> (in the same simple-location
+    /// Resolves <paramref name="outcomeFrom"/> (in the same simple-location
     /// grammar as <see cref="EnumValuesAt"/>) the same way <c>SchemaStep.RunAsync</c> actually evaluates
     /// it at runtime: RELATIVE to <paramref name="outputPath"/>, because <c>WriteOutput</c> places
     /// <c>TOutput</c> at <paramref name="outputPath"/> BEFORE <c>OutcomeFrom</c> is read back out of the
@@ -114,14 +114,13 @@ public sealed class StepSchema
     }
 
     /// <summary>
-    /// Companion to <see cref="EnumValuesForOutcome"/>: tells a caller (Task 9b) whether the routing
+    /// Companion to <see cref="EnumValuesForOutcome"/>: tells a caller whether the routing
     /// property <paramref name="outcomeFrom"/> resolves to (relative to <paramref name="outputPath"/>,
     /// same relativization as <see cref="EnumValuesForOutcome"/>) is an enum at all, and if so, whether
     /// it is genuinely STRING-serialized (matches runtime <c>OutcomeFrom</c> emission) or
     /// NUMERIC-serialized (does NOT match a string-based exhaustiveness check -- a v1 CONTRACT
-    /// violation Task 9b is expected to reject at load time rather than silently mis-validate; see this
-    /// class's remarks and <c>task-9a-brief.md</c>'s scope note that numeric-enum reconciliation is out
-    /// of scope for v1).
+    /// violation rejected at load time rather than silently mis-validated; see this
+    /// class's remarks -- numeric-enum reconciliation is out of scope for v1).
     /// </summary>
     /// <returns>
     /// True if the resolved property is a string-serialized enum; false if it is a numeric-serialized
@@ -222,9 +221,9 @@ public sealed class StepSchema
     /// <summary>
     /// Parses a simple dotted JSONPath location (e.g. <c>"$.order.decision"</c>) into its property
     /// segments, via the grammar shared with <c>SchemaStep</c> and
-    /// <c>SwitchyardDefinitionLoader</c> (<see cref="SimpleLocationPathGrammar"/>, extracted per the
-    /// final pre-merge review's M-3 -- see that type's remarks for why the wording below stays
-    /// distinct from <c>SchemaStep</c>'s own instead of being unified into one literal string).
+    /// <c>SwitchyardDefinitionLoader</c> (<see cref="SimpleLocationPathGrammar"/> -- see that type's
+    /// remarks for why the wording below stays distinct from <c>SchemaStep</c>'s own instead of being
+    /// unified into one literal string).
     /// </summary>
     private static List<string> ParseSimpleLocationPath(string path)
     {

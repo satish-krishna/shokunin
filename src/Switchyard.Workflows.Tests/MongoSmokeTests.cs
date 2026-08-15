@@ -8,8 +8,7 @@ namespace Switchyard.Workflows.Tests;
 
 /// <summary>
 /// Proves the EphemeralMongo-backed <see cref="MongoFixture"/> stands up a reachable mongod (single-
-/// node replica set) before any workflow-persistence code exists. Ported pattern from
-/// <c>WorkflowBinding.Spike.Tests.MongoFixtureSmokeTests</c>.
+/// node replica set) before any workflow-persistence code exists.
 /// </summary>
 public class MongoSmokeTests : IClassFixture<MongoFixture>
 {

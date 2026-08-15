@@ -5,8 +5,7 @@ using Xunit;
 namespace Switchyard.Workflows.SerializationTests;
 
 /// <summary>
-/// Deliberate duplicate of <c>Switchyard.Workflows.Tests.MongoFixture</c> (itself ported from
-/// <c>D:\Repos\workflow-binding-spike\src\WorkflowBinding.Spike.Tests\MongoFixture.cs</c>).
+/// Deliberate duplicate of <c>Switchyard.Workflows.Tests.MongoFixture</c>.
 ///
 /// <para>
 /// This project is a SEPARATE test assembly from <c>Switchyard.Workflows.Tests</c> on purpose -- see
@@ -17,7 +16,7 @@ namespace Switchyard.Workflows.SerializationTests;
 /// <c>dotnet test</c> runs each test assembly in its own VSTest host process) with any test that
 /// exercises the STOCK, zero-custom-registration Mongo persistence path. This class has zero
 /// BSON-registration side effects of its own, so duplicating it here (rather than referencing
-/// <c>Switchyard.Workflows.Tests</c>) keeps this project self-contained, exactly as the reference spike did.
+/// <c>Switchyard.Workflows.Tests</c>) keeps this project self-contained.
 /// </para>
 /// </summary>
 public class MongoFixture : IAsyncLifetime

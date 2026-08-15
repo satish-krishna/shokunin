@@ -5,7 +5,6 @@ using Xunit;
 namespace Switchyard.Workflows.Tests;
 
 /// <summary>
-/// Ported from <c>D:\Repos\workflow-binding-spike\src\WorkflowBinding.Spike.Tests\MongoFixture.cs</c>.
 /// Stands up a single-node replica-set EphemeralMongo instance for the lifetime of the test class
 /// (or collection) that consumes it via <see cref="IClassFixture{TFixture}"/> /
 /// <see cref="ICollectionFixture{TFixture}"/>. A replica set (not a standalone mongod) is required

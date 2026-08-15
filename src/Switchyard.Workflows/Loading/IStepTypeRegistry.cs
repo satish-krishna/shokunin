@@ -3,7 +3,7 @@ using System;
 namespace Switchyard.Workflows.Loading;
 
 /// <summary>
-/// App-level registry mapping a workflow JSON's <c>stepType</c> logical name (spec §4.2) to the
+/// App-level registry mapping a workflow JSON's <c>stepType</c> logical name to the
 /// concrete <c>Switchyard.Workflows.Steps.SchemaStep</c> subclass it resolves to. The app REGISTERS
 /// which step types are available (typically as a singleton in DI, constructed with its full
 /// name-&gt;Type map up front -- see <see cref="StepTypeRegistry"/>, the same shape as

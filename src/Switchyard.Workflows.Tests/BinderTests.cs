@@ -12,21 +12,18 @@ namespace Switchyard.Workflows.Tests;
 
 /// <summary>
 /// Tests for the JSONPath/JMESPath <see cref="IPathBinder"/> implementations and the DI-injectable
-/// <see cref="BinderRegistry"/> (Task 4: port binders + registry, production-clean). Pure
+/// <see cref="BinderRegistry"/>. Pure
 /// <see cref="JObject"/>/<see cref="JToken"/> operations -- no Mongo, no <c>WorkflowCore</c> host --
 /// kept fast and in-memory.
 ///
 /// <para>
-/// Ported from
-/// <c>D:\Repos\workflow-binding-spike\src\WorkflowBinding.Spike.Tests\BinderSelectionTests.cs</c>,
-/// adapted: the spike exercised binders indirectly through <c>SchemaStep</c> (not ported until
-/// Task 5 -- out of scope here), so these tests exercise <see cref="IPathBinder"/>/
-/// <see cref="IBinderRegistry"/> directly instead.
+/// These tests exercise <see cref="IPathBinder"/>/<see cref="IBinderRegistry"/> directly, rather
+/// than indirectly through <c>SchemaStep</c>.
 /// </para>
 ///
 /// <para>
-/// The concurrency test below is the whole point of this task: the spike's <c>JmesPathBinder</c>
-/// reused a parser instance field (not thread-safe); Switchyard's fixes that by constructing a
+/// The concurrency test below matters because a naive <c>JmesPathBinder</c>
+/// that reuses a parser instance field is not thread-safe; Switchyard's fixes that by constructing a
 /// fresh JMESPath parser per <see cref="IPathBinder.Select"/> call. "Stateless by inspection" isn't
 /// good enough -- the test runs ONE shared <c>JmesPathBinder</c> instance under real parallelism and
 /// checks per-call correctness (not merely "no exception"), so state bleeding between concurrent
@@ -186,9 +183,9 @@ public class BinderTests
         // Case 3 below ("$.order.total" -- a root-context reference) is the discriminating case:
         // decompiling DevLab.JmesPath.Net confirms every expression parsed from the SAME JmesPath
         // instance shares that instance's single internal ScopeParticipant, whose root_ field is
-        // overwritten on every Transform call. Reusing one JmesPath instance (the spike's old
-        // pattern) across concurrent Select calls was empirically confirmed, while building this
-        // binder, to corrupt case 3's result thousands of times per 10k concurrent calls -- one
+        // overwritten on every Transform call. Reusing one JmesPath instance
+        // across concurrent Select calls was empirically confirmed to corrupt case 3's result
+        // thousands of times per 10k concurrent calls -- one
         // thread's root data leaking into another's evaluation. Cases 1/2 (plain field access,
         // "length()") don't exercise that shared state at all and pass even under the buggy
         // shared-parser pattern, which is why case 3 is required to give this test teeth.

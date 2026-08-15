@@ -7,7 +7,7 @@ using WorkflowCore.Models;
 namespace Switchyard.Workflows.ErrorHandling;
 
 /// <summary>
-/// Engine-enforced <c>maxRetries</c> cap (spec §4.2/ADR-0008) -- Task 8 Part 2, the gated seam. A
+/// Engine-enforced <c>maxRetries</c> cap (ADR-0008). A
 /// public, host-agnostic component: the library ships this MECHANISM only. It does not touch
 /// <see cref="IWorkflowHost"/> and never wires itself onto one -- per ADR-0001 (library/service
 /// split), attaching it (<c>host.OnStepError += enforcer.Handle;</c>, after resolving both from DI) is
@@ -107,7 +107,7 @@ public class StepErrorPolicyEnforcer
         // maxRetries=1 -> escalate on the 2nd failure (RetryCount=2, 1 retry happened); maxRetries=2
         // -> escalate on the 3rd failure (RetryCount=3, 2 retries happened). A `<` here previously
         // escalated one failure too early (e.g. maxRetries=1 escalated on the 1st failure, i.e. zero
-        // retries ever happened) -- see the task-8 report's Part 2 fix-round section.
+        // retries ever happened).
         if (pointer.RetryCount <= policy.MaxRetries)
         {
             return;

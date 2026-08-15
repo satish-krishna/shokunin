@@ -7,14 +7,14 @@ using WorkflowCore.Models;
 namespace Switchyard.Workflows.Loading;
 
 /// <summary>
-/// Part B's runtime unmatched-outcome fail-fast mechanism (spec §7, task-9b-brief.md): the synthetic
+/// The runtime unmatched-outcome fail-fast mechanism: the synthetic
 /// terminal step body <see cref="SwitchyardDefinitionLoader"/> targets with a catch-all
 /// <c>ExpressionOutcome&lt;object&gt;</c> ("not any of the step's explicit outcomes keys") whenever a
 /// branching step declares NO <c>default</c>. Native workflow-core's own no-match behavior for an
 /// unmatched <c>OutcomeValue</c> is to build NO next <c>ExecutionPointer</c> at all -- the step just
 /// ends and the workflow instance sits there with nothing left to run: a SILENT STALL, never an
-/// error, never a status change (the exact 2am-page failure this engine exists to prevent -- see the
-/// task-9b brief and report). Routing an unmatched value here instead means it always lands on an
+/// error, never a status change (the exact 2am-page failure this engine exists to prevent). Routing
+/// an unmatched value here instead means it always lands on an
 /// outcome, and that outcome's step always THROWS -- which, combined with this step's
 /// <see cref="WorkflowStep.ErrorBehavior"/> being forced to <see cref="WorkflowErrorHandling.Terminate"/>
 /// by the loader (never left at workflow-core's own default, which is uncapped <c>Retry</c> --

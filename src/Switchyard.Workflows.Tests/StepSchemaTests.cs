@@ -14,10 +14,10 @@ using Xunit;
 namespace Switchyard.Workflows.Tests;
 
 /// <summary>
-/// Tests for <see cref="StepSchemaProvider"/> (Task 9a): the step-owned JSON-schema mechanism derived
-/// from a concrete <see cref="SchemaStep{TInput, TOutput}"/> subtype's DTOs (spec §4.3). Task 9b
-/// (separate, not covered here) builds the inputPath/outputPath and branch-exhaustiveness validations
-/// that CONSUME these schemas -- this class only proves the schema mechanism itself, including THE
+/// Tests for <see cref="StepSchemaProvider"/>: the step-owned JSON-schema mechanism derived
+/// from a concrete <see cref="SchemaStep{TInput, TOutput}"/> subtype's DTOs. The inputPath/outputPath
+/// and branch-exhaustiveness validations that CONSUME these schemas live elsewhere -- this class
+/// only proves the schema mechanism itself, including THE
 /// CONSISTENCY RULE: a generated enum's schema values must match what <c>OutcomeFrom</c> actually emits
 /// at runtime, resolved the same way <c>SchemaStep.RunAsync</c> resolves it -- relative to
 /// <c>OutputPath</c>, against the FULL post-output document, not against the bare <c>TOutput</c> schema
@@ -27,7 +27,7 @@ public class StepSchemaTests
 {
     // ------------------------------------------------------------------------------------------
     // Test DTOs: TOutput has a routing enum ("Decision") marked string-serialized -- the v1
-    // contract StepSchema's remarks document (see task-9a-brief.md's consistency rule). The step
+    // contract StepSchema's remarks document (see the consistency rule). The step
     // uses the CANONICAL nested pattern: OutputPath = "$.score", OutcomeFrom = "$.score.Decision".
     // ------------------------------------------------------------------------------------------
 
@@ -186,7 +186,7 @@ public class StepSchemaTests
 
     // ------------------------------------------------------------------------------------------
     // EnumValuesForOutcome / IsRoutingEnumStringSerialized: relativize against OutputPath -- the
-    // method Task 9b actually calls (Critical finding C1 from the review).
+    // method actually called at load time.
     // ------------------------------------------------------------------------------------------
 
     [Fact]
@@ -265,8 +265,8 @@ public class StepSchemaTests
     }
 
     // ------------------------------------------------------------------------------------------
-    // THE CONSISTENCY RULE: the schema's enum values, resolved the way Task 9b will actually resolve
-    // them (EnumValuesForOutcome, relative to OutputPath), must equal the ACTUAL runtime-emitted string
+    // THE CONSISTENCY RULE: the schema's enum values, resolved the way the loader will actually
+    // resolve them (EnumValuesForOutcome, relative to OutputPath), must equal the ACTUAL runtime-emitted string
     // -- computed the same way SchemaStep.WriteOutput + OutcomeFrom does: JObject.FromObject(output) at
     // OutputPath, then select OutcomeFrom off the FULL resulting document.
     // ------------------------------------------------------------------------------------------

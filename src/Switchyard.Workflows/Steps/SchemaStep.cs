@@ -167,7 +167,7 @@ public abstract class SchemaStep<TInput, TOutput> : StepBodyAsync
     /// wildcards, array indexers, or the bare root <c>"$"</c> (use a null/empty
     /// <see cref="OutputPath"/> to merge at root instead). Grammar shared with
     /// <see cref="Schemas.StepSchema"/> and <see cref="Loading.SwitchyardDefinitionLoader"/> via
-    /// <see cref="SimpleLocationPathGrammar"/> (extracted per the final pre-merge review, M-3) -- this
+    /// <see cref="SimpleLocationPathGrammar"/> -- this
     /// method keeps its own OutputPath-specific wording (see that type's remarks).
     /// </summary>
     private static List<string> ParseSimpleLocationPath(string path)

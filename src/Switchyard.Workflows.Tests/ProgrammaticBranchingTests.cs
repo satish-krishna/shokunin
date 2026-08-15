@@ -11,13 +11,13 @@ using Xunit;
 namespace Switchyard.Workflows.Tests;
 
 /// <summary>
-/// THE RISK GATE (spec §9.2 / v1-loader plan Task 2): proves that a <see cref="WorkflowDefinition"/>
+/// Proves that a <see cref="WorkflowDefinition"/>
 /// can be hand-built entirely in code — no <c>WorkflowCore.DSL</c>, no <c>IWorkflowBuilder</c> fluent
 /// API — and that workflow-core's NATIVE <c>WorkflowStep.Outcomes</c> branching mechanism routes an
 /// instance to the correct next step based on the <c>ExecutionResult.OutcomeValue</c> a step returns.
 ///
 /// <para>
-/// This is the entire premise of Switchyard's custom JSON loader (Task 6/7): the loader will
+/// This is the entire premise of Switchyard's custom JSON loader: the loader will
 /// construct <see cref="WorkflowDefinition"/> objects programmatically from parsed JSON and rely on
 /// this exact mechanism for branch routing, rather than re-implementing branching itself. If this
 /// wall existed, the whole custom-loader approach would be in question — hence proving it here, with

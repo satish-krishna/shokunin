@@ -11,14 +11,14 @@ namespace Switchyard.Workflows.Paths;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Extracted per the final pre-merge review (Minor M-3): this exact grammar was independently
+/// This exact grammar was independently
 /// hand-implemented in three places -- <c>Switchyard.Workflows.Steps.SchemaStep</c>'s RUNTIME
 /// <c>OutputPath</c> writer, <c>Switchyard.Workflows.Schemas.StepSchema</c>'s schema-property
 /// resolver, and <c>Switchyard.Workflows.Loading.SwitchyardDefinitionLoader</c>'s LOAD-TIME
 /// <c>outputPath</c> validator. All three now call <see cref="TryParse"/> for the shared
 /// accept/reject DECISION, so a future grammar change (e.g. a newly-allowed character) cannot
 /// silently drift between the load-time validator and the runtime writer -- exactly the
-/// load-passes/runtime-throws split the review flagged as the real risk of leaving three
+/// load-passes/runtime-throws split that is the real risk of leaving three
 /// independent copies in place.
 /// </para>
 /// <para>

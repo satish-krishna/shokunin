@@ -4,11 +4,11 @@ namespace Switchyard.Workflows.Schemas;
 
 /// <summary>
 /// Reflects a concrete <c>Switchyard.Workflows.Steps.SchemaStep&lt;TInput, TOutput&gt;</c> subtype's
-/// runtime <see cref="Type"/> to derive its input/output JSON schemas from those DTOs (spec §4.3:
-/// "Each registered SchemaStep subclass declares its own input/output schema, tied to its DTOs"). This
-/// is the schema-GENERATION half of the (user-expanded) Task 9; Task 9b builds the
+/// runtime <see cref="Type"/> to derive its input/output JSON schemas from those DTOs
+/// ("Each registered SchemaStep subclass declares its own input/output schema, tied to its DTOs").
+/// This is the schema-GENERATION half; the
 /// <c>inputPath</c>/<c>outputPath</c> and branch-exhaustiveness VALIDATIONS that consume the
-/// <see cref="StepSchema"/>s this interface produces.
+/// <see cref="StepSchema"/>s this interface produces live elsewhere.
 /// </summary>
 /// <remarks>
 /// DI-injectable singleton -- same shape as <c>Switchyard.Workflows.Loading.IStepTypeRegistry</c>,

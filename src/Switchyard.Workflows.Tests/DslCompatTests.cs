@@ -11,24 +11,24 @@ using Xunit;
 namespace Switchyard.Workflows.Tests;
 
 /// <summary>
-/// Proves spec §9.3: WorkflowCore.DSL 3.14.0's <c>IDefinitionLoader</c> still loads and runs a
+/// Proves WorkflowCore.DSL 3.14.0's <c>IDefinitionLoader</c> still loads and runs a
 /// JSON-sourced workflow definition when <c>System.Linq.Dynamic.Core</c> — a package the DSL
 /// transitively depends on at 1.3.0, and evaluates every scalar <c>Inputs</c> value through — is
 /// forced to 1.6.0 (the CVE-2024-51417 fix) via an explicit <c>PackageReference</c> override in
-/// <c>Switchyard.Workflows.Tests.csproj</c>. Switchyard's real loader (later tasks) bypasses dynamic-LINQ
+/// <c>Switchyard.Workflows.Tests.csproj</c>. Switchyard's real loader bypasses dynamic-LINQ
 /// entirely, but the DSL itself is kept for control structures, so this coexistence must hold.
 ///
 /// <para>
 /// This test deliberately defines NO <c>Inputs</c> on its step — it exists only to prove the DSL
 /// pipeline (JSON string → <see cref="IDefinitionLoader.LoadDefinition"/> → registered definition →
 /// <see cref="IWorkflowHost"/> → completed instance) still functions end-to-end under the 1.6.0
-/// override, not to exercise dynamic-LINQ's Inputs-parsing foot-gun (see the spike's
-/// FINDINGS.md for that; Switchyard's own loader — Task 6+ — avoids it altogether).
+/// override, not to exercise dynamic-LINQ's Inputs-parsing foot-gun (Switchyard's own loader avoids
+/// it altogether).
 /// </para>
 ///
 /// <para>
 /// In-memory persistence (workflow-core's default when <c>UseMongoDB</c> is not configured) is used
-/// here per the brief — this is a DSL/dynamic-LINQ compatibility proof, not a persistence proof (see
+/// here — this is a DSL/dynamic-LINQ compatibility proof, not a persistence proof (see
 /// <see cref="MongoSmokeTests"/> for the Mongo fixture proof).
 /// </para>
 /// </summary>

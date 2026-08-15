@@ -21,8 +21,7 @@ namespace Switchyard.Workflows.SerializationTests;
 /// <b>Why a separate assembly.</b> <c>BsonClassMap</c> freezing is permanent and process-global, with
 /// no public "unregister" -- once <see cref="ScopedWorkflowDataSerialization.EnsureRegistered"/> has
 /// amended <c>WorkflowInstance</c>'s <c>Data</c> member map in this process, that amendment is
-/// permanent for the life of the process. Ported ported the reference spike's finding
-/// (<c>WorkflowBinding.Spike.ScopedTests</c>) directly: a separate test PROJECT is a separate compiled
+/// permanent for the life of the process. A separate test PROJECT is a separate compiled
 /// assembly, and <c>dotnet test</c> runs each test assembly in its own OS process (its own VSTest
 /// host), so this class's registration can never collide with <c>Switchyard.Workflows.Tests</c>'s stock,
 /// zero-custom-registration Mongo tests, regardless of run order. No <c>ITestCollectionOrderer</c>,
@@ -124,7 +123,7 @@ public class ScopedSerializationTests : IClassFixture<MongoFixture>, IAsyncLifet
     }
 
     /// <summary>
-    /// Test A (brief Step 1). Proves JObject-typed <c>WorkflowInstance.Data</c> round-trips through a
+    /// Test A. Proves JObject-typed <c>WorkflowInstance.Data</c> round-trips through a
     /// fresh Mongo re-read as a real <see cref="JObject"/> (not an ExpandoObject/Dictionary/string
     /// blob), with a nested value intact, under ONLY the SCOPED registration -- no global
     /// <c>BsonDefaults.DynamicDocumentSerializer</c> swap anywhere in this process.
@@ -156,7 +155,7 @@ public class ScopedSerializationTests : IClassFixture<MongoFixture>, IAsyncLifet
     }
 
     /// <summary>
-    /// Test B (brief Step 1b) -- the unfakeable no-blast-radius negative. Proves that a completely
+    /// Test B -- the unfakeable no-blast-radius negative. Proves that a completely
     /// unrelated Mongo document type living in the SAME process/registration state as the scoped
     /// <c>WorkflowInstance.Data</c> registration above still decodes its <c>object</c>-typed field with
     /// the STOCK MongoDB.Driver default -- NOT <see cref="JObject"/>. If
@@ -184,10 +183,10 @@ public class ScopedSerializationTests : IClassFixture<MongoFixture>, IAsyncLifet
         var reread = await collection.Find(x => x.Id == doc.Id).SingleAsync();
 
         // MongoDB.Driver 3.4.0's stock dynamic-document default for an unregistered,
-        // discriminator-less object-typed field is Dictionary<string, object> -- confirmed directly in
-        // the reference spike by observing the actual runtime type on the wire. The point of this
-        // whole task: it stays that way here too, because ScopedWorkflowDataSerialization never
-        // touches BsonDefaults.DynamicDocumentSerializer.
+        // discriminator-less object-typed field is Dictionary<string, object> -- confirmed directly
+        // by observing the actual runtime type on the wire. This assertion proves it stays that way
+        // here too, because ScopedWorkflowDataSerialization never touches
+        // BsonDefaults.DynamicDocumentSerializer.
         reread.Payload.Should().BeOfType<Dictionary<string, object>>();
         reread.Payload.Should().NotBeOfType<JObject>();
         ((IDictionary<string, object>)reread.Payload!)["nested"].Should().Be("value");

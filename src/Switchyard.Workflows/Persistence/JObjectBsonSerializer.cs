@@ -8,20 +8,18 @@ using Newtonsoft.Json.Linq;
 namespace Switchyard.Workflows.Persistence;
 
 /// <summary>
-/// Round-trips a Newtonsoft <see cref="JObject"/> through BSON. Ported from
-/// <c>D:\Repos\workflow-binding-spike\src\WorkflowBinding.Spike\Serialization\JObjectBsonSerializer.cs</c>,
-/// unchanged in mechanism. MongoDB.Driver has no built-in serializer for <see cref="JObject"/> (it is
-/// a JSON tree, not a POCO with reflectable properties).
+/// Round-trips a Newtonsoft <see cref="JObject"/> through BSON. MongoDB.Driver has no built-in
+/// serializer for <see cref="JObject"/> (it is a JSON tree, not a POCO with reflectable properties).
 /// </summary>
 /// <remarks>
 /// <para>
 /// In Switchyard, this serializer is wrapped by <see cref="ScopedWorkflowDataSerialization"/>'s
 /// internal <c>ObjectAsJObjectSerializer</c> adapter and scoped to <c>WorkflowInstance.Data</c>
-/// ONLY, via a <c>BsonClassMap</c> member serializer -- unlike the spike's global
-/// <c>BsonDefaults.DynamicDocumentSerializer</c> swap variant, Switchyard never touches that
+/// ONLY, via a <c>BsonClassMap</c> member serializer -- unlike a global
+/// <c>BsonDefaults.DynamicDocumentSerializer</c> swap, Switchyard never touches that
 /// process-wide default. See <see cref="ScopedWorkflowDataSerialization"/> for the full mechanism.
 /// Both <see cref="Serialize"/> and <see cref="Deserialize"/> below are exercised on the wire under
-/// the scoped registration (unlike the spike's global variant, where write went through
+/// the scoped registration (unlike a global-swap variant, where write would go through
 /// WorkflowCore.Persistence.MongoDB's own <c>DataObjectSerializer</c> Newtonsoft-text fallback): the
 /// scoped member serializer bypasses that fallback entirely for the <c>Data</c> field.
 /// </para>
@@ -34,7 +32,7 @@ namespace Switchyard.Workflows.Persistence;
 /// envelope, which this type does not produce.
 /// </para>
 ///
-/// Known lossy BSON edges (ported finding, unchanged):
+/// Known lossy BSON edges:
 ///  - Dates: a JToken of type Date is written as a plain ISO-8601 *string* (JObject's own
 ///    ToString does not emit Mongo's `$date` extended-JSON wrapper), so it round-trips back as a
 ///    JTokenType.String, not JTokenType.Date. The text value is preserved; the JToken type is not.
