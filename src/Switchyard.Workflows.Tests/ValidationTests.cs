@@ -100,10 +100,20 @@ public class ValidationTests : IClassFixture<MongoFixture>
     /// instances, which requires a host+enforcer to exist at all. The Mongo-run runtime test further
     /// down DOES build a host, and DOES resolve its loader from DI accordingly.
     /// </summary>
+    /// <summary>
+    /// A real, empty-registration <see cref="IServiceProviderIsService"/>: every step type used by
+    /// the load-time-only tests below has a public parameterless constructor, so <c>IsService(...)</c>
+    /// correctly returning false for all of them (nothing is registered) still lets <c>Load()</c>
+    /// succeed via the parameterless-constructible branch of the constructibility check.
+    /// </summary>
+    private static IServiceProviderIsService NoRegistrationsServiceProviderIsService() =>
+        new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceProviderIsService>();
+
     private static SwitchyardDefinitionLoader BuildLoader(IStepTypeRegistry stepTypes)
     {
         return new SwitchyardDefinitionLoader(
-            stepTypes, new StepErrorPolicyStore(), new StepSchemaProvider(), new BinderRegistry());
+            stepTypes, new StepErrorPolicyStore(), new StepSchemaProvider(), new BinderRegistry(),
+            NoRegistrationsServiceProviderIsService());
     }
 
     private static IStepTypeRegistry DecideAndMarkStepTypes()

@@ -131,6 +131,95 @@ public class DiConstructedStepTests : IClassFixture<MongoFixture>
         }
     }
 
+    /// <summary>
+    /// A real, empty-registration <see cref="IServiceProviderIsService"/> for the load-time-only
+    /// tests below that construct <see cref="SwitchyardDefinitionLoader"/> directly (not
+    /// DI-resolved): <c>IsService(...)</c> correctly returns false for every step type, since nothing
+    /// is registered in this provider.
+    /// </summary>
+    private static IServiceProviderIsService NoRegistrationsServiceProviderIsService() =>
+        new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceProviderIsService>();
+
+    /// <summary>Has a public parameterless constructor -- the Activator fallback in
+    /// <c>WorkflowStep.ConstructBody</c> can build it even when unregistered in DI, so
+    /// <see cref="SwitchyardDefinitionLoader.Load"/> must accept it.</summary>
+    public record ParameterlessIn(int Value);
+
+    public record ParameterlessOut(int Value);
+
+    public class ParameterlessStep : SchemaStep<ParameterlessIn, ParameterlessOut>
+    {
+        protected override Task<ParameterlessOut> Execute(ParameterlessIn input, IStepExecutionContext ctx)
+        {
+            return Task.FromResult(new ParameterlessOut(input.Value));
+        }
+    }
+
+    [Fact]
+    public void Load_fails_fast_when_a_step_type_has_only_a_constructor_dependency_and_is_not_DI_registered()
+    {
+        const string json = """
+        {
+          "id": "di-constructed-step-unregistered",
+          "version": 1,
+          "steps": [
+            { "id": "step-a", "stepType": "probed-step", "inputPath": "$.seed", "outputPath": "$.result" }
+          ]
+        }
+        """;
+
+        var stepTypes = new StepTypeRegistry(new Dictionary<string, Type>
+        {
+            ["probed-step"] = typeof(ProbedStep),
+        });
+
+        // ProbedStep is deliberately never registered in DI here, and (per this class's remarks) it
+        // has no parameterless constructor -- Load() must reject it at LOAD time rather than build a
+        // definition that would silently stall the workflow at RUNTIME (GetService returns null, the
+        // parameterless Activator fallback throws, the step body never gets built, the instance sits
+        // at WorkflowStatus.Runnable forever with no error).
+        var loader = new SwitchyardDefinitionLoader(
+            stepTypes, new StepErrorPolicyStore(), new StepSchemaProvider(), new BinderRegistry(),
+            NoRegistrationsServiceProviderIsService());
+
+        var act = () => loader.Load(json);
+
+        act.Should().Throw<InvalidOperationException>()
+            .WithMessage("*step-a*")
+            .Which.Message.Should().Contain(nameof(ProbedStep));
+    }
+
+    [Fact]
+    public void Load_succeeds_when_a_step_type_is_parameterless_constructible_even_if_not_DI_registered()
+    {
+        const string json = """
+        {
+          "id": "parameterless-step-unregistered",
+          "version": 1,
+          "steps": [
+            { "id": "step-a", "stepType": "parameterless-step", "inputPath": "$.seed", "outputPath": "$.result" }
+          ]
+        }
+        """;
+
+        var stepTypes = new StepTypeRegistry(new Dictionary<string, Type>
+        {
+            ["parameterless-step"] = typeof(ParameterlessStep),
+        });
+
+        // ParameterlessStep is likewise never registered in DI, but -- unlike ProbedStep -- it has a
+        // public parameterless constructor, so the Activator fallback in WorkflowStep.ConstructBody
+        // CAN build it at runtime. Load() must NOT reject this: an unregistered-but-parameterless
+        // step is the common, legitimate case for a JSON step with no constructor dependencies.
+        var loader = new SwitchyardDefinitionLoader(
+            stepTypes, new StepErrorPolicyStore(), new StepSchemaProvider(), new BinderRegistry(),
+            NoRegistrationsServiceProviderIsService());
+
+        var definition = loader.Load(json);
+
+        definition.Steps.Should().ContainSingle();
+    }
+
     [Fact]
     public async Task Step_with_a_constructor_dependency_is_DI_constructed_through_the_loader()
     {

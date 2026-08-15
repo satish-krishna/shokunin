@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Linq.Expressions;
+using Microsoft.Extensions.DependencyInjection;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using Switchyard.Workflows.Binding;
@@ -119,6 +120,7 @@ public class SwitchyardDefinitionLoader
     private readonly IStepErrorPolicyStore _stepErrorPolicyStore;
     private readonly IStepSchemaProvider _schemaProvider;
     private readonly IBinderRegistry _binderRegistry;
+    private readonly IServiceProviderIsService _serviceProviderIsService;
 
     /// <summary>
     /// <paramref name="stepErrorPolicyStore"/> is REQUIRED, not optional -- the engine-enforced
@@ -164,15 +166,31 @@ public class SwitchyardDefinitionLoader
     /// it by hand with a separately-constructed store -- that way the store instance is shared by
     /// CONSTRUCTION, not by a caller remembering to pass "the same one".
     /// </para>
+    /// <para>
+    /// <paramref name="serviceProviderIsService"/> is likewise REQUIRED -- <see cref="Load"/> uses it
+    /// (in <see cref="ValidateStepConstructible"/>) to close a different silent-stall footgun: step
+    /// bodies are built at runtime by workflow-core's <c>WorkflowStep.ConstructBody</c>, which does
+    /// <c>serviceProvider.GetService(BodyType) ?? Activator.CreateInstance(BodyType)</c> (parameterless
+    /// only). A step type with a constructor dependency that the consumer forgot to register in DI
+    /// makes <c>GetService</c> return null and the parameterless <c>Activator</c> fallback throw --
+    /// the body never gets built, and the workflow instance silently stalls at
+    /// <see cref="WorkflowStatus.Runnable"/> forever, with no error and no page. A nullable/optional
+    /// check here would let that footgun silently reappear for any caller who forgot to supply this
+    /// dependency -- exactly the failure mode <paramref name="stepErrorPolicyStore"/>'s and
+    /// <paramref name="schemaProvider"/>'s own required-ness above already refuse to allow. Microsoft's
+    /// own <c>ServiceProvider</c> registers <see cref="IServiceProviderIsService"/> automatically, so a
+    /// DI-resolved loader gets this with no extra host registration.
+    /// </para>
     /// </remarks>
     public SwitchyardDefinitionLoader(
         IStepTypeRegistry stepTypes, IStepErrorPolicyStore stepErrorPolicyStore, IStepSchemaProvider schemaProvider,
-        IBinderRegistry binderRegistry)
+        IBinderRegistry binderRegistry, IServiceProviderIsService serviceProviderIsService)
     {
         _stepTypes = stepTypes ?? throw new ArgumentNullException(nameof(stepTypes));
         _stepErrorPolicyStore = stepErrorPolicyStore ?? throw new ArgumentNullException(nameof(stepErrorPolicyStore));
         _schemaProvider = schemaProvider ?? throw new ArgumentNullException(nameof(schemaProvider));
         _binderRegistry = binderRegistry ?? throw new ArgumentNullException(nameof(binderRegistry));
+        _serviceProviderIsService = serviceProviderIsService ?? throw new ArgumentNullException(nameof(serviceProviderIsService));
     }
 
     /// <summary>
@@ -261,7 +279,7 @@ public class SwitchyardDefinitionLoader
 
             var step = BuildStep(
                 stepBodyType, i, stepDefinition, resolvedBinder, idsByStringId, parsed.Id, parsed.Version,
-                _stepErrorPolicyStore, _schemaProvider, pendingGuards);
+                _stepErrorPolicyStore, _schemaProvider, _serviceProviderIsService, pendingGuards);
             definition.Steps.Add(step);
         }
 
@@ -290,8 +308,12 @@ public class SwitchyardDefinitionLoader
         int workflowVersion,
         IStepErrorPolicyStore stepErrorPolicyStore,
         IStepSchemaProvider schemaProvider,
+        IServiceProviderIsService serviceProviderIsService,
         List<PendingUnmatchedOutcomeGuard> pendingGuards)
     {
+        // Checked before anything else is built -- see ValidateStepConstructible's own remarks for
+        // the runtime silent-stall footgun this closes.
+        ValidateStepConstructible(serviceProviderIsService, stepBodyType, stepDefinition, workflowId);
         // Schema-independent, checked before anything else is built.
         ValidateRoutingShape(stepDefinition, workflowId);
         // outputPath syntax, moved from first-execution to load time.
@@ -625,6 +647,46 @@ public class SwitchyardDefinitionLoader
     // ------------------------------------------------------------------------------------------
     // Load-time validation.
     // ------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Closes the "silently never constructs" footgun at load time instead of leaving it to stall the
+    /// workflow at runtime. Decompiling <c>WorkflowCore.Models.WorkflowStep.ConstructBody</c> shows it
+    /// does <c>serviceProvider.GetService(BodyType) ?? Activator.CreateInstance(BodyType)</c> (the
+    /// Activator fallback requires a PUBLIC PARAMETERLESS constructor) -- so a step type with a
+    /// constructor dependency that the consumer forgot to register in DI makes <c>GetService</c> return
+    /// null, the parameterless <c>Activator</c> fallback throw, and the step body never get built: the
+    /// workflow instance silently stalls at <see cref="WorkflowStatus.Runnable"/> forever, with no
+    /// error and no page.
+    /// </summary>
+    /// <remarks>
+    /// A step type is constructible if EITHER condition holds -- DI-registered (DI constructs it) OR
+    /// parameterless-constructible (the Activator fallback constructs it); only when NEITHER holds does
+    /// runtime construction actually fail, so only that case is rejected here. A parameterless-but-
+    /// unregistered step type is perfectly fine (the common/default case for a JSON step with no
+    /// constructor dependencies) and must NOT throw.
+    /// </remarks>
+    private static void ValidateStepConstructible(
+        IServiceProviderIsService serviceProviderIsService, Type stepBodyType, StepDefinition stepDefinition,
+        string workflowId)
+    {
+        if (serviceProviderIsService.IsService(stepBodyType))
+        {
+            return;
+        }
+
+        if (stepBodyType.GetConstructor(Type.EmptyTypes) is not null)
+        {
+            return;
+        }
+
+        throw new InvalidOperationException(
+            $"Workflow '{workflowId}': step '{stepDefinition.Id}' resolves to step type " +
+            $"'{stepBodyType.FullName}', which is neither registered in DI nor has a public " +
+            "parameterless constructor. Workflow-core can construct a step body only by DI resolution " +
+            "or via a parameterless Activator fallback -- with neither available, the workflow would " +
+            "silently stall at runtime instead of failing. Register this step type in DI (it has " +
+            "constructor dependencies), or give it a public parameterless constructor.");
+    }
 
     /// <summary>
     /// Structural, schema-independent. Rejects two ambiguous/nonsensical routing

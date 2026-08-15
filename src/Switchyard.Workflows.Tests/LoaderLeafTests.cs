@@ -38,6 +38,16 @@ public class LoaderLeafTests : IClassFixture<MongoFixture>
         _fixture = fixture;
     }
 
+    /// <summary>
+    /// A real, empty-registration <see cref="IServiceProviderIsService"/> for the load-time-only tests
+    /// below that construct <see cref="SwitchyardDefinitionLoader"/> directly (not DI-resolved): every
+    /// step type used in those tests has a public parameterless constructor, so
+    /// <c>IsService(...)</c> correctly returning false for all of them (nothing is registered) still
+    /// lets <c>Load()</c> succeed via the parameterless-constructible branch of the new check.
+    /// </summary>
+    private static IServiceProviderIsService NoRegistrationsServiceProviderIsService() =>
+        new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceProviderIsService>();
+
     private static async Task<WorkflowInstance> WaitForCompletionOrTimeout(
         IPersistenceProvider persistence, string workflowId, TimeSpan timeout)
     {
@@ -224,7 +234,8 @@ public class LoaderLeafTests : IClassFixture<MongoFixture>
 
         var stepTypes = new StepTypeRegistry(new Dictionary<string, Type>());
         var loader = new SwitchyardDefinitionLoader(
-            stepTypes, new StepErrorPolicyStore(), new StepSchemaProvider(), new BinderRegistry());
+            stepTypes, new StepErrorPolicyStore(), new StepSchemaProvider(), new BinderRegistry(),
+            NoRegistrationsServiceProviderIsService());
 
         var act = () => loader.Load(json);
 
@@ -251,7 +262,8 @@ public class LoaderLeafTests : IClassFixture<MongoFixture>
             ["double-sum"] = typeof(DoubleSumStep),
         });
         var loader = new SwitchyardDefinitionLoader(
-            stepTypes, new StepErrorPolicyStore(), new StepSchemaProvider(), new BinderRegistry());
+            stepTypes, new StepErrorPolicyStore(), new StepSchemaProvider(), new BinderRegistry(),
+            NoRegistrationsServiceProviderIsService());
 
         var act = () => loader.Load(json);
 
@@ -282,7 +294,8 @@ public class LoaderLeafTests : IClassFixture<MongoFixture>
             ["compute-sum"] = typeof(ComputeSumStep),
         });
         var loader = new SwitchyardDefinitionLoader(
-            stepTypes, new StepErrorPolicyStore(), new StepSchemaProvider(), new BinderRegistry());
+            stepTypes, new StepErrorPolicyStore(), new StepSchemaProvider(), new BinderRegistry(),
+            NoRegistrationsServiceProviderIsService());
 
         var act = () => loader.Load(json);
 
@@ -308,7 +321,8 @@ public class LoaderLeafTests : IClassFixture<MongoFixture>
             ["compute-sum"] = typeof(ComputeSumStep),
         });
         var loader = new SwitchyardDefinitionLoader(
-            stepTypes, new StepErrorPolicyStore(), new StepSchemaProvider(), new BinderRegistry());
+            stepTypes, new StepErrorPolicyStore(), new StepSchemaProvider(), new BinderRegistry(),
+            NoRegistrationsServiceProviderIsService());
 
         var act = () => loader.Load(json);
 
