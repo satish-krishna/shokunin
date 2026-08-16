@@ -312,18 +312,24 @@ public class SwitchyardDefinitionLoader
         // Every strategy's ValidateDefinition runs as a pre-pass, in _strategies order (foreach
         // first), BEFORE any WorkflowStep is built. For ForeachStrategy this validates every
         // container's own shape (e.g. also declaring 'outcomes', which it rejects outright as "a
-        // container, not a branch point") and body routing across the whole `parsed` step tree --
-        // see ForeachStrategy.ValidateDefinition's own remarks for why a container that is itself
-        // malformed must be reported with its own diagnostic, not shadowed by the body-routing check,
-        // and why a pointer escaping/entering the Foreach child scope is undefined runtime behavior
-        // otherwise. ForeachStrategy's shape check runs again per-container inside its own Build
-        // during the main build loop below -- redundant but harmless (pure validation, no side
-        // effects); this pre-pass only exists to establish precedence, not to replace that call.
-        // SchemaStepStrategy's ValidateDefinition is a no-op -- called for symmetry.
+        // container, not a branch point") -- see ForeachStrategy.ValidateDefinition's own remarks for
+        // why a container that is itself malformed must be reported with its own diagnostic, not
+        // shadowed by the body-routing check. ForeachStrategy's shape check runs again per-container
+        // inside its own Build during the main build loop below -- redundant but harmless (pure
+        // validation, no side effects); this pre-pass only exists to establish precedence, not to
+        // replace that call. SchemaStepStrategy's ValidateDefinition is a no-op -- called for symmetry.
         foreach (var strategy in _strategies)
         {
             strategy.ValidateDefinition(ctx);
         }
+
+        // Cross-container body routing (ContainerBodyRouting) runs once here, AFTER every
+        // container's own shape pre-pass above and BEFORE any WorkflowStep is built -- it spans all
+        // container kinds (foreach/if/while) and needs the full picture (every container's `do` list
+        // AND every top-level step's routing) up front, which no single per-container validation has
+        // access to on its own. Orchestrator-owned (not per-strategy) to avoid 3x redundant validation
+        // and mis-ownership now that it spans all container kinds.
+        ContainerBodyRouting.Validate(parsed, parsed.Id);
 
         foreach (var step in parsed.Steps)
         {

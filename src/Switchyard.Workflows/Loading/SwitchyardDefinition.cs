@@ -137,6 +137,15 @@ public class StepDefinition
     /// </summary>
     [JsonProperty("runParallel")]
     public bool RunParallel { get; set; }
+
+    /// <summary>IF/WHILE SHAPE. The boolean predicate expression (in the workflow's inputLanguage),
+    /// evaluated against the whole Data document. Presence makes this an `if`/`while` container step.</summary>
+    [JsonProperty("if")]
+    public string? If { get; set; }
+
+    /// <summary>IF/WHILE SHAPE. See <see cref="If"/> — the `while` predicate, re-evaluated each iteration.</summary>
+    [JsonProperty("while")]
+    public string? While { get; set; }
 }
 
 /// <summary>
