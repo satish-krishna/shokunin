@@ -76,6 +76,25 @@ public class LoaderRecurTests
     }
 
     // ------------------------------------------------------------------------------------------
+    // Silent-no-op guard (mirrors LoaderForeachValidationTests.Rejects_body_step_with_outputPath):
+    // SchemaStep.WriteOutput short-circuits on OutputMode.Discarded BEFORE ever consulting
+    // OutputPath, so a recur body step declaring outputPath would otherwise parse cleanly and just
+    // silently never write back -- exactly the silent-failure shape this codebase forbids.
+    // ------------------------------------------------------------------------------------------
+
+    [Fact]
+    public void Recur_body_step_with_outputPath_is_rejected()
+    {
+        const string json = """
+        { "id": "wf", "version": 1, "steps": [
+          { "id": "r", "stepType": "noop", "recur": { "every": "00:00:01", "until": "$.done" },
+            "do": [ { "id": "b", "stepType": "noop", "outputPath": "$.x" } ] } ] }
+        """;
+        var act = () => TimerTestHarness.BuildLoader().Load(json);
+        act.Should().Throw<InvalidOperationException>().WithMessage("*body step*outputPath*");
+    }
+
+    // ------------------------------------------------------------------------------------------
     // Body-routing boundary (mirrors LoaderForeachValidationTests' pair of tests): a recur body
     // step's routing must stay inside its own `do` list, in both directions.
     // ------------------------------------------------------------------------------------------

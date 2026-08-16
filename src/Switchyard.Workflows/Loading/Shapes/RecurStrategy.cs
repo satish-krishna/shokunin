@@ -41,10 +41,16 @@ namespace Switchyard.Workflows.Loading.Shapes;
 /// LEAF-ONLY, SIDE-EFFECT-ONLY, and BIND-FROM-DATA: it binds its input slice from the whole Data
 /// document (<c>BindsFromItem=false</c> -- there is no per-item slot, mirroring
 /// <see cref="ForeachStrategy"/>'s <c>OutputMode.Discarded</c> layering but WITHOUT the item-bound
-/// half), and the loader wires no <c>outputPath</c> write-back for it. A body step's own <c>Run</c>
-/// may still mutate <c>Data</c> directly (e.g. incrementing a counter, flipping a "done" flag) -- that
-/// is how the loop makes progress toward <c>until</c>; "side-effect-only" only means the loader itself
-/// never wires a write-back Input, not that the body is inert.
+/// half), and a body step declaring <c>outputPath</c> is REJECTED at load time (mirroring
+/// <see cref="ForeachStrategy.ValidateForeachShape"/>'s identical rejection) -- because
+/// <c>SchemaStep.WriteOutput</c> short-circuits on <c>OutputMode.Discarded</c> before ever
+/// consulting <c>OutputPath</c>, an accepted-but-ignored <c>outputPath</c> would be a SILENT NO-OP
+/// (the field parses, no error, the write-back the author expected never happens) -- exactly the
+/// silent-failure shape this codebase forbids, so it is caught at <see cref="ValidateRecurShape"/>
+/// instead. A body step's own <c>Run</c> may still mutate <c>Data</c> directly (e.g. incrementing a
+/// counter, flipping a "done" flag) -- that is how the loop makes progress toward <c>until</c>;
+/// "side-effect-only" only means the loader itself never wires a write-back Input, not that the body
+/// is inert.
 /// </para>
 /// </remarks>
 internal sealed class RecurStrategy(
@@ -192,6 +198,14 @@ internal sealed class RecurStrategy(
                 throw new InvalidOperationException(
                     $"Workflow '{workflowId}': recur body step '{bodyDef.Id}' declares 'outcomes'/" +
                     "'outcomeFrom' -- v1 recur bodies are leaf-only (no branching inside a loop body).");
+            }
+
+            if (!string.IsNullOrEmpty(bodyDef.OutputPath))
+            {
+                throw new InvalidOperationException(
+                    $"Workflow '{workflowId}': recur body step '{bodyDef.Id}' declares 'outputPath' -- v1 " +
+                    "recur bodies are side-effect-only and must not write output back into the document. " +
+                    "('outputPath' on a body step is reserved for a future per-item write-back feature.)");
             }
         }
     }
