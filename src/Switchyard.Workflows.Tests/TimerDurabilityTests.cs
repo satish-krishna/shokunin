@@ -57,6 +57,7 @@ public class TimerDurabilityTests : IClassFixture<MongoFixture>
             ["MarkBefore"] = typeof(MarkBeforeStep),
             ["MarkAfter"] = typeof(MarkAfterStep),
             ["noop"] = typeof(NoopStep),
+            ["IncrementCount"] = typeof(IncrementCountStep),
         }));
         services.AddSingleton<IStepSchemaProvider>(new StepSchemaProvider());
         services.AddSingleton<IStepErrorPolicyStore>(new StepErrorPolicyStore());
@@ -64,6 +65,7 @@ public class TimerDurabilityTests : IClassFixture<MongoFixture>
         services.AddTransient<MarkBeforeStep>();
         services.AddTransient<MarkAfterStep>();
         services.AddTransient<NoopStep>();
+        services.AddTransient<IncrementCountStep>();
 
         return services.BuildServiceProvider();
     }
@@ -117,6 +119,30 @@ public class TimerDurabilityTests : IClassFixture<MongoFixture>
     public sealed class MarkAfterStep : SchemaStep<JObject, bool>
     {
         protected override Task<bool> Execute(JObject input, IStepExecutionContext ctx) => Task.FromResult(true);
+    }
+
+    /// <summary>
+    /// Task 6's recur-body step: leaf-only, side-effect-only (per <see cref="Loading.Shapes.RecurStrategy"/>'s
+    /// Discarded output-mode layering, mutating <see cref="IStepExecutionContext.Workflow"/>'s Data
+    /// directly rather than returning a write-back DTO), mirroring
+    /// <c>LoaderRecurTests.IncrementRecurCountStep</c> exactly except for the stop threshold (5 here,
+    /// so the mid-loop restart window -- wait for count >= 2, then kill the host -- has room to prove
+    /// the loop resumes and iterates further rather than merely finishing on the next tick).
+    /// </summary>
+    public sealed class IncrementCountStep : SchemaStep<JObject, Unit>
+    {
+        protected override Task<Unit> Execute(JObject input, IStepExecutionContext ctx)
+        {
+            var data = (JObject)ctx.Workflow.Data;
+            var count = (data["count"]?.Value<int>() ?? 0) + 1;
+            data["count"] = count;
+            if (count >= 5)
+            {
+                data["done"] = true;
+            }
+
+            return Task.FromResult(Unit.Value);
+        }
     }
 
     [Fact]
@@ -199,6 +225,103 @@ public class TimerDurabilityTests : IClassFixture<MongoFixture>
             // The timer actually waited out its interval -- it didn't fire early just because a fresh
             // host picked the instance back up.
             elapsed.Should().BeGreaterOrEqualTo(delayPeriod);
+        }
+        finally
+        {
+            host2.Stop();
+        }
+    }
+
+    /// <summary>
+    /// Task 6 of the timer-primitives port: the same restart-resume durability proof
+    /// <see cref="Delay_parks_in_mongo_and_resumes_after_host_restart"/> established for a one-shot
+    /// <c>delay</c>, now for a loader-built <c>recur</c> (<see cref="Loading.Shapes.RecurStrategy"/>,
+    /// exercised through <see cref="SwitchyardDefinitionLoader.Load"/>) -- proving the loop's
+    /// inter-iteration parked sleep survives a host process death MID-LOOP (not just before the first
+    /// iteration or after the last), and that a fresh host resumes the SAME iteration count and drives
+    /// the loop to completion on its own <c>until</c> condition rather than restarting from zero or
+    /// stalling forever.
+    /// </summary>
+    [Fact]
+    public async Task Recur_survives_host_restart_and_still_stops()
+    {
+        const string json = """
+        {
+          "id": "loader-recur-restart",
+          "version": 1,
+          "steps": [
+            { "id": "r", "stepType": "noop", "recur": { "every": "00:00:01", "until": "$.done" },
+              "do": [ { "id": "inc", "stepType": "IncrementCount" } ] }
+          ]
+        }
+        """;
+
+        const string definitionId = "loader-recur-restart";
+        const string databaseName = "switchyard_timer_recur_restart";
+
+        string workflowId;
+
+        // --- host1: start the workflow, let it iterate at least twice (proving it is parked BETWEEN
+        // iterations, not just before the first one), then kill the host mid-loop. ---
+        using (var provider1 = BuildHost(_fixture, databaseName))
+        {
+            var host1 = provider1.GetRequiredService<IWorkflowHost>();
+            var registry1 = provider1.GetRequiredService<IWorkflowRegistry>();
+            var persistence1 = provider1.GetRequiredService<IPersistenceProvider>();
+            var loader1 = provider1.GetRequiredService<SwitchyardDefinitionLoader>();
+            registry1.RegisterWorkflow(loader1.Load(json));
+
+            host1.Start();
+            try
+            {
+                // Seed MUST include "done": false -- PredicateCondition.ToBool throws on a non-boolean
+                // (including an absent/null) resolution, and Recur's StopCondition is evaluated BEFORE
+                // the body has run even once, i.e. on the very first pass. Without this seed, workflow
+                // startup itself throws before the loop ever gets a chance to iterate. (Same trap
+                // LoaderRecurTests.Recur_iterates_and_stops_when_stopcondition_flips documents.)
+                var seed = new JObject { ["count"] = 0, ["done"] = false };
+                workflowId = await host1.StartWorkflow(definitionId, seed);
+
+                var midLoop = await WaitUntil(
+                    persistence1, workflowId,
+                    data => (data["count"]?.Value<int>() ?? 0) >= 2,
+                    TimeSpan.FromSeconds(10));
+
+                // Parked BETWEEN iterations -- Runnable (there is no "Sleeping" WorkflowStatus; a
+                // parked recur, like a parked delay, stays Runnable while it sleeps out its interval),
+                // not yet done, and short of the stop threshold.
+                midLoop.Status.Should().Be(WorkflowStatus.Runnable);
+                ((JObject)midLoop.Data)["done"]!.Value<bool>().Should().BeFalse();
+                ((JObject)midLoop.Data)["count"]!.Value<int>().Should().BeLessThan(5);
+
+                // Give the just-completed iteration's own sleep-persistence a moment to land before we
+                // simulate process death, so the kill genuinely happens mid-park, not mid-iteration.
+                await Task.Delay(500);
+            }
+            finally
+            {
+                host1.Stop(); // simulate process death while parked between recur iterations
+            }
+        }
+
+        // --- host2: a FRESH host/DI-container against the SAME Mongo database, same definition. ---
+        using var provider2 = BuildHost(_fixture, databaseName);
+        var host2 = provider2.GetRequiredService<IWorkflowHost>();
+        var registry2 = provider2.GetRequiredService<IWorkflowRegistry>();
+        var persistence2 = provider2.GetRequiredService<IPersistenceProvider>();
+        var loader2 = provider2.GetRequiredService<SwitchyardDefinitionLoader>();
+        registry2.RegisterWorkflow(loader2.Load(json));
+
+        host2.Start();
+        try
+        {
+            // Up to 5 iterations at ~1s each (some already elapsed pre-restart) plus the restart gap.
+            var completed = await WaitForCompletionOrTimeout(persistence2, workflowId, TimeSpan.FromSeconds(20));
+
+            completed.Status.Should().Be(WorkflowStatus.Complete);
+            var data = (JObject)completed.Data;
+            data["count"]!.Value<int>().Should().Be(5, "the loop must resume where it parked and keep iterating to the stop threshold, not restart from zero or stall");
+            data["done"]!.Value<bool>().Should().BeTrue();
         }
         finally
         {
