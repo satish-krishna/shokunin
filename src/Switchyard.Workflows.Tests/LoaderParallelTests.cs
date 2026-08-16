@@ -102,6 +102,25 @@ public class LoaderParallelTests
     }
 
     [Fact]
+    public void Load_throws_when_parallel_container_declares_outcomes()
+    {
+        const string json = """
+        {
+          "id": "bad", "version": 1,
+          "steps": [
+            { "id": "par", "stepType": "parallel", "outcomeFrom": "x", "outcomes": { "a": "done" },
+              "branches": [ [ { "id": "b1", "stepType": "MarkStep" } ] ] },
+            { "id": "done", "stepType": "MarkStep" }
+          ]
+        }
+        """;
+        var loader = BuildLoader(BuildProvider(), ("MarkStep", typeof(MarkStep)));
+        var act = () => loader.Load(json);
+        act.Should().Throw<InvalidOperationException>()
+            .WithMessage("*parallel*not a branch point*");
+    }
+
+    [Fact]
     public void Load_throws_when_branches_is_empty()
     {
         const string json = """

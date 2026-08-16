@@ -113,6 +113,13 @@ internal sealed class ParallelStrategy(
                 "-- a parallel container's stepType must be the literal 'parallel'.");
         }
 
+        if (step.Outcomes is { Count: > 0 } || !string.IsNullOrEmpty(step.OutcomeFrom))
+        {
+            throw new InvalidOperationException(
+                $"Workflow '{workflowId}': step '{step.Id}' declares 'parallel' and also " +
+                "'outcomes'/'outcomeFrom' -- a parallel is a container, not a branch point.");
+        }
+
         if (step.Branches is not { Count: > 0 })
         {
             throw new InvalidOperationException(
