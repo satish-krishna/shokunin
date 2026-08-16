@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Linq.Expressions;
@@ -11,6 +12,7 @@ using Switchyard.Workflows.Paths;
 using Switchyard.Workflows.Schemas;
 using Switchyard.Workflows.Steps;
 using WorkflowCore.Models;
+using WorkflowCore.Primitives;
 
 namespace Switchyard.Workflows.Loading;
 
@@ -240,16 +242,33 @@ public class SwitchyardDefinitionLoader
                 $"Workflow '{parsed.Id}' declares inputLanguage '{parsed.InputLanguage}': {ex.Message}", ex);
         }
 
-        // String step id -> sequential integer id (definition order). The first step
-        // (index 0) is the entry point and therefore already gets Id == 0 -- no special-casing.
-        var idsByStringId = new Dictionary<string, int>(StringComparer.Ordinal);
-        for (var i = 0; i < parsed.Steps.Count; i++)
+        // Flatten to id order: each top-level step, and -- immediately after a foreach container --
+        // its body steps. This gives every step (top-level and body) a sequential int id in the flat
+        // WorkflowDefinition.Steps space, keeps a foreach container's first body at container.Id + 1
+        // (workflow-core's own Do convention), and lets body-internal `next` resolve through one map.
+        // The first step (index 0 of the flattened list) is the entry point and therefore already
+        // gets Id == 0 -- no special-casing.
+        var flat = new List<StepDefinition>();
+        foreach (var top in parsed.Steps)
         {
-            var stringId = parsed.Steps[i].Id;
+            flat.Add(top);
+            if (top.Foreach is not null)
+            {
+                foreach (var body in top.Do ?? new List<StepDefinition>())
+                {
+                    flat.Add(body);
+                }
+            }
+        }
+
+        var idsByStringId = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (var i = 0; i < flat.Count; i++)
+        {
+            var stringId = flat[i].Id;
             if (string.IsNullOrEmpty(stringId))
             {
                 throw new InvalidOperationException(
-                    $"Workflow '{parsed.Id}': step at index {i} has no 'id'.");
+                    $"Workflow '{parsed.Id}': a step at flat index {i} has no 'id'.");
             }
 
             if (!idsByStringId.TryAdd(stringId, i))
@@ -272,14 +291,20 @@ public class SwitchyardDefinitionLoader
         // collide with a JSON-declared step's id.
         var pendingGuards = new List<PendingUnmatchedOutcomeGuard>();
 
-        for (var i = 0; i < parsed.Steps.Count; i++)
+        foreach (var stepDefinition in parsed.Steps)
         {
-            var stepDefinition = parsed.Steps[i];
-            var stepBodyType = _stepTypes.Resolve(stepDefinition.StepType);
+            if (stepDefinition.Foreach is not null)
+            {
+                BuildForeachStep(
+                    definition, stepDefinition, resolvedBinder, idsByStringId, parsed.Id, parsed.Version,
+                    _stepTypes, _stepErrorPolicyStore, _schemaProvider, _serviceProviderIsService, pendingGuards);
+                continue;
+            }
 
+            var stepBodyType = _stepTypes.Resolve(stepDefinition.StepType);
             var step = BuildStep(
-                stepBodyType, i, stepDefinition, resolvedBinder, idsByStringId, parsed.Id, parsed.Version,
-                _stepErrorPolicyStore, _schemaProvider, _serviceProviderIsService, pendingGuards);
+                stepBodyType, idsByStringId[stepDefinition.Id], stepDefinition, resolvedBinder, idsByStringId,
+                parsed.Id, parsed.Version, _stepErrorPolicyStore, _schemaProvider, _serviceProviderIsService, pendingGuards);
             definition.Steps.Add(step);
         }
 
@@ -367,6 +392,100 @@ public class SwitchyardDefinitionLoader
         }
 
         return step;
+    }
+
+    /// <summary>
+    /// Builds a <c>foreach</c> container step -- a stock <see cref="WorkflowCore.Primitives.Foreach"/>
+    /// <see cref="WorkflowStep{TStepBody}"/> whose <c>Collection</c> is wired via the spike's
+    /// <c>Expression.Call(binder.Select)</c> delegate (reading <see cref="StepDefinition.Foreach"/>
+    /// from the PARENT document, never item-mode), plus its <see cref="StepDefinition.Do"/> body
+    /// steps -- normal <c>SchemaStep</c>-based <see cref="WorkflowStep"/>s built via the existing
+    /// <see cref="BuildStep"/>, with <c>BindsFromItem=true</c>/<c>OutputMode=Discarded</c> layered on
+    /// top as two more constant Inputs. <c>stepType</c> on the container itself is a marker only
+    /// (validated, never resolved to a step class -- see <see cref="ValidateForeachShape"/>).
+    /// </summary>
+    private static void BuildForeachStep(
+        WorkflowDefinition definition,
+        StepDefinition stepDefinition,
+        IPathBinder resolvedBinder,
+        IReadOnlyDictionary<string, int> idsByStringId,
+        string workflowId,
+        int workflowVersion,
+        IStepTypeRegistry stepTypes,
+        IStepErrorPolicyStore stepErrorPolicyStore,
+        IStepSchemaProvider schemaProvider,
+        IServiceProviderIsService serviceProviderIsService,
+        List<PendingUnmatchedOutcomeGuard> pendingGuards)
+    {
+        ValidateForeachShape(stepDefinition, workflowId);
+
+        var containerId = idsByStringId[stepDefinition.Id];
+        var container = new WorkflowStep<Foreach>
+        {
+            Id = containerId,
+            Name = stepDefinition.Id,
+            ExternalId = stepDefinition.Id,
+        };
+
+        // Collection: (object data) => (IEnumerable)binder.Select((JObject)data, "<foreach expr>")
+        var selectMethod = typeof(IPathBinder).GetMethod(nameof(IPathBinder.Select))!;
+        var dataParam = Expression.Parameter(typeof(object), "data");
+        var selectCall = Expression.Call(
+            Expression.Constant(resolvedBinder, typeof(IPathBinder)),
+            selectMethod,
+            Expression.Convert(dataParam, typeof(JObject)),
+            Expression.Constant(stepDefinition.Foreach, typeof(string)));
+        var collectionSource = Expression.Lambda(Expression.Convert(selectCall, typeof(IEnumerable)), dataParam);
+        var collectionTarget = (Expression<Func<Foreach, IEnumerable>>)(x => x.Collection);
+        container.Inputs.Add(new MemberMapParameter(collectionSource, collectionTarget));
+
+        AddConstantObjectInput(container, typeof(Foreach), nameof(Foreach.RunParallel), stepDefinition.RunParallel);
+
+        var body = stepDefinition.Do!;
+        container.Children.Add(idsByStringId[body[0].Id]);
+
+        // Post-loop continuation (leaf shape): null-matching ValueOutcome -> `next`, if any.
+        if (!string.IsNullOrEmpty(stepDefinition.Next))
+        {
+            if (!idsByStringId.TryGetValue(stepDefinition.Next, out var nextIntId))
+            {
+                throw new InvalidOperationException(
+                    $"Workflow '{workflowId}': foreach step '{stepDefinition.Id}' declares next " +
+                    $"'{stepDefinition.Next}', which does not match any step id in this workflow.");
+            }
+
+            container.Outcomes.Add(new ValueOutcome
+            {
+                Value = (Expression<Func<object, object>>)(_ => null!),
+                NextStep = nextIntId,
+                ExternalNextStepId = stepDefinition.Next,
+            });
+        }
+
+        definition.Steps.Add(container);
+
+        // Body steps: normal SchemaSteps, item-bound and side-effect-only, chained by their own `next`.
+        foreach (var bodyDef in body)
+        {
+            var bodyType = stepTypes.Resolve(bodyDef.StepType);
+            var bodyStep = BuildStep(
+                bodyType, idsByStringId[bodyDef.Id], bodyDef, resolvedBinder, idsByStringId,
+                workflowId, workflowVersion, stepErrorPolicyStore, schemaProvider, serviceProviderIsService, pendingGuards);
+
+            AddConstantObjectInput(bodyStep, bodyType, nameof(SchemaStep<object, object>.BindsFromItem), true);
+            AddConstantObjectInput(bodyStep, bodyType, nameof(SchemaStep<object, object>.OutputMode), SchemaStepOutputMode.Discarded);
+
+            definition.Steps.Add(bodyStep);
+        }
+    }
+
+    /// <summary>
+    /// Structural validation for the <c>foreach</c> shape. A NO-OP stub in this task -- Task 3 fills
+    /// in the fail-fast body (stepType-is-literal-"foreach", foreach XOR outcomes, non-empty
+    /// foreach/do, leaf-only and side-effect-only bodies, no nested foreach).
+    /// </summary>
+    private static void ValidateForeachShape(StepDefinition stepDefinition, string workflowId)
+    {
     }
 
     /// <summary>

@@ -27,6 +27,34 @@ The library ships mechanisms; the host owns hosting (ADR-0001). A consuming host
 - For `maxRetries` enforcement: register `StepErrorPolicyEnforcer` as a DI singleton too (`services.AddSingleton<StepErrorPolicyEnforcer>();` — its own dependencies, `IEnumerable<IWorkflowErrorHandler>`/`IWorkflowRegistry`/`IExecutionPointerFactory`, all come from `AddWorkflow`), then attach it: `host.OnStepError += stepErrorPolicyEnforcer.Handle;` — the library ships no `AddSwitchyardWorkflow`/`UseSwitchyardErrorHandling` wrapper by design.
 - Add `System.Linq.Dynamic.Core` 1.6.0 as an explicit `PackageReference` in the consuming project (the CVE override).
 
+### foreach
+
+The loader's third step shape, alongside leaf (`next`) and branch (`outcomes`/`outcomeFrom`/`default`). A `foreach` container declares `foreach` (the collection expression), `do` (the loop body), and optionally `runParallel`/`next`:
+
+```json
+{
+  "id": "notifyEachOrder",
+  "stepType": "foreach",
+  "foreach": "$.orders",
+  "runParallel": false,
+  "do": [
+    { "id": "sendEmail", "stepType": "SendEmailStep", "inputPath": "$.customer", "next": "logIt" },
+    { "id": "logIt", "stepType": "LogStep" }
+  ],
+  "next": "summarize"
+}
+```
+
+- `stepType` on a `foreach` container must be the literal `"foreach"` (case-insensitive) — a marker the loader recognizes, never resolved via `IStepTypeRegistry` to a step class.
+- `foreach` is the collection expression, evaluated by the workflow's `inputLanguage` binder against the parent document (the same `IPathBinder` every other read expression uses). Required; empty/absent fails fast at `Load()`.
+- `runParallel` is optional, default `false` (sequential). `true` fans out via workflow-core's own `Foreach` primitive.
+- `do` is an ordered, non-empty list of body step definitions, built into a stock `WorkflowStep<Foreach>`'s `Children` chain — `Children[0]` is the first body step's id; body-internal `next` chains the rest, exactly like top-level leaf routing.
+- `next` is the optional post-loop continuation, wired as the same null-matching `ValueOutcome` leaf shape used elsewhere.
+
+Inside `do`, a body step's `inputPath` binds against **the current item, not the document root** — `$` means the item. This is because the loader sets `BindsFromItem = true` on every body step, so `ReadInput` sources from `ctx.Item` instead of `ctx.Workflow.Data`. Items must be JSON objects for typed binding — a non-object item throws at runtime naming the actual type.
+
+Bodies are **leaf-only and side-effect-only in v1**: no `outputPath` (the loader sets `OutputMode = Discarded`, so a body step's output is never written back into the shared document — the race that would otherwise appear under `runParallel: true`, since every iteration shares one `Data` JObject and only `ctx.Item` is per-iteration-isolated), and no `outcomes`/`outcomeFrom` (no branching inside a loop body) or nested `foreach`.
+
 ## Coexist-separate bridge
 
 `WorkflowCore.DSL` remains present (running under the 1.6.0 override) as a bridge until the custom loader fully supersedes it. The v1 custom format covers leaf routing, branching, and error handling; it does not yet cover control structures — those still belong to the DSL for now.

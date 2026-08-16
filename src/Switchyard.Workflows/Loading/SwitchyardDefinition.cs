@@ -115,6 +115,28 @@ public class StepDefinition
     /// </summary>
     [JsonProperty("onError")]
     public OnErrorDefinition? OnError { get; set; }
+
+    /// <summary>
+    /// FOREACH SHAPE. The collection expression (in the workflow's inputLanguage) selecting the array
+    /// to iterate, evaluated against the parent document. Presence makes this a foreach container step;
+    /// it must carry <see cref="Do"/> and must NOT carry <see cref="Outcomes"/>/<see cref="OutcomeFrom"/>.
+    /// </summary>
+    [JsonProperty("foreach")]
+    public string? Foreach { get; set; }
+
+    /// <summary>
+    /// FOREACH SHAPE. The loop body: an ordered, non-empty list of leaf-only, side-effect-only body
+    /// steps. Each binds the current item as its typed input (BindsFromItem) and must not declare
+    /// outcomes/outcomeFrom/outputPath or its own foreach (v1: leaf-only bodies).
+    /// </summary>
+    [JsonProperty("do")]
+    public List<StepDefinition>? Do { get; set; }
+
+    /// <summary>
+    /// FOREACH SHAPE. Iterate in parallel when true. Optional; defaults false (sequential).
+    /// </summary>
+    [JsonProperty("runParallel")]
+    public bool RunParallel { get; set; }
 }
 
 /// <summary>
