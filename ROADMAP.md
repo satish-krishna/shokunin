@@ -14,7 +14,9 @@ This repo is the **engine library**. The deployable **`Switchyard` service** —
 
 Roughly in priority order:
 
-1. **Control structures** (if / while / foreach / parallel) reimplemented on the JSONPath/JMESPath binding model — and *then drop `WorkflowCore.DSL` entirely* for one expression model. The DSL currently coexists only because it still owns control flow; retiring it is the whole payoff of this item, so treat control structures and DSL removal as one arc.
+1. **Control structures on the binding model → then delete `WorkflowCore.DSL`.** The *branching* control structures — `foreach`, `if`, `while`, `parallel` — are **built and merged** (each an `IStepShapeStrategy` on an unmodified stock workflow-core primitive; decisions in ADR-0010/0011). What remains of this arc, and it is the point of the arc:
+   - **Timer primitives** (`delay` / `schedule` / `recur`) — not yet built. These add a *durable-timer* path the branching ports never exercise: the instance parks in the store and a background worker wakes it after an interval. That needs its own behavioral proof on Mongo (fired *after* the interval; `recur` *stopped* when its condition flipped) — the branching ports' green does not cover it, and in-memory timers differ from Mongo-persisted ones across process restart.
+   - **Delete `WorkflowCore.DSL`** — the whole payoff. The DSL still coexists only because it owns these timer constructs; it cannot retire until the timers land (or are consciously dropped) and the two `SelectNextStep` forms are confirmed unused. Treat the timers and the deletion as one closing move, not two.
 2. **Multi-step saga / compensation blocks.** v1 supports a single `compensateWith` step only.
 3. **Full path-vs-schema compatibility validation.** v1 checks `outputPath` syntax only; `inputPath` is unchecked (no tractable path-into-schema API found yet).
 4. **Numeric-enum routing.** v1 requires string-serialized routing enums (`StringEnumConverter`) and rejects numeric ones at load.
