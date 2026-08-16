@@ -480,12 +480,67 @@ public class SwitchyardDefinitionLoader
     }
 
     /// <summary>
-    /// Structural validation for the <c>foreach</c> shape. A NO-OP stub in this task -- Task 3 fills
-    /// in the fail-fast body (stepType-is-literal-"foreach", foreach XOR outcomes, non-empty
-    /// foreach/do, leaf-only and side-effect-only bodies, no nested foreach).
+    /// Structural, schema-independent validation for the <c>foreach</c> shape -- symmetric to
+    /// <see cref="ValidateRoutingShape"/>'s leaf/branch checks, but for the container shape: the
+    /// literal <c>stepType</c> marker, foreach-is-a-container-not-a-branch-point, non-empty
+    /// <c>foreach</c>/<c>do</c>, and leaf-only/side-effect-only body steps (no nested foreach, no
+    /// <c>outcomes</c>/<c>outcomeFrom</c>, no <c>outputPath</c>).
     /// </summary>
     private static void ValidateForeachShape(StepDefinition stepDefinition, string workflowId)
     {
+        if (!string.Equals(stepDefinition.StepType, "foreach", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException(
+                $"Workflow '{workflowId}': foreach step '{stepDefinition.Id}' declares stepType " +
+                $"'{stepDefinition.StepType}' -- a foreach container's stepType must be the literal " +
+                "'foreach' (it is a marker, never resolved to a step class).");
+        }
+
+        if (stepDefinition.Outcomes is { Count: > 0 } || !string.IsNullOrEmpty(stepDefinition.OutcomeFrom))
+        {
+            throw new InvalidOperationException(
+                $"Workflow '{workflowId}': step '{stepDefinition.Id}' declares 'foreach' and also " +
+                "'outcomes'/'outcomeFrom' -- a foreach is a container, not a branch point.");
+        }
+
+        if (string.IsNullOrWhiteSpace(stepDefinition.Foreach))
+        {
+            throw new InvalidOperationException(
+                $"Workflow '{workflowId}': foreach step '{stepDefinition.Id}' has an empty 'foreach' " +
+                "expression -- it must name the collection to iterate.");
+        }
+
+        if (stepDefinition.Do is not { Count: > 0 })
+        {
+            throw new InvalidOperationException(
+                $"Workflow '{workflowId}': foreach step '{stepDefinition.Id}' has an empty 'do' body -- " +
+                "a foreach must declare at least one body step.");
+        }
+
+        foreach (var bodyDef in stepDefinition.Do)
+        {
+            if (bodyDef.Foreach is not null)
+            {
+                throw new InvalidOperationException(
+                    $"Workflow '{workflowId}': foreach body step '{bodyDef.Id}' declares its own 'foreach' " +
+                    "-- nested foreach is not supported in v1 (leaf-only bodies).");
+            }
+
+            if (bodyDef.Outcomes is { Count: > 0 } || !string.IsNullOrEmpty(bodyDef.OutcomeFrom))
+            {
+                throw new InvalidOperationException(
+                    $"Workflow '{workflowId}': foreach body step '{bodyDef.Id}' declares 'outcomes'/" +
+                    "'outcomeFrom' -- v1 loop bodies are leaf-only (no branching inside a loop).");
+            }
+
+            if (!string.IsNullOrEmpty(bodyDef.OutputPath))
+            {
+                throw new InvalidOperationException(
+                    $"Workflow '{workflowId}': foreach body step '{bodyDef.Id}' declares 'outputPath' -- v1 " +
+                    "loop bodies are side-effect-only and must not write output back into the document. " +
+                    "('outputPath' on a body step is reserved for a future per-item write-back feature.)");
+            }
+        }
     }
 
     /// <summary>
