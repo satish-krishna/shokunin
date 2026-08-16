@@ -23,6 +23,19 @@ Common shape: a `WorkflowStep<TPrimitive>` whose `Children` name each body's fir
 - **`if`/`while` bodies** are plain `Data`-binding, `Data`-writing `SchemaStep`s — simpler than foreach bodies. A `while` body MUST write `Data`, or the re-evaluated predicate never changes and the loop never terminates (a consequence, not a choice).
 - **`parallel` branches** are side-effect-only reads of `Data` (`OutputMode = Discarded`, no `BindsFromItem`). Concurrent branches over an unmutated shared JObject are race-free precisely because no branch writes back. Per-branch write-back (the join-into-JObject race) is deferred with the door open.
 
+The foreach body contract is the one worth drawing, because it is the only shape where the input is not `Data` and the write is suppressed — the two knobs working together to keep per-item work race-free under `runParallel`:
+
+```mermaid
+flowchart LR
+    D["workflow.Data (JObject, shared)"] -->|"foreach expr: $.orders"| C["Foreach primitive (container)"]
+    C -->|"ExecutionResult.Branch: one child pointer per item"| P["child pointer: ctx.Item = order[i]"]
+    P -->|"BindsFromItem=true: ReadInput binds (JObject)ctx.Item"| S["body SchemaStep: TInput from item"]
+    S -->|"Execute: side effects only"| X["external effect (API call, event)"]
+    S -.->|"OutputMode=Discarded: WriteOutput is a no-op"| D
+```
+
+Read the other shapes as variations on which knobs are set: `if`/`while` bodies flip both off (bind `Data`, write `Data`); `parallel` branches keep the discard but bind `Data` instead of an item (`BindsFromItem=false`).
+
 **The predicate model** (`if`/`while`): the field is wired as the primitive's bool `Condition` via a binder delegate; `While` re-evaluates it each iteration for free because workflow-core re-applies Inputs before every `Run`. A predicate resolving to anything but a JSON boolean makes the delegate throw, and the container carries `ErrorBehavior = Terminate`, so the instance ends `Terminated` (loud, once) — never silent-false, never the uncapped-retry trap (ADR-0009). Verified end-to-end against `v3.14.0`: an Input-assignment throw is caught by the executor and routed through `HandleStepException` to `TerminateHandler`, honoring the step's `ErrorBehavior` with no wrapper step. **Predicate expressiveness depends on `inputLanguage`:** JMESPath computes a boolean inline (`total > \`100\``); JSONPath is a path language and must point at an existing boolean in `Data` — inherent to the languages, and an author-facing footgun to document.
 
 **Body/branch routing is scope-validated** by a shared `ContainerBodyRouting` pass across all four container kinds: a body/branch step's `next`/`compensateWith` must stay within its own scope, and no outside step's `next`/`outcomes`/`default`/`compensateWith` may target a body/branch id — both directions, single-level. `foreach`/`if`/`while` keep byte-identical "loop body" diagnostics; `parallel` gets distinct "branch" phrasing.
