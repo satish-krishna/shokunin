@@ -111,8 +111,11 @@ Behavior is preserved exactly because the shape-specific hooks reproduce today's
 
 ```
 Loading/
-  SwitchyardDefinitionLoader.cs   — slim orchestrator; owns the strategy list; keeps the whole-def
-                                    validations, id-flatten, and guard finalize.
+  SwitchyardDefinitionLoader.cs   — slim orchestrator; owns the strategy list; keeps only the
+                                    shape-INDEPENDENT machinery: binder resolution, id-uniqueness
+                                    checks, the generic flatten/validate-definition/build loops,
+                                    and the guard finalize. (Body-routing + foreach-shape validation
+                                    live in ForeachStrategy.ValidateDefinition, not here.)
   LoadContext.cs
   Shapes/
     IStepShapeStrategy.cs
