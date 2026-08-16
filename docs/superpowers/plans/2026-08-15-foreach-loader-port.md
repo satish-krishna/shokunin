@@ -349,7 +349,7 @@ public class LoaderForeachTests
       "steps": [
         {
           "id": "loop",
-          "stepType": "ForeachContainerPlaceholder",
+          "stepType": "foreach",
           "foreach": "$.items",
           "runParallel": false,
           "do": [
@@ -626,7 +626,7 @@ Expected: PASS for both `runParallel` false and true — items bound typed as `I
 
 - [ ] **Step 6: Document the `foreach` shape**
 
-Add a `### foreach` subsection to `NOTES.md` (near the step-shape/wiring documentation), covering: the JSON shape (`foreach`, `runParallel`, `do`, `next`); that inside `do`, a body step's `inputPath` binds against the current item (`$` means the item, not the document); that bodies are leaf-only and side-effect-only in v1 (no `outputPath`/`outcomes`); and that items must be objects for typed binding. Keep it to the wiring contract, no hard word wraps.
+Add a `### foreach` subsection to `NOTES.md` (near the step-shape/wiring documentation), covering: the JSON shape (`stepType: "foreach"` marker, `foreach` expression, `runParallel`, `do`, `next`); that inside `do`, a body step's `inputPath` binds against the current item (`$` means the item, not the document); that bodies are leaf-only and side-effect-only in v1 (no `outputPath`/`outcomes`); and that items must be objects for typed binding. Keep it to the wiring contract, no hard word wraps.
 
 - [ ] **Step 7: Run the full suite**
 
@@ -687,15 +687,23 @@ public class LoaderForeachValidationTests
     [Fact]
     public void Rejects_foreach_with_empty_do()
     {
-        var json = Wrap("""{ "id": "loop", "stepType": "x", "foreach": "$.items", "do": [] }""");
+        var json = Wrap("""{ "id": "loop", "stepType": "foreach", "foreach": "$.items", "do": [] }""");
         var act = () => BuildLoader().Load(json);
         act.Should().Throw<InvalidOperationException>().WithMessage("*empty*do*");
     }
 
     [Fact]
+    public void Rejects_foreach_with_non_foreach_stepType()
+    {
+        var json = Wrap("""{ "id": "loop", "stepType": "NotForeach", "foreach": "$.items", "do": [ { "id": "b", "stepType": "RecordItemStep" } ] }""");
+        var act = () => BuildLoader().Load(json);
+        act.Should().Throw<InvalidOperationException>().WithMessage("*stepType*foreach*");
+    }
+
+    [Fact]
     public void Rejects_foreach_with_empty_expression()
     {
-        var json = Wrap("""{ "id": "loop", "stepType": "x", "foreach": "", "do": [ { "id": "b", "stepType": "RecordItemStep" } ] }""");
+        var json = Wrap("""{ "id": "loop", "stepType": "foreach", "foreach": "", "do": [ { "id": "b", "stepType": "RecordItemStep" } ] }""");
         var act = () => BuildLoader().Load(json);
         act.Should().Throw<InvalidOperationException>().WithMessage("*foreach*expression*");
     }
@@ -703,7 +711,7 @@ public class LoaderForeachValidationTests
     [Fact]
     public void Rejects_foreach_that_also_declares_outcomes()
     {
-        var json = Wrap("""{ "id": "loop", "stepType": "x", "foreach": "$.items", "outcomes": { "a": "b" }, "do": [ { "id": "b", "stepType": "RecordItemStep" } ] }""");
+        var json = Wrap("""{ "id": "loop", "stepType": "foreach", "foreach": "$.items", "outcomes": { "a": "b" }, "do": [ { "id": "b", "stepType": "RecordItemStep" } ] }""");
         var act = () => BuildLoader().Load(json);
         act.Should().Throw<InvalidOperationException>().WithMessage("*foreach*outcomes*");
     }
@@ -711,7 +719,7 @@ public class LoaderForeachValidationTests
     [Fact]
     public void Rejects_body_step_with_outputPath()
     {
-        var json = Wrap("""{ "id": "loop", "stepType": "x", "foreach": "$.items", "do": [ { "id": "b", "stepType": "RecordItemStep", "outputPath": "$.x" } ] }""");
+        var json = Wrap("""{ "id": "loop", "stepType": "foreach", "foreach": "$.items", "do": [ { "id": "b", "stepType": "RecordItemStep", "outputPath": "$.x" } ] }""");
         var act = () => BuildLoader().Load(json);
         act.Should().Throw<InvalidOperationException>().WithMessage("*body step*outputPath*");
     }
@@ -719,7 +727,7 @@ public class LoaderForeachValidationTests
     [Fact]
     public void Rejects_body_step_with_outcomes()
     {
-        var json = Wrap("""{ "id": "loop", "stepType": "x", "foreach": "$.items", "do": [ { "id": "b", "stepType": "RecordItemStep", "outcomeFrom": "$.d", "outcomes": { "a": "b" } } ] }""");
+        var json = Wrap("""{ "id": "loop", "stepType": "foreach", "foreach": "$.items", "do": [ { "id": "b", "stepType": "RecordItemStep", "outcomeFrom": "$.d", "outcomes": { "a": "b" } } ] }""");
         var act = () => BuildLoader().Load(json);
         act.Should().Throw<InvalidOperationException>().WithMessage("*body step*leaf*");
     }
@@ -727,7 +735,7 @@ public class LoaderForeachValidationTests
     [Fact]
     public void Rejects_nested_foreach_in_body()
     {
-        var json = Wrap("""{ "id": "loop", "stepType": "x", "foreach": "$.items", "do": [ { "id": "b", "stepType": "x", "foreach": "$.inner", "do": [ { "id": "c", "stepType": "RecordItemStep" } ] } ] }""");
+        var json = Wrap("""{ "id": "loop", "stepType": "foreach", "foreach": "$.items", "do": [ { "id": "b", "stepType": "foreach", "foreach": "$.inner", "do": [ { "id": "c", "stepType": "RecordItemStep" } ] } ] }""");
         var act = () => BuildLoader().Load(json);
         act.Should().Throw<InvalidOperationException>().WithMessage("*nested foreach*");
     }
@@ -746,6 +754,14 @@ Fill in `ValidateForeachShape` (replace the no-op stub). Note: `ValidateRoutingS
 ```csharp
 private static void ValidateForeachShape(StepDefinition stepDefinition, string workflowId)
 {
+    if (!string.Equals(stepDefinition.StepType, "foreach", StringComparison.OrdinalIgnoreCase))
+    {
+        throw new InvalidOperationException(
+            $"Workflow '{workflowId}': foreach step '{stepDefinition.Id}' declares stepType " +
+            $"'{stepDefinition.StepType}' — a foreach container's stepType must be the literal " +
+            "'foreach' (it is a marker, never resolved to a step class).");
+    }
+
     if (stepDefinition.Outcomes is { Count: > 0 } || !string.IsNullOrEmpty(stepDefinition.OutcomeFrom))
     {
         throw new InvalidOperationException(
@@ -815,7 +831,7 @@ git commit -m "feat: fail-fast load-time validation for the foreach step shape"
 
 ## Self-Review
 
-- **Spec coverage:** §JSON schema → Task 2 (POCO + `BuildForeachStep`, `foreach`/`runParallel`/`do`/`next`) and Task 2 Step 6 (docs); §Runtime binding model (`SchemaStep` item-mode, `OutputMode` Document/Discarded/Collected-reserved) → Task 1; §Loader wiring (id flatten, container build, body build, guard machinery untouched) → Task 2; §Load-time validation (foreach XOR outcomes, reject body outcomes/outputPath, empty do/foreach, nested foreach) → Task 3; §Testing (typed item binding, side-effects-per-item, Data-unmutated, sequential+parallel, validation rejections, 78 stay green) → Tasks 1–3. §Forward compatibility (`Collected` reserved) → Task 1's enum + reserved throw. Out-of-scope items are not implemented, as intended.
+- **Spec coverage:** §JSON schema → Task 2 (POCO + `BuildForeachStep`, `foreach`/`runParallel`/`do`/`next`) and Task 2 Step 6 (docs); §Runtime binding model (`SchemaStep` item-mode, `OutputMode` Document/Discarded/Collected-reserved) → Task 1; §Loader wiring (id flatten, container build, body build, guard machinery untouched) → Task 2; §Load-time validation (foreach stepType marker, foreach XOR outcomes, reject body outcomes/outputPath, empty do/foreach, nested foreach) → Task 3; §Testing (typed item binding, side-effects-per-item, Data-unmutated, sequential+parallel, validation rejections, 78 stay green) → Tasks 1–3. §Forward compatibility (`Collected` reserved) → Task 1's enum + reserved throw. Out-of-scope items are not implemented, as intended.
 - **Placeholder scan:** no TBDs. The one deliberate stub (`ValidateForeachShape` no-op in Task 2) is explicitly introduced in Task 2 Step 4 and filled in Task 3 Step 3 — a real, named handoff, not a placeholder. Task 2 Step 1 instructs reconciling `BuildLoader` against the existing `LoaderLeafTests`/`LoaderBranchingTests` helper because the exact concrete-type names (`StepTypeRegistry`, `StepErrorPolicyStore`, `StepSchemaProvider`, `BinderRegistry`, and the `Register` call) must match what the repo actually exposes — the implementer confirms them from those files rather than trusting this plan's guess.
 - **Type consistency:** `BindsFromItem` (bool), `OutputMode`/`SchemaStepOutputMode` (`Document`/`Discarded`/`Collected`), `IItemSink.Record(object)`/`Recorded`, `ItemDto.Name`, `RecordItemStep : SchemaStep<ItemDto, Unit>`, `AddConstantObjectInput(WorkflowStep, Type, string, object)`, and the loader's `BuildForeachStep`/`ValidateForeachShape` are used identically across tasks. `Foreach.Collection`/`Foreach.RunParallel`/`WorkflowStep.Children`/`ValueOutcome`/`MemberMapParameter` match the spike-verified workflow-core 3.14.0 signatures. Task 2 reuses Task 1's test types (`IItemSink`/`RecordItemStep`/`ItemDto`) by namespace rather than redefining them.
 - **Cross-task hazard:** Task 2's `BuildStep` reuse for body steps assumes `BuildStep` tolerates a leaf body step (only `next`/nothing) — noted in Task 2 Step 4. If `BuildStep`'s `ValidateStepConstructible`/`ValidateRoutingShape` rejects a body leaf, the implementer surfaces it (it should not: a `next`-only or terminal leaf is the existing valid leaf shape).

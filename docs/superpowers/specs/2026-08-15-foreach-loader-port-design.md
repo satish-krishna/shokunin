@@ -26,6 +26,7 @@ A `foreach` step is a third step shape, alongside the existing leaf (`next`) and
 ```json
 {
   "id": "notifyEachOrder",
+  "stepType": "foreach",
   "foreach": "$.orders",
   "runParallel": false,
   "do": [
@@ -36,6 +37,7 @@ A `foreach` step is a third step shape, alongside the existing leaf (`next`) and
 }
 ```
 
+- `stepType` — must be the literal `"foreach"` (case-insensitive) on a container. `stepType` stays required on every step; on a foreach it is a self-documenting marker the loader recognizes and does NOT resolve to a step class. A foreach step whose `stepType` is anything else is a load-time error (so a mistaken `stepType` is never silently ignored).
 - `foreach` — the collection expression, evaluated by the workflow's declared `inputLanguage` binder against the parent `Data`. Selects the array to iterate. Required; empty/absent is a load-time error.
 - `runParallel` — optional bool, **default `false`**. `false` runs iterations sequentially; `true` fans out. The default is sequential because a parallel default would silently expose the shared-`Data` race to an author who never asked for concurrency.
 - `do` — an ordered, non-empty array of body step definitions. Empty `do` is a load-time error.
@@ -83,7 +85,8 @@ Because bodies are leaf-only, this is a contained loader change, not a recursive
 
 ### Load-time validation (all fail-fast at `Load()`)
 
-- A `foreach` step is its own shape: it carries `foreach` + `do`, and must NOT carry `outcomes`/`outcomeFrom` (extends `ValidateRoutingShape`).
+- A `foreach` step's `stepType` must be the literal `"foreach"` (case-insensitive); any other value is rejected (never silently ignored).
+- A `foreach` step is its own shape: it carries `foreach` + `do`, and must NOT carry `outcomes`/`outcomeFrom`.
 - Reject `outcomes`/`outcomeFrom` on any body step (enforces leaf-only bodies).
 - Reject `outputPath` on any body step (enforces side-effect-only bodies in v1). This is a *reserved* restriction, not a permanent one: when the `Collected` output sink lands, `outputPath` on a body step will name where per-item output is collected. v1 rejects it rather than repurposing it.
 - Reject an empty or absent `foreach` expression.
