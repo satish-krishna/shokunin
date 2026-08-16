@@ -57,11 +57,11 @@ Bodies are **leaf-only and side-effect-only in v1**: no `outputPath` (the loader
 
 ## Coexist-separate bridge
 
-`WorkflowCore.DSL` remains present (running under the 1.6.0 override) as a bridge until the custom loader fully supersedes it. The v1 custom format covers leaf routing, branching, and error handling; it does not yet cover control structures — those still belong to the DSL for now.
+`WorkflowCore.DSL` remains present (running under the 1.6.0 override) as a bridge until the custom loader fully supersedes it. The v1 custom format covers leaf routing, branching, error handling, and `foreach` (see above); `if`/`while`/`parallel` are not yet covered and still belong to the DSL for now.
 
 ## Committed follow-ons (not in v1)
 
-- **Control structures** (if / while / foreach / parallel) reimplemented on the JSONPath/JMESPath binding model, then drop the DSL entirely — one expression model. Keeping the DSL for control flow would drag its separate dynamic-LINQ binder back in, which is exactly the awkwardness this engine removes.
+- **Remaining control structures** (`if` / `while` / `parallel` — `foreach` is now loader-covered, see above) reimplemented on the JSONPath/JMESPath binding model, then drop the DSL entirely — one expression model. Keeping the DSL for control flow would drag its separate dynamic-LINQ binder back in, which is exactly the awkwardness this engine removes.
 - **Saga / compensation blocks** (multi-step) — v1 supports a single `compensateWith` step only.
 - **Full path-vs-schema compatibility** — v1 validates `outputPath` syntax only and does not validate `inputPath` at all (no tractable path-into-schema API yet); the check is partial and documented as such.
 - **Numeric-enum routing** — v1 requires string-serialized routing enums (`StringEnumConverter`) and rejects numeric-serialized routing enums at load; reconciling numeric enums is deferred.

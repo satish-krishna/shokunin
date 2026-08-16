@@ -278,6 +278,28 @@ public class SwitchyardDefinitionLoader
             }
         }
 
+        // Every foreach container's own shape is validated as a pre-pass, BEFORE
+        // ValidateForeachBodyRouting below -- so a container that is itself malformed (e.g. also
+        // declares 'outcomes', which ValidateForeachShape rejects outright as "a container, not a
+        // branch point") is reported with that specific diagnostic, not shadowed by the body-routing
+        // check noticing that one of its (invalid) outcome targets happens to be a body id.
+        // ValidateForeachShape runs again per-container inside BuildForeachStep during the main build
+        // loop below -- redundant but harmless (pure validation, no side effects); this pre-pass only
+        // exists to establish precedence, not to replace that call.
+        foreach (var top in parsed.Steps)
+        {
+            if (top.Foreach is not null)
+            {
+                ValidateForeachShape(top, parsed.Id);
+            }
+        }
+
+        // A foreach body step's routing must stay inside its own loop -- see
+        // ValidateForeachBodyRouting's own remarks for why a pointer escaping/entering the Foreach
+        // child scope is undefined runtime behavior. Runs once, up front (needs the whole `parsed`
+        // step tree, not just one container), before any WorkflowStep is built.
+        ValidateForeachBodyRouting(parsed, parsed.Id);
+
         var definition = new WorkflowDefinition
         {
             Id = parsed.Id,
@@ -427,7 +449,15 @@ public class SwitchyardDefinitionLoader
             ExternalId = stepDefinition.Id,
         };
 
-        // Collection: (object data) => (IEnumerable)binder.Select((JObject)data, "<foreach expr>")
+        // Collection: (object data) => (IEnumerable)binder.Select((JObject)data, "<foreach expr>") ??
+        // Array.Empty<object>(). Both IPathBinder implementations (JsonPathBinder, JmesPathBinder)
+        // return a real C# null for a no-match path at runtime -- an absent/missing collection is an
+        // everyday case, not an error, and stock Foreach.Run's `Collection.Cast<object>()` throws a
+        // NullReferenceException on a null Collection. With no `onError` declared that NRE runs under
+        // native workflow-core's UNCAPPED retry (ADR-0009): a silent stall, never Complete, never
+        // Terminated. Coalescing to an empty IEnumerable makes a missing/empty array iterate zero
+        // times instead, matching a leaf's "no items to process" the same way an empty array already
+        // does.
         var selectMethod = typeof(IPathBinder).GetMethod(nameof(IPathBinder.Select))!;
         var dataParam = Expression.Parameter(typeof(object), "data");
         var selectCall = Expression.Call(
@@ -435,7 +465,9 @@ public class SwitchyardDefinitionLoader
             selectMethod,
             Expression.Convert(dataParam, typeof(JObject)),
             Expression.Constant(stepDefinition.Foreach, typeof(string)));
-        var collectionSource = Expression.Lambda(Expression.Convert(selectCall, typeof(IEnumerable)), dataParam);
+        var collectionOrNull = Expression.Convert(selectCall, typeof(IEnumerable));
+        var emptyFallback = Expression.Constant(Array.Empty<object>(), typeof(IEnumerable));
+        var collectionSource = Expression.Lambda(Expression.Coalesce(collectionOrNull, emptyFallback), dataParam);
         var collectionTarget = (Expression<Func<Foreach, IEnumerable>>)(x => x.Collection);
         container.Inputs.Add(new MemberMapParameter(collectionSource, collectionTarget));
 
@@ -539,6 +571,122 @@ public class SwitchyardDefinitionLoader
                     $"Workflow '{workflowId}': foreach body step '{bodyDef.Id}' declares 'outputPath' -- v1 " +
                     "loop bodies are side-effect-only and must not write output back into the document. " +
                     "('outputPath' on a body step is reserved for a future per-item write-back feature.)");
+            }
+        }
+    }
+
+    /// <summary>
+    /// Fail-fast: a foreach body step's routing must stay INSIDE its own loop. Two directions,
+    /// both undefined runtime behavior if left unvalidated (a pointer escaping/entering the
+    /// <see cref="Foreach"/> child scope, since a body step lives in <c>Children</c>/the Do-list
+    /// convention, not the flat top-level routing graph):
+    /// <list type="bullet">
+    /// <item><description>
+    /// <b>Body -&gt; outside.</b> A body step's <see cref="StepDefinition.Next"/>, if set, must name
+    /// another step in the SAME <c>do</c> list. A body step's terminal step legitimately has no
+    /// <c>next</c> at all (it just ends the iteration) -- that is valid and not checked here.
+    /// </description></item>
+    /// <item><description>
+    /// <b>Outside -&gt; body.</b> No NON-foreach-body routing target -- any top-level step's
+    /// <see cref="StepDefinition.Next"/>, any <see cref="StepDefinition.Outcomes"/> value, or any
+    /// <see cref="StepDefinition.Default"/> -- may resolve to a body step id, for ANY foreach in the
+    /// workflow (not just the one the pointing step happens to be near).
+    /// </description></item>
+    /// </list>
+    /// Runs once, over the whole <paramref name="parsed"/> step tree, before any
+    /// <see cref="WorkflowStep"/> is built -- it needs the full picture (every foreach's <c>do</c>
+    /// list AND every top-level step's routing) up front, which no single per-container validation
+    /// (like <see cref="ValidateForeachShape"/>) has access to on its own. Nested foreach is already
+    /// rejected elsewhere (<see cref="ValidateForeachShape"/>), so a body step's own <c>do</c> is
+    /// never populated and this only ever walks one level deep.
+    /// </summary>
+    private static void ValidateForeachBodyRouting(SwitchyardDefinition parsed, string workflowId)
+    {
+        // id -> the set of sibling ids (including itself) in its own foreach's `do` list.
+        var siblingsByBodyId = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        // Every id that is a body step of ANY foreach in this workflow.
+        var allBodyIds = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var top in parsed.Steps)
+        {
+            if (top.Foreach is null || top.Do is not { Count: > 0 })
+            {
+                continue;
+            }
+
+            var siblingIds = new HashSet<string>(top.Do.Select(b => b.Id), StringComparer.Ordinal);
+            foreach (var bodyId in siblingIds)
+            {
+                allBodyIds.Add(bodyId);
+                siblingsByBodyId[bodyId] = siblingIds;
+            }
+        }
+
+        if (allBodyIds.Count == 0)
+        {
+            // No foreach in this workflow at all -- nothing to validate.
+            return;
+        }
+
+        // (a) Body -> outside: each body step's `next`, if set, must stay within its own `do` list.
+        foreach (var top in parsed.Steps)
+        {
+            if (top.Foreach is null || top.Do is not { Count: > 0 })
+            {
+                continue;
+            }
+
+            foreach (var bodyDef in top.Do)
+            {
+                if (string.IsNullOrEmpty(bodyDef.Next))
+                {
+                    // No `next` on a body step is valid -- it just ends the iteration.
+                    continue;
+                }
+
+                if (!siblingsByBodyId[bodyDef.Id].Contains(bodyDef.Next))
+                {
+                    throw new InvalidOperationException(
+                        $"Workflow '{workflowId}': foreach body step '{bodyDef.Id}' declares next " +
+                        $"'{bodyDef.Next}', which is not another step within the same 'do' list " +
+                        $"(foreach '{top.Id}') -- a loop body step may only route to a sibling body " +
+                        "step; routing out of the loop body is not supported.");
+                }
+            }
+        }
+
+        // (b) Outside -> body: no top-level step's next/outcomes/default may resolve to a body id,
+        // for ANY foreach in the workflow.
+        foreach (var top in parsed.Steps)
+        {
+            if (!string.IsNullOrEmpty(top.Next) && allBodyIds.Contains(top.Next))
+            {
+                throw new InvalidOperationException(
+                    $"Workflow '{workflowId}': step '{top.Id}' declares next '{top.Next}', which is a " +
+                    "foreach loop body step -- routing into a loop body from outside it is not " +
+                    "supported.");
+            }
+
+            if (top.Outcomes is { Count: > 0 })
+            {
+                foreach (var (matchValue, targetStepId) in top.Outcomes)
+                {
+                    if (allBodyIds.Contains(targetStepId))
+                    {
+                        throw new InvalidOperationException(
+                            $"Workflow '{workflowId}': step '{top.Id}' declares outcome " +
+                            $"'{matchValue}' -> '{targetStepId}', which is a foreach loop body step " +
+                            "-- routing into a loop body from outside it is not supported.");
+                    }
+                }
+            }
+
+            if (!string.IsNullOrEmpty(top.Default) && allBodyIds.Contains(top.Default))
+            {
+                throw new InvalidOperationException(
+                    $"Workflow '{workflowId}': step '{top.Id}' declares default '{top.Default}', " +
+                    "which is a foreach loop body step -- routing into a loop body from outside it " +
+                    "is not supported.");
             }
         }
     }

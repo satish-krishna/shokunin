@@ -102,4 +102,71 @@ public class LoaderForeachValidationTests
         var act = () => BuildLoader().Load(json);
         act.Should().Throw<InvalidOperationException>().WithMessage("*nested foreach*");
     }
+
+    // ------------------------------------------------------------------------------------------
+    // Fix 2 (whole-branch review): body routing must stay inside the loop. A body step's `next`
+    // must name another step within the SAME `do` list, and no non-foreach-body routing target
+    // (top-level `next`/`outcomes`/`default`) may resolve to a body step id -- either direction is
+    // a pointer escaping/entering the Foreach child scope, which is undefined at runtime.
+    // ------------------------------------------------------------------------------------------
+
+    [Fact]
+    public void Rejects_body_next_pointing_outside_its_do_list()
+    {
+        var json = """
+        {
+          "id": "wf", "version": 1,
+          "steps": [
+            {
+              "id": "loop", "stepType": "foreach", "foreach": "$.items",
+              "do": [ { "id": "b", "stepType": "RecordItemStep", "next": "after" } ]
+            },
+            { "id": "after", "stepType": "RecordItemStep" }
+          ]
+        }
+        """;
+        var act = () => BuildLoader().Load(json);
+        act.Should().Throw<InvalidOperationException>().WithMessage("*body step*'b'*next*'after'*same*do*");
+    }
+
+    [Fact]
+    public void Rejects_top_level_next_targeting_a_body_step()
+    {
+        var json = """
+        {
+          "id": "wf", "version": 1,
+          "steps": [
+            { "id": "before", "stepType": "RecordItemStep", "next": "b" },
+            {
+              "id": "loop", "stepType": "foreach", "foreach": "$.items",
+              "do": [ { "id": "b", "stepType": "RecordItemStep" } ]
+            }
+          ]
+        }
+        """;
+        var act = () => BuildLoader().Load(json);
+        act.Should().Throw<InvalidOperationException>().WithMessage("*'before'*next*'b'*loop body step*");
+    }
+
+    [Fact]
+    public void Rejects_top_level_outcome_targeting_a_body_step()
+    {
+        var json = """
+        {
+          "id": "wf", "version": 1,
+          "steps": [
+            {
+              "id": "before", "stepType": "RecordItemStep", "outcomeFrom": "$.x",
+              "outcomes": { "a": "b" }, "default": "loop"
+            },
+            {
+              "id": "loop", "stepType": "foreach", "foreach": "$.items",
+              "do": [ { "id": "b", "stepType": "RecordItemStep" } ]
+            }
+          ]
+        }
+        """;
+        var act = () => BuildLoader().Load(json);
+        act.Should().Throw<InvalidOperationException>().WithMessage("*'before'*outcome*'a'*'b'*loop body step*");
+    }
 }

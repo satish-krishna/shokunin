@@ -9,6 +9,7 @@ using Switchyard.Workflows.Binding;
 using Switchyard.Workflows.ErrorHandling;
 using Switchyard.Workflows.Loading;
 using Switchyard.Workflows.Schemas;
+using Switchyard.Workflows.Steps;
 using WorkflowCore.Interface;
 using WorkflowCore.Models;
 using Xunit;
@@ -107,6 +108,190 @@ public class LoaderForeachTests
             provider.GetRequiredService<IServiceProviderIsService>());
     }
 
+    /// <summary>
+    /// Fix 1 (whole-branch review): an EMPTY array at the foreach expression must iterate zero
+    /// times, not crash. Before the <c>Expression.Coalesce</c> fix, <c>Foreach.Collection</c> was
+    /// wired as a bare <c>Expression.Convert(selectCall, typeof(IEnumerable))</c> -- for an empty
+    /// JSON array this already selects a non-null, empty <see cref="JArray"/>, so this particular
+    /// case does not by itself prove the bug; it is included for completeness/regression coverage
+    /// alongside the absent-key case below, which DOES reproduce the crash.
+    /// </summary>
+    [Fact]
+    public async Task Loads_foreach_over_empty_array_iterates_zero_times()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddWorkflow(o => o.UsePollInterval(TimeSpan.FromMilliseconds(100)));
+        var sink = new ListItemSink();
+        services.AddSingleton<IItemSink>(sink);
+        services.AddTransient<RecordItemStep>();
+        var provider = services.BuildServiceProvider();
+
+        var loader = BuildLoader(provider, ("RecordItemStep", typeof(RecordItemStep)));
+        var definition = loader.Load(ForeachJson);
+
+        var host = provider.GetRequiredService<IWorkflowHost>();
+        var registry = provider.GetRequiredService<IWorkflowRegistry>();
+        var persistence = provider.GetRequiredService<IPersistenceProvider>();
+        registry.RegisterWorkflow(definition);
+
+        host.Start();
+        try
+        {
+            var data = new JObject
+            {
+                ["items"] = new JArray(),
+                ["untouched"] = "original",
+            };
+            var wfId = await host.StartWorkflow("notify-each", data);
+            var instance = await WaitForCompletionOrTimeout(persistence, wfId, TimeSpan.FromSeconds(10));
+
+            instance.Status.Should().Be(WorkflowStatus.Complete);
+            sink.Recorded.Should().BeEmpty();
+            ((JObject)instance.Data)["untouched"]!.Value<string>().Should().Be("original");
+        }
+        finally
+        {
+            host.Stop();
+        }
+    }
+
+    /// <summary>
+    /// Fix 1 (whole-branch review), HIGHEST PRIORITY: an ABSENT collection key (no <c>items</c> in
+    /// Data at all) must ALSO iterate zero times, not crash. Both binders return C# <c>null</c> for
+    /// a no-match path at runtime -- before the fix, <c>Foreach.Collection</c> was wired as a bare
+    /// <c>Expression.Convert(selectCall, typeof(IEnumerable))</c>, so a null selection made
+    /// <c>Collection</c> itself null, and stock <c>Foreach.Run</c>'s <c>Collection.Cast&lt;object&gt;()</c>
+    /// throws a <see cref="NullReferenceException"/> -- which, with no <c>onError</c> declared, runs
+    /// under native workflow-core's UNCAPPED retry (ADR-0009): a silent stall, never
+    /// <see cref="WorkflowStatus.Complete"/>, never <see cref="WorkflowStatus.Terminated"/>.
+    /// </summary>
+    [Fact]
+    public async Task Loads_foreach_over_absent_key_iterates_zero_times()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddWorkflow(o => o.UsePollInterval(TimeSpan.FromMilliseconds(100)));
+        var sink = new ListItemSink();
+        services.AddSingleton<IItemSink>(sink);
+        services.AddTransient<RecordItemStep>();
+        var provider = services.BuildServiceProvider();
+
+        var loader = BuildLoader(provider, ("RecordItemStep", typeof(RecordItemStep)));
+        var definition = loader.Load(ForeachJson);
+
+        var host = provider.GetRequiredService<IWorkflowHost>();
+        var registry = provider.GetRequiredService<IWorkflowRegistry>();
+        var persistence = provider.GetRequiredService<IPersistenceProvider>();
+        registry.RegisterWorkflow(definition);
+
+        host.Start();
+        try
+        {
+            // No "items" key at all -- absent, not merely empty.
+            var data = new JObject
+            {
+                ["untouched"] = "original",
+            };
+            var wfId = await host.StartWorkflow("notify-each", data);
+            var instance = await WaitForCompletionOrTimeout(persistence, wfId, TimeSpan.FromSeconds(10));
+
+            instance.Status.Should().Be(WorkflowStatus.Complete);
+            sink.Recorded.Should().BeEmpty();
+            ((JObject)instance.Data)["untouched"]!.Value<string>().Should().Be("original");
+        }
+        finally
+        {
+            host.Stop();
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------
+    // Fix 3 (whole-branch review): a multi-step body chain ([stepA (next: stepB), stepB]) was
+    // implemented (Children[0] + body-internal `next` chaining, exactly like top-level leaf
+    // routing) but only ever exercised by a single-step body. This proves BOTH body steps actually
+    // fire for EVERY item, IN ORDER (stepA before stepB, per item), for both runParallel false and
+    // true.
+    // ------------------------------------------------------------------------------------------
+
+    private const string TwoStepBodyJson = """
+    {
+      "id": "notify-each-chain",
+      "version": 1,
+      "steps": [
+        {
+          "id": "loop",
+          "stepType": "foreach",
+          "foreach": "$.items",
+          "runParallel": false,
+          "do": [
+            { "id": "recordA", "stepType": "RecordItemStepA", "next": "recordB" },
+            { "id": "recordB", "stepType": "RecordItemStepB" }
+          ]
+        }
+      ]
+    }
+    """;
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Loads_foreach_with_two_step_body_chain_runs_both_steps_per_item_in_order(bool runParallel)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddWorkflow(o => o.UsePollInterval(TimeSpan.FromMilliseconds(100)));
+        var sink = new ListItemSink();
+        services.AddSingleton<IItemSink>(sink);
+        services.AddTransient<RecordItemStepA>();
+        services.AddTransient<RecordItemStepB>();
+        var provider = services.BuildServiceProvider();
+
+        var loader = BuildLoader(
+            provider, ("RecordItemStepA", typeof(RecordItemStepA)), ("RecordItemStepB", typeof(RecordItemStepB)));
+        var json = TwoStepBodyJson.Replace(
+            "\"runParallel\": false", $"\"runParallel\": {runParallel.ToString().ToLowerInvariant()}");
+        var definition = loader.Load(json);
+
+        var host = provider.GetRequiredService<IWorkflowHost>();
+        var registry = provider.GetRequiredService<IWorkflowRegistry>();
+        var persistence = provider.GetRequiredService<IPersistenceProvider>();
+        registry.RegisterWorkflow(definition);
+
+        host.Start();
+        try
+        {
+            var data = new JObject
+            {
+                ["items"] = new JArray(
+                    new JObject { ["Name"] = "a" }, new JObject { ["Name"] = "b" }, new JObject { ["Name"] = "c" }),
+            };
+            var wfId = await host.StartWorkflow("notify-each-chain", data);
+            var instance = await WaitForCompletionOrTimeout(persistence, wfId, TimeSpan.FromSeconds(10));
+
+            instance.Status.Should().Be(WorkflowStatus.Complete);
+
+            var recorded = sink.Recorded.Cast<string>().ToList();
+
+            // Both body steps fired for every item -- six total markers, one A and one B per item.
+            recorded.Should().HaveCount(6);
+            recorded.Should().BeEquivalentTo(new[] { "A:a", "B:a", "A:b", "B:b", "A:c", "B:c" });
+
+            // stepA before stepB, per item -- B only becomes runnable once its predecessor pointer
+            // (A, for that same item) has completed, so this holds regardless of runParallel and
+            // regardless of any interleaving BETWEEN different items' chains.
+            foreach (var name in new[] { "a", "b", "c" })
+            {
+                recorded.IndexOf($"A:{name}").Should().BeLessThan(
+                    recorded.IndexOf($"B:{name}"), $"stepA must run before stepB for item '{name}'");
+            }
+        }
+        finally
+        {
+            host.Stop();
+        }
+    }
+
     private static async Task<WorkflowInstance> WaitForCompletionOrTimeout(
         IPersistenceProvider persistence, string id, TimeSpan timeout)
     {
@@ -119,5 +304,35 @@ public class LoaderForeachTests
             await Task.Delay(100);
         }
         return instance ?? throw new InvalidOperationException("never persisted");
+    }
+}
+
+/// <summary>
+/// Fix 3 (whole-branch review): a second/third body-step type, minimal and test-local, purely so a
+/// two-step body chain ([stepA (next: stepB), stepB]) has two DISTINGUISHABLE side effects to
+/// assert on (an ordered "A:&lt;name&gt;"/"B:&lt;name&gt;" marker per item) -- reusing the existing
+/// <see cref="IItemSink"/>/<see cref="ItemDto"/>/<see cref="Unit"/> harness from
+/// <c>SchemaStepItemModeTests</c> rather than redefining it.
+/// </summary>
+public sealed class RecordItemStepA : SchemaStep<ItemDto, Unit>
+{
+    private readonly IItemSink _sink;
+    public RecordItemStepA(IItemSink sink) => _sink = sink;
+    protected override Task<Unit> Execute(ItemDto input, IStepExecutionContext ctx)
+    {
+        _sink.Record($"A:{input.Name}");
+        return Task.FromResult(Unit.Value);
+    }
+}
+
+/// <summary>See <see cref="RecordItemStepA"/>.</summary>
+public sealed class RecordItemStepB : SchemaStep<ItemDto, Unit>
+{
+    private readonly IItemSink _sink;
+    public RecordItemStepB(IItemSink sink) => _sink = sink;
+    protected override Task<Unit> Execute(ItemDto input, IStepExecutionContext ctx)
+    {
+        _sink.Record($"B:{input.Name}");
+        return Task.FromResult(Unit.Value);
     }
 }
