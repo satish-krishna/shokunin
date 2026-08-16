@@ -79,7 +79,9 @@ git commit -m "refactor: extract StepInputs, OnErrorApplier, StepValidation help
 
 - [ ] **Step 1: Move the four methods into `SchemaStepBuilder.cs`**
 
-Create `internal static class SchemaStepBuilder`. Cut `BuildStep`, `BuildBranchOutcomes`, `ValidateEnumExhaustiveness`, and `ValidateRoutingShape` verbatim from the loader into it. These call `StepInputs.*`, `OnErrorApplier.*`, `StepValidation.*` (Task 1) — keep those qualified calls. Add all usings the four bodies need (`System`, `System.Collections.Generic`, `System.Linq`, `System.Linq.Expressions`, `Newtonsoft.Json.Linq`, `WorkflowCore.Models`, `Switchyard.Workflows.Binding`, `Switchyard.Workflows.Schemas`, `Switchyard.Workflows.Steps`). Note: `BuildBranchOutcomes` references the `PendingUnmatchedOutcomeGuard` type — leave that type where it is for now and reference it (make it `internal` if it is currently private, so `SchemaStepBuilder` can see it).
+Create `internal static class SchemaStepBuilder`. Cut `BuildStep`, `BuildBranchOutcomes`, `ValidateEnumExhaustiveness`, and `ValidateRoutingShape` verbatim from the loader into it. These call `StepInputs.*`, `OnErrorApplier.*`, `StepValidation.*` (Task 1) — keep those qualified calls. Add all usings the four bodies need (`System`, `System.Collections.Generic`, `System.Linq`, `System.Linq.Expressions`, `Newtonsoft.Json.Linq`, `WorkflowCore.Models`, `Switchyard.Workflows.Binding`, `Switchyard.Workflows.Schemas`, `Switchyard.Workflows.Steps`).
+
+**First, extract the guard record.** `BuildBranchOutcomes` references the `PendingUnmatchedOutcomeGuard` record, which is currently a `private sealed record` nested in the loader — and `LoadContext`/`ForeachStrategy` (Task 3) will reference it too. Move it VERBATIM to a top-level `internal sealed record` in its own file `src/Switchyard.Workflows/Loading/PendingUnmatchedOutcomeGuard.cs` (same record definition, `internal` not `private`, no longer nested). Update its references in the loader's `AppendUnmatchedOutcomeGuards` and in the moved `SchemaStepBuilder.BuildBranchOutcomes`. This is distinct from the existing untouched `UnmatchedOutcomeGuardStep.cs` (the synthetic step body).
 
 - [ ] **Step 2: Update the two call sites to `SchemaStepBuilder.BuildStep`**
 
@@ -120,7 +122,7 @@ Create the strategy layer and route the loader's dispatch through it, threading 
 
 - [ ] **Step 1: Create `LoadContext.cs` and `IStepShapeStrategy.cs`**
 
-Write the two types exactly as in the Interfaces block above. `LoadContext` needs usings `System.Collections.Generic`, `Newtonsoft.Json.Linq` (not required — remove if unused), `WorkflowCore.Models`, `Switchyard.Workflows.Binding`. Make `PendingUnmatchedOutcomeGuard` `internal` if not already (Task 2 may have done this).
+Write the two types exactly as in the Interfaces block above. `LoadContext` needs usings `System.Collections.Generic`, `WorkflowCore.Models`, `Switchyard.Workflows.Binding`. `PendingUnmatchedOutcomeGuard` is already a top-level `internal` record (extracted in Task 2), so `LoadContext.PendingGuards` (`List<PendingUnmatchedOutcomeGuard>`) references it directly.
 
 - [ ] **Step 2: Create `ForeachStrategy.cs`**
 
