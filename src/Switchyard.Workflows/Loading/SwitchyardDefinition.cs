@@ -146,6 +146,12 @@ public class StepDefinition
     /// <summary>IF/WHILE SHAPE. See <see cref="If"/> — the `while` predicate, re-evaluated each iteration.</summary>
     [JsonProperty("while")]
     public string? While { get; set; }
+
+    /// <summary>PARALLEL SHAPE. A list of branches, each a list of leaf steps, run concurrently.
+    /// Presence makes this a `parallel` container step. Each branch's steps chain among themselves
+    /// via `next`; branches are side-effect-only (no write-back to Data).</summary>
+    [JsonProperty("branches")]
+    public List<List<StepDefinition>>? Branches { get; set; }
 }
 
 /// <summary>

@@ -61,6 +61,25 @@ internal static class ContainerBodyRouting
             }
         }
 
+        foreach (var top in parsed.Steps)
+        {
+            if (top.Branches is not { Count: > 0 })
+            {
+                continue;
+            }
+
+            foreach (var branch in top.Branches)
+            {
+                var branchIds = new HashSet<string>(branch.Select(b => b.Id), StringComparer.Ordinal);
+                foreach (var branchStepId in branchIds)
+                {
+                    allBodyIds.Add(branchStepId);
+                    siblingsByBodyId[branchStepId] = branchIds;   // siblings = ONLY this branch
+                    kindByBodyId[branchStepId] = "parallel";
+                }
+            }
+        }
+
         if (allBodyIds.Count == 0)
         {
             // No container in this workflow at all -- nothing to validate.
@@ -116,17 +135,48 @@ internal static class ContainerBodyRouting
             }
         }
 
+        // (a, continued) Body -> outside, parallel branches: each branch step's next/
+        // onError.compensateWith, if set, must stay within its own branch. BRANCH-phrased
+        // messages (not the "do list"/"loop body" wording -- that stays exclusive to foreach/if/while).
+        foreach (var top in parsed.Steps)
+        {
+            if (top.Branches is not { Count: > 0 })
+            {
+                continue;
+            }
+
+            foreach (var branch in top.Branches)
+            {
+                foreach (var branchStep in branch)
+                {
+                    foreach (var target in new[] { branchStep.Next, branchStep.OnError?.CompensateWith })
+                    {
+                        if (string.IsNullOrEmpty(target))
+                        {
+                            continue;
+                        }
+
+                        if (!siblingsByBodyId[branchStep.Id].Contains(target))
+                        {
+                            throw new InvalidOperationException(
+                                $"Workflow '{workflowId}': parallel branch step '{branchStep.Id}' declares next/" +
+                                $"compensateWith '{target}', which is not another step within the same branch " +
+                                $"(parallel '{top.Id}') -- a branch step may only route to a sibling within its " +
+                                "branch; routing out of the branch is not supported.");
+                        }
+                    }
+                }
+            }
+        }
+
         // (b) Outside -> body: no top-level step's next/outcomes/default may resolve to a body id,
         // for ANY container in the workflow.
         foreach (var top in parsed.Steps)
         {
             if (!string.IsNullOrEmpty(top.Next) && allBodyIds.Contains(top.Next))
             {
-                var kind = kindByBodyId[top.Next];
                 throw new InvalidOperationException(
-                    $"Workflow '{workflowId}': step '{top.Id}' declares next '{top.Next}', which is a " +
-                    $"{kind} loop body step -- routing into a loop body from outside it is not " +
-                    "supported.");
+                    IntoBodyMessage(workflowId, top.Id, "next", top.Next, kindByBodyId[top.Next]));
             }
 
             if (top.Outcomes is { Count: > 0 })
@@ -135,33 +185,37 @@ internal static class ContainerBodyRouting
                 {
                     if (allBodyIds.Contains(targetStepId))
                     {
-                        var kind = kindByBodyId[targetStepId];
                         throw new InvalidOperationException(
-                            $"Workflow '{workflowId}': step '{top.Id}' declares outcome " +
-                            $"'{matchValue}' -> '{targetStepId}', which is a {kind} loop body step " +
-                            "-- routing into a loop body from outside it is not supported.");
+                            IntoBodyMessage(
+                                workflowId, top.Id, $"outcome '{matchValue}' ->", targetStepId,
+                                kindByBodyId[targetStepId]));
                     }
                 }
             }
 
             if (!string.IsNullOrEmpty(top.Default) && allBodyIds.Contains(top.Default))
             {
-                var kind = kindByBodyId[top.Default];
                 throw new InvalidOperationException(
-                    $"Workflow '{workflowId}': step '{top.Id}' declares default '{top.Default}', " +
-                    $"which is a {kind} loop body step -- routing into a loop body from outside it " +
-                    "is not supported.");
+                    IntoBodyMessage(workflowId, top.Id, "default", top.Default, kindByBodyId[top.Default]));
             }
 
             var topCompensateWith = top.OnError?.CompensateWith;
             if (!string.IsNullOrEmpty(topCompensateWith) && allBodyIds.Contains(topCompensateWith))
             {
-                var kind = kindByBodyId[topCompensateWith];
                 throw new InvalidOperationException(
-                    $"Workflow '{workflowId}': step '{top.Id}' declares onError.compensateWith " +
-                    $"'{topCompensateWith}', which is a {kind} loop body step -- routing into a loop " +
-                    "body from outside it is not supported.");
+                    IntoBodyMessage(
+                        workflowId, top.Id, "onError.compensateWith", topCompensateWith,
+                        kindByBodyId[topCompensateWith]));
             }
         }
     }
+
+    // Kind-aware "outside -> body" message: parallel branch steps get branch-phrased wording;
+    // foreach/if/while body steps get the (byte-identical to pre-parallel) loop-body wording.
+    private static string IntoBodyMessage(string workflowId, string pointingStepId, string vector, string targetId, string kind) =>
+        kind == "parallel"
+            ? $"Workflow '{workflowId}': step '{pointingStepId}' declares {vector} '{targetId}', which is a " +
+              "parallel branch step -- routing into a parallel branch from outside it is not supported."
+            : $"Workflow '{workflowId}': step '{pointingStepId}' declares {vector} '{targetId}', which is a " +
+              $"{kind} loop body step -- routing into a loop body from outside it is not supported.";
 }
