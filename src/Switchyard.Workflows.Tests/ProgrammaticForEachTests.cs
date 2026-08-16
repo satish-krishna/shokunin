@@ -96,6 +96,44 @@ public partial class ProgrammaticForEachTests
         }
     }
 
+    [Theory]
+    [InlineData(new string[0], 0)]
+    [InlineData(new[] { "only" }, 1)]
+    public async Task Foreach_handles_empty_and_single_element_without_stalling(string[] items, int expectedItemRuns)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddWorkflow(o => o.UsePollInterval(TimeSpan.FromMilliseconds(100)));
+        var sink = new ListItemSink();
+        services.AddSingleton<IItemSink>(sink);
+        services.AddTransient<ForEachItemProbe>();
+        services.AddTransient<AfterLoopStep>();
+
+        var provider = services.BuildServiceProvider();
+        var host = provider.GetRequiredService<IWorkflowHost>();
+        var registry = provider.GetRequiredService<IWorkflowRegistry>();
+        var persistence = provider.GetRequiredService<IPersistenceProvider>();
+
+        var id = $"programmatic-foreach-edge-{items.Length}";
+        registry.RegisterWorkflow(BuildForEachDefinition(id, new JmesPathBinder(), runParallel: false, "items"));
+
+        host.Start();
+        try
+        {
+            var data = new JObject { ["items"] = new JArray(items.Cast<object>().ToArray()) };
+            var workflowId = await host.StartWorkflow(id, data);
+            var instance = await WaitForCompletionOrTimeout(persistence, workflowId, TimeSpan.FromSeconds(10));
+
+            instance.Status.Should().Be(WorkflowStatus.Complete);                 // never stalls at Runnable
+            sink.Recorded.Where(x => x as string != "__after__").Should().HaveCount(expectedItemRuns);
+            sink.Recorded.Should().Contain("__after__");                          // continued past the loop in both cases
+        }
+        finally
+        {
+            host.Stop();
+        }
+    }
+
     private static async Task<WorkflowInstance> WaitForCompletionOrTimeout(
         IPersistenceProvider persistence, string workflowId, TimeSpan timeout)
     {
