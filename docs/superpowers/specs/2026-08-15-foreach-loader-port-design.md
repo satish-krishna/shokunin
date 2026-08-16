@@ -47,12 +47,14 @@ Item type: typed binding requires each item to be a JObject (an array of objects
 
 ## Runtime binding model — `SchemaStep` item-mode
 
-This is the one change to `SchemaStep`, the engine's core step body. It is additive: a new mode beside the existing one, default off, so all existing behavior and tests are unchanged.
+This is the one change to `SchemaStep`, the engine's core step body. It is additive: new modes beside the existing one, default off, so all existing behavior and tests are unchanged.
 
-- **New property `bool BindsFromItem` on the `SchemaStep<,>` base, default `false`.** The loader sets it `true` on every body step, via the same `MemberMapParameter` constant-Input mechanism it already uses for `InputPath` and `Binder`.
-- **When `true`, `ReadInput` sources from `(JObject)ctx.Item` instead of `ctx.Workflow.Data`.** `Binder.Select` is unchanged — it simply receives the item token as its root, which is what makes `$` mean "this item."
-- **When `true`, `WriteOutput` is suppressed entirely** — a side-effect-only body never mutates `Data`. Correspondingly the loader rejects an `outputPath` on any body step at load time, so an author expecting write-back fails fast rather than losing data silently under a race.
-- `ctx.Item` is per-pointer (set from the `Foreach` primitive's `ExecutionResult.Branch` items), so item-mode reads and the absence of `Data` writes are both race-free under `RunParallel`.
+Input source and output sink are modeled as **two orthogonal properties**, deliberately not one flag. Conflating them (a single "loop-body mode" that both reads-from-item and suppresses-output) would make a future write-back feature a *reversal* of a v1 coupling. Kept separate, write-back is a purely *additive* third output sink. This separation is the mechanism that keeps the write-back door open (see Forward compatibility below).
+
+- **Input: `bool BindsFromItem` on the `SchemaStep<,>` base, default `false`.** When `true`, `ReadInput` sources from `(JObject)ctx.Item` instead of `ctx.Workflow.Data`. `Binder.Select` is unchanged — it simply receives the item token as its root, which is what makes `$` mean "this item."
+- **Output: `OutputMode` enum on the base, default `Document`.** `Document` is the existing behavior (write `TOutput` at `outputPath`, or merge at the `Data` root when `outputPath` is absent). `Discarded` makes `WriteOutput` a no-op — nothing is written to `Data`. A discard mode is *required*, not incidental: a body step with no `outputPath` would otherwise merge its `TOutput` at the `Data` root, which is exactly the shared-`Data` race under `RunParallel`. The reserved future value `Collected` (per-item write-back into a result array) is named but NOT implemented in v1.
+- The loader sets every body step to **`{ BindsFromItem = true, OutputMode = Discarded }`**, via the same `MemberMapParameter` constant-Input mechanism it already uses for `InputPath` and `Binder`.
+- `ctx.Item` is per-pointer (set from the `Foreach` primitive's `ExecutionResult.Branch` items), so item-mode reads and the discarded writes are both race-free under `RunParallel`.
 
 Data flow for one iteration:
 
@@ -83,7 +85,7 @@ Because bodies are leaf-only, this is a contained loader change, not a recursive
 
 - A `foreach` step is its own shape: it carries `foreach` + `do`, and must NOT carry `outcomes`/`outcomeFrom` (extends `ValidateRoutingShape`).
 - Reject `outcomes`/`outcomeFrom` on any body step (enforces leaf-only bodies).
-- Reject `outputPath` on any body step (enforces side-effect-only bodies).
+- Reject `outputPath` on any body step (enforces side-effect-only bodies in v1). This is a *reserved* restriction, not a permanent one: when the `Collected` output sink lands, `outputPath` on a body step will name where per-item output is collected. v1 rejects it rather than repurposing it.
 - Reject an empty or absent `foreach` expression.
 - Reject an empty `do`.
 - The scalar-item constraint (an `inputPath` against a scalar item) cannot be checked at load time — there is no data yet — so it is a documented runtime constraint, not a load-time rejection.
@@ -109,9 +111,19 @@ Load-time validation tests (assert the fail-fast, message names the offending st
 
 Regression: the existing 78 tests stay green, since `BindsFromItem` defaults `false`.
 
+## Forward compatibility — write-back is deferred, not closed
+
+v1 body steps are side-effect-only, but the design is deliberately shaped so per-item write-back is an *additive* future feature, never a reversal:
+
+- The future write-back body step is `{ BindsFromItem = true, OutputMode = Collected }` — the input side is untouched; only a new output-sink value is added.
+- `Collected` slots into the `OutputMode` enum beside `Document`/`Discarded`; `WriteOutput` gains one branch. No v1 property changes meaning.
+- `outputPath` on a body step is reserved (rejected) in v1, ready to carry the "collect here" location later.
+
+What write-back genuinely defers — and does NOT pretend to have solved — is the hard part: collecting per-item results **race-safely under `RunParallel`** (concurrent iterations appending to one result structure in shared `Data` is the exact race the spike surfaced). The door is open; the concurrency problem behind it is a future design in its own right.
+
 ## Out of scope (v1)
 
-- Per-item output collection / map-transform with write-back into a result array.
+- Per-item output collection / map-transform with write-back into a result array (deferred with the door open — see Forward compatibility above).
 - Branch steps inside a loop body (leaf-only bodies only).
 - A body step reaching the parent document.
 - Scalar-item typed binding beyond whole-item bind.
