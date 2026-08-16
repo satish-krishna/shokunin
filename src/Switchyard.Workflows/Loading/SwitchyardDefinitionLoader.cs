@@ -360,11 +360,11 @@ public class SwitchyardDefinitionLoader
     {
         // Checked before anything else is built -- see ValidateStepConstructible's own remarks for
         // the runtime silent-stall footgun this closes.
-        ValidateStepConstructible(serviceProviderIsService, stepBodyType, stepDefinition, workflowId);
+        StepValidation.ValidateStepConstructible(serviceProviderIsService, stepBodyType, stepDefinition, workflowId);
         // Schema-independent, checked before anything else is built.
         ValidateRoutingShape(stepDefinition, workflowId);
         // outputPath syntax, moved from first-execution to load time.
-        ValidateOutputPathSyntax(stepDefinition, workflowId);
+        StepValidation.ValidateOutputPathSyntax(stepDefinition, workflowId);
 
         var workflowStepType = typeof(WorkflowStep<>).MakeGenericType(stepBodyType);
         var step = (WorkflowStep)Activator.CreateInstance(workflowStepType)!;
@@ -378,13 +378,13 @@ public class SwitchyardDefinitionLoader
         // but InputPath/OutputPath/Binder/OutcomeFrom are declared non-generically on the
         // SchemaStep<,> base itself, so nameof() against any closed generic instantiation of it
         // resolves to the same property name and now breaks at COMPILE time if SchemaStep is renamed.
-        AddConstantInput(step, stepBodyType, nameof(SchemaStep<object, object>.InputPath), stepDefinition.InputPath);
-        AddConstantInput(step, stepBodyType, nameof(SchemaStep<object, object>.OutputPath), stepDefinition.OutputPath);
-        AddConstantObjectInput(step, stepBodyType, nameof(SchemaStep<object, object>.Binder), resolvedBinder);
+        StepInputs.AddConstantInput(step, stepBodyType, nameof(SchemaStep<object, object>.InputPath), stepDefinition.InputPath);
+        StepInputs.AddConstantInput(step, stepBodyType, nameof(SchemaStep<object, object>.OutputPath), stepDefinition.OutputPath);
+        StepInputs.AddConstantObjectInput(step, stepBodyType, nameof(SchemaStep<object, object>.Binder), resolvedBinder);
 
         if (stepDefinition.OnError is not null)
         {
-            ApplyOnError(step, intId, stepDefinition, idsByStringId, workflowId, workflowVersion, stepErrorPolicyStore);
+            OnErrorApplier.ApplyOnError(step, intId, stepDefinition, idsByStringId, workflowId, workflowVersion, stepErrorPolicyStore);
         }
 
         if (stepDefinition.Outcomes is { Count: > 0 })
@@ -471,7 +471,7 @@ public class SwitchyardDefinitionLoader
         var collectionTarget = (Expression<Func<Foreach, IEnumerable>>)(x => x.Collection);
         container.Inputs.Add(new MemberMapParameter(collectionSource, collectionTarget));
 
-        AddConstantObjectInput(container, typeof(Foreach), nameof(Foreach.RunParallel), stepDefinition.RunParallel);
+        StepInputs.AddConstantObjectInput(container, typeof(Foreach), nameof(Foreach.RunParallel), stepDefinition.RunParallel);
 
         var body = stepDefinition.Do!;
         container.Children.Add(idsByStringId[body[0].Id]);
@@ -504,8 +504,8 @@ public class SwitchyardDefinitionLoader
                 bodyType, idsByStringId[bodyDef.Id], bodyDef, resolvedBinder, idsByStringId,
                 workflowId, workflowVersion, stepErrorPolicyStore, schemaProvider, serviceProviderIsService, pendingGuards);
 
-            AddConstantObjectInput(bodyStep, bodyType, nameof(SchemaStep<object, object>.BindsFromItem), true);
-            AddConstantObjectInput(bodyStep, bodyType, nameof(SchemaStep<object, object>.OutputMode), SchemaStepOutputMode.Discarded);
+            StepInputs.AddConstantObjectInput(bodyStep, bodyType, nameof(SchemaStep<object, object>.BindsFromItem), true);
+            StepInputs.AddConstantObjectInput(bodyStep, bodyType, nameof(SchemaStep<object, object>.OutputMode), SchemaStepOutputMode.Discarded);
 
             definition.Steps.Add(bodyStep);
         }
@@ -725,129 +725,6 @@ public class SwitchyardDefinitionLoader
     }
 
     /// <summary>
-    /// The straightforward native <c>onError</c> mapping: <c>behavior</c>
-    /// -&gt; <see cref="WorkflowStep.ErrorBehavior"/> (parsed against the decompiled
-    /// <see cref="WorkflowErrorHandling"/> enum -- <c>Retry</c>/<c>Suspend</c>/<c>Terminate</c>/
-    /// <c>Compensate</c>), <c>retryInterval</c> -&gt; <see cref="WorkflowStep.RetryInterval"/>, and
-    /// <c>compensateWith</c> -&gt; <see cref="WorkflowStep.CompensationStepId"/> (resolved from the
-    /// JSON's string stepId to its int id via the same <paramref name="idsByStringId"/> map used for
-    /// <c>next</c>/<c>outcomes</c> targets -- decompiling <c>WorkflowStep.CompensationStepId</c>
-    /// (<c>WorkflowCore.Models.WorkflowStep</c>, WorkflowCore.dll 3.14.0, ilspycmd) confirms it is a
-    /// plain <c>int?</c>, exactly like <c>IStepOutcome.NextStep</c>).
-    /// <para>
-    /// The engine-enforced <c>maxRetries</c> cap (ADR-0008): when
-    /// <paramref name="stepDefinition"/> declares <c>behavior: retry</c> AND a <c>maxRetries</c>, this
-    /// also writes a <see cref="StepErrorPolicy"/> into <paramref name="stepErrorPolicyStore"/> keyed
-    /// by <c>(workflowId, workflowVersion, intId)</c> -- native <see cref="WorkflowStep"/> has no
-    /// <c>MaxRetries</c>/<c>OnExhausted</c> property to carry this on (decompile-confirmed: its only
-    /// error-related members are <c>ErrorBehavior</c>/<c>RetryInterval</c>/<c>CompensationStepId</c>),
-    /// so the cap lives in this app-registered store instead, read back at runtime by
-    /// <see cref="Switchyard.Workflows.ErrorHandling.StepErrorPolicyEnforcer"/> from a host-attached
-    /// <c>IWorkflowHost.OnStepError</c> subscription (this loader itself still never touches a host,
-    /// per ADR-0001). <c>onExhausted</c> defaults to <see cref="WorkflowErrorHandling.Suspend"/> and
-    /// is fail-fast validated against <c>suspend</c>/<c>terminate</c>/<c>compensate</c>
-    /// (never <c>retry</c> -- that would be a cap escalating back into the very thing it caps).
-    /// <c>onExhausted: compensate</c> reuses <c>compensateWith</c> (v1 has only one compensation
-    /// target per step) and fails fast if it's absent.
-    /// </para>
-    /// </summary>
-    private static void ApplyOnError(
-        WorkflowStep step,
-        int intId,
-        StepDefinition stepDefinition,
-        IReadOnlyDictionary<string, int> idsByStringId,
-        string workflowId,
-        int workflowVersion,
-        IStepErrorPolicyStore stepErrorPolicyStore)
-    {
-        var onError = stepDefinition.OnError!;
-
-        if (!Enum.TryParse<WorkflowErrorHandling>(onError.Behavior, ignoreCase: true, out var behavior))
-        {
-            throw new InvalidOperationException(
-                $"Workflow '{workflowId}': step '{stepDefinition.Id}' declares onError.behavior " +
-                $"'{onError.Behavior}', which is not one of retry/suspend/compensate/terminate.");
-        }
-
-        step.ErrorBehavior = behavior;
-        step.RetryInterval = onError.RetryInterval;
-
-        int? compensateIntId = null;
-        if (!string.IsNullOrEmpty(onError.CompensateWith))
-        {
-            if (!idsByStringId.TryGetValue(onError.CompensateWith, out var resolvedCompensateIntId))
-            {
-                throw new InvalidOperationException(
-                    $"Workflow '{workflowId}': step '{stepDefinition.Id}' declares onError.compensateWith " +
-                    $"'{onError.CompensateWith}', which does not match any step id in this workflow.");
-            }
-
-            compensateIntId = resolvedCompensateIntId;
-            step.CompensationStepId = compensateIntId;
-        }
-
-        // Symmetric to the onExhausted:compensate check below -- native
-        // `behavior: compensate` with no compensateWith target leaves CompensationStepId null, and
-        // CompensateHandler has nothing to compensate WITH. Reject at load rather than let it reach
-        // that state at runtime.
-        if (behavior == WorkflowErrorHandling.Compensate && compensateIntId is null)
-        {
-            throw new InvalidOperationException(
-                $"Workflow '{workflowId}': step '{stepDefinition.Id}' declares onError.behavior " +
-                "'compensate' but no onError.compensateWith target to compensate with.");
-        }
-
-        if (behavior != WorkflowErrorHandling.Retry || !onError.MaxRetries.HasValue)
-        {
-            return;
-        }
-
-        var onExhausted = ParseOnExhausted(onError.OnExhausted, stepDefinition, workflowId);
-
-        int? exhaustedCompensationStepId = null;
-        if (onExhausted == WorkflowErrorHandling.Compensate)
-        {
-            if (compensateIntId is null)
-            {
-                throw new InvalidOperationException(
-                    $"Workflow '{workflowId}': step '{stepDefinition.Id}' declares onError.onExhausted " +
-                    "'compensate' but no onError.compensateWith target to compensate with.");
-            }
-
-            exhaustedCompensationStepId = compensateIntId;
-        }
-
-        stepErrorPolicyStore.Set(
-            workflowId, workflowVersion, intId,
-            new StepErrorPolicy(onError.MaxRetries.Value, onExhausted, exhaustedCompensationStepId));
-    }
-
-    /// <summary>
-    /// Resolves <c>onError.onExhausted</c> -- null/empty defaults to
-    /// <see cref="WorkflowErrorHandling.Suspend"/>; otherwise fail-fast parses it, rejecting
-    /// <see cref="WorkflowErrorHandling.Retry"/> (not one of the spec's three valid onExhausted
-    /// values) as clearly as an unrecognized string.
-    /// </summary>
-    private static WorkflowErrorHandling ParseOnExhausted(
-        string? rawOnExhausted, StepDefinition stepDefinition, string workflowId)
-    {
-        if (string.IsNullOrEmpty(rawOnExhausted))
-        {
-            return WorkflowErrorHandling.Suspend;
-        }
-
-        if (!Enum.TryParse<WorkflowErrorHandling>(rawOnExhausted, ignoreCase: true, out var onExhausted)
-            || onExhausted == WorkflowErrorHandling.Retry)
-        {
-            throw new InvalidOperationException(
-                $"Workflow '{workflowId}': step '{stepDefinition.Id}' declares onError.onExhausted " +
-                $"'{rawOnExhausted}', which is not one of suspend/terminate/compensate.");
-        }
-
-        return onExhausted;
-    }
-
-    /// <summary>
     /// Wires the branch shape onto <paramref name="step"/>: <see cref="StepDefinition.OutcomeFrom"/>
     /// as a constant Input (so the DI-constructed <c>SchemaStep</c> emits
     /// <c>ExecutionResult.Outcome(&lt;selected value&gt;)</c> -- the same mechanism), one value-matching
@@ -878,7 +755,7 @@ public class SwitchyardDefinitionLoader
         // rejection here leaves nothing half-wired.
         ValidateEnumExhaustiveness(schemaProvider, stepBodyType, stepDefinition, workflowId);
 
-        AddConstantInput(step, stepBodyType, nameof(SchemaStep<object, object>.OutcomeFrom), stepDefinition.OutcomeFrom);
+        StepInputs.AddConstantInput(step, stepBodyType, nameof(SchemaStep<object, object>.OutcomeFrom), stepDefinition.OutcomeFrom);
 
         // EqualityComparer<object>.Default dispatches to each element's own Equals override at
         // runtime -- for the strings JSON outcome keys deserialize to, that is ordinal value equality,
@@ -947,101 +824,9 @@ public class SwitchyardDefinitionLoader
         });
     }
 
-    /// <summary>
-    /// Adds a <see cref="MemberMapParameter"/> to <paramref name="step"/>'s <c>Inputs</c> that
-    /// assigns the plain constant string <paramref name="value"/> onto <paramref name="stepBodyType"/>'s
-    /// <paramref name="propertyName"/> property -- the constant-expression mechanism. No-op when
-    /// <paramref name="value"/> is null/empty (the freshly DI-constructed step body's property
-    /// already defaults to null, so there's nothing to carry).
-    /// </summary>
-    private static void AddConstantInput(WorkflowStep step, Type stepBodyType, string propertyName, string? value)
-    {
-        if (string.IsNullOrEmpty(value))
-        {
-            return;
-        }
-
-        AddConstantObjectInput(step, stepBodyType, propertyName, value);
-    }
-
-    /// <summary>
-    /// Adds a <see cref="MemberMapParameter"/> to <paramref name="step"/>'s <c>Inputs</c> that
-    /// assigns the plain constant object <paramref name="value"/> onto <paramref name="stepBodyType"/>'s
-    /// <paramref name="propertyName"/> property -- the same constant-expression mechanism
-    /// <see cref="AddConstantInput"/> uses for strings, generalized to any reference-typed constant
-    /// (e.g. the load-time-resolved <c>IPathBinder</c> carried onto <c>SchemaStep.Binder</c>).
-    /// Unlike <see cref="AddConstantInput"/>, <paramref name="value"/> must be non-null -- there is
-    /// no null/empty "nothing to carry" case for a resolved binder.
-    /// </summary>
-    private static void AddConstantObjectInput(WorkflowStep step, Type stepBodyType, string propertyName, object value)
-    {
-        ArgumentNullException.ThrowIfNull(value);
-
-        var property = stepBodyType.GetProperty(propertyName)
-            ?? throw new InvalidOperationException(
-                $"Step type '{stepBodyType.FullName}' has no public '{propertyName}' property to bind " +
-                "the loader's constant Input onto.");
-
-        // Target: a member-access lambda onto the resolved step Type -- built via reflection since
-        // the step Type is only known at runtime (Expression<Func<TStepBody, TInput>> in the fluent
-        // builder's compile-time-known-TStepBody signature; MemberMapParameter's ctor only requires
-        // a bare LambdaExpression whose Body is a MemberAccess node, which Expression.Lambda(...)
-        // over Expression.Property(...) satisfies identically).
-        var stepParameter = Expression.Parameter(stepBodyType, "step");
-        var target = Expression.Lambda(Expression.Property(stepParameter, property), stepParameter);
-
-        // Source: a constant-returning lambda over `data` -- ignores its input, never parses a
-        // dynamic-LINQ string, never quotes the value. MemberMapParameter.Assign converts the
-        // resulting boxed value to the target property's declared type at invoke time.
-        var dataParameter = Expression.Parameter(typeof(object), "data");
-        var source = Expression.Lambda(Expression.Constant(value, typeof(object)), dataParameter);
-
-        step.Inputs.Add(new MemberMapParameter(source, target));
-    }
-
     // ------------------------------------------------------------------------------------------
     // Load-time validation.
     // ------------------------------------------------------------------------------------------
-
-    /// <summary>
-    /// Closes the "silently never constructs" footgun at load time instead of leaving it to stall the
-    /// workflow at runtime. Decompiling <c>WorkflowCore.Models.WorkflowStep.ConstructBody</c> shows it
-    /// does <c>serviceProvider.GetService(BodyType) ?? Activator.CreateInstance(BodyType)</c> (the
-    /// Activator fallback requires a PUBLIC PARAMETERLESS constructor) -- so a step type with a
-    /// constructor dependency that the consumer forgot to register in DI makes <c>GetService</c> return
-    /// null, the parameterless <c>Activator</c> fallback throw, and the step body never get built: the
-    /// workflow instance silently stalls at <see cref="WorkflowStatus.Runnable"/> forever, with no
-    /// error and no page.
-    /// </summary>
-    /// <remarks>
-    /// A step type is constructible if EITHER condition holds -- DI-registered (DI constructs it) OR
-    /// parameterless-constructible (the Activator fallback constructs it); only when NEITHER holds does
-    /// runtime construction actually fail, so only that case is rejected here. A parameterless-but-
-    /// unregistered step type is perfectly fine (the common/default case for a JSON step with no
-    /// constructor dependencies) and must NOT throw.
-    /// </remarks>
-    private static void ValidateStepConstructible(
-        IServiceProviderIsService serviceProviderIsService, Type stepBodyType, StepDefinition stepDefinition,
-        string workflowId)
-    {
-        if (serviceProviderIsService.IsService(stepBodyType))
-        {
-            return;
-        }
-
-        if (stepBodyType.GetConstructor(Type.EmptyTypes) is not null)
-        {
-            return;
-        }
-
-        throw new InvalidOperationException(
-            $"Workflow '{workflowId}': step '{stepDefinition.Id}' resolves to step type " +
-            $"'{stepBodyType.FullName}', which is neither registered in DI nor has a public " +
-            "parameterless constructor. Workflow-core can construct a step body only by DI resolution " +
-            "or via a parameterless Activator fallback -- with neither available, the workflow would " +
-            "silently stall at runtime instead of failing. Register this step type in DI (it has " +
-            "constructor dependencies), or give it a public parameterless constructor.");
-    }
 
     /// <summary>
     /// Structural, schema-independent. Rejects two ambiguous/nonsensical routing
@@ -1074,64 +859,6 @@ public class SwitchyardDefinitionLoader
                 "otherwise silently route to 'default' (when present) on every execution rather " +
                 "than actually branching.");
         }
-    }
-
-    /// <summary>
-    /// Best-effort: validates <see cref="StepDefinition.OutputPath"/>'s SYNTAX against
-    /// the same simple-dotted-location grammar <c>SchemaStep</c>'s private <c>WriteAtPath</c>/
-    /// <c>ParseSimpleLocationPath</c> enforce at RUNTIME -- via the shared
-    /// <see cref="SimpleLocationPathGrammar"/> -- moving a malformed <c>outputPath</c>'s failure from
-    /// first EXECUTION to LOAD time.
-    /// </summary>
-    /// <remarks>
-    /// <b>What this does NOT check:</b> this is
-    /// syntax-only. It does not verify <c>outputPath</c> is semantically compatible with the step's
-    /// OUTPUT schema, because there is no such compatibility to check in the first place --
-    /// <c>outputPath</c> names WHERE in the workflow document the whole <c>TOutput</c> object gets
-    /// written (a location in the ambient document), not a path INTO the OUTPUT schema itself, so no
-    /// OUTPUT-schema property exists for it to resolve against. Nor does this (or anything else in
-    /// this loader) validate <c>inputPath</c> against the step's INPUT schema: <c>inputPath</c> is a
-    /// pluggable-language QUERY expression (JSONPath or JMESPath, filters/wildcards legitimately
-    /// allowed for reads, unlike <c>outputPath</c>'s write-location grammar) evaluated against the
-    /// ACCUMULATED workflow document built up by every preceding step's own output -- neither
-    /// <see cref="Switchyard.Workflows.Binding.IPathBinder"/> nor <see cref="IStepSchemaProvider"/>
-    /// expose a validate-only, document-shape-tracing, or example-generation API that would let this
-    /// loader check an arbitrary <c>inputPath</c> expression against the INPUT schema without
-    /// actually running it over real data (which load time, by definition, does not have).
-    /// </remarks>
-    private static void ValidateOutputPathSyntax(StepDefinition stepDefinition, string workflowId)
-    {
-        var outputPath = stepDefinition.OutputPath;
-        if (string.IsNullOrEmpty(outputPath))
-        {
-            return;
-        }
-
-        if (SimpleLocationPathGrammar.TryParse(outputPath, out _, out var failureReason))
-        {
-            return;
-        }
-
-        throw failureReason switch
-        {
-            SimpleLocationPathGrammar.FailureReason.MissingDollarPrefix => new InvalidOperationException(
-                $"Workflow '{workflowId}': step '{stepDefinition.Id}' declares outputPath " +
-                $"'{outputPath}', which is not a valid JSONPath location: it must start with '$'."),
-            SimpleLocationPathGrammar.FailureReason.BareRoot => new InvalidOperationException(
-                $"Workflow '{workflowId}': step '{stepDefinition.Id}' declares outputPath " +
-                $"'{outputPath}', which selects the whole document. Omit outputPath instead of " +
-                "using '$' to merge the output at root."),
-            SimpleLocationPathGrammar.FailureReason.InvalidCharacters => new InvalidOperationException(
-                $"Workflow '{workflowId}': step '{stepDefinition.Id}' declares outputPath " +
-                $"'{outputPath}', which is not a simple JSONPath location -- filters, wildcards, and " +
-                "array indexers are query constructs and are not valid write targets."),
-            SimpleLocationPathGrammar.FailureReason.MissingDotAfterDollar => new InvalidOperationException(
-                $"Workflow '{workflowId}': step '{stepDefinition.Id}' declares outputPath " +
-                $"'{outputPath}', which is not a valid JSONPath location: expected '.' after '$'."),
-            _ => new InvalidOperationException(
-                $"Workflow '{workflowId}': step '{stepDefinition.Id}' declares outputPath " +
-                $"'{outputPath}', which does not name any property."),
-        };
     }
 
     /// <summary>
@@ -1288,12 +1015,12 @@ public class SwitchyardDefinitionLoader
             // this guard's entire point is to error the INSTANCE once, not stall it or retry forever.
             guardStep.ErrorBehavior = WorkflowErrorHandling.Terminate;
 
-            AddConstantInput(
+            StepInputs.AddConstantInput(
                 guardStep, typeof(UnmatchedOutcomeGuardStep), nameof(UnmatchedOutcomeGuardStep.WorkflowId), workflowId);
-            AddConstantInput(
+            StepInputs.AddConstantInput(
                 guardStep, typeof(UnmatchedOutcomeGuardStep), nameof(UnmatchedOutcomeGuardStep.OriginStepId),
                 guard.OriginStepId);
-            AddConstantInput(
+            StepInputs.AddConstantInput(
                 guardStep, typeof(UnmatchedOutcomeGuardStep), nameof(UnmatchedOutcomeGuardStep.OutcomeFromExpression),
                 guard.OutcomeFromExpression);
 
