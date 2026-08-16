@@ -126,6 +126,7 @@ public class SwitchyardDefinitionLoader
     private readonly IServiceProviderIsService _serviceProviderIsService;
     private readonly IStepShapeStrategy _foreachStrategy;
     private readonly IStepShapeStrategy _ifStrategy;
+    private readonly IStepShapeStrategy _whileStrategy;
     private readonly IStepShapeStrategy _schemaStrategy;
     private readonly IReadOnlyList<IStepShapeStrategy> _strategies;
 
@@ -201,10 +202,11 @@ public class SwitchyardDefinitionLoader
 
         _foreachStrategy = new ForeachStrategy(_stepTypes, _stepErrorPolicyStore, _schemaProvider, _serviceProviderIsService);
         _ifStrategy = new IfStrategy(_stepTypes, _stepErrorPolicyStore, _schemaProvider, _serviceProviderIsService);
+        _whileStrategy = new WhileStrategy(_stepTypes, _stepErrorPolicyStore, _schemaProvider, _serviceProviderIsService);
         _schemaStrategy = new SchemaStepStrategy(_stepTypes, _stepErrorPolicyStore, _schemaProvider, _serviceProviderIsService);
-        // Foreach/If FIRST -- order is the precedence; SchemaStepStrategy.Handles is always true, so
-        // it is the fallback for every step shape neither container strategy claims.
-        _strategies = new IStepShapeStrategy[] { _foreachStrategy, _ifStrategy, _schemaStrategy };
+        // Foreach/If/While FIRST -- order is the precedence; SchemaStepStrategy.Handles is always
+        // true, so it is the fallback for every step shape no container strategy claims.
+        _strategies = new IStepShapeStrategy[] { _foreachStrategy, _ifStrategy, _whileStrategy, _schemaStrategy };
     }
 
     private IStepShapeStrategy StrategyFor(StepDefinition step) => _strategies.First(s => s.Handles(step));
