@@ -128,6 +128,7 @@ public class SwitchyardDefinitionLoader
     private readonly IStepShapeStrategy _ifStrategy;
     private readonly IStepShapeStrategy _whileStrategy;
     private readonly IStepShapeStrategy _parallelStrategy;
+    private readonly IStepShapeStrategy _delayStrategy;
     private readonly IStepShapeStrategy _schemaStrategy;
     private readonly IReadOnlyList<IStepShapeStrategy> _strategies;
 
@@ -205,10 +206,14 @@ public class SwitchyardDefinitionLoader
         _ifStrategy = new IfStrategy(_stepTypes, _stepErrorPolicyStore, _schemaProvider, _serviceProviderIsService);
         _whileStrategy = new WhileStrategy(_stepTypes, _stepErrorPolicyStore, _schemaProvider, _serviceProviderIsService);
         _parallelStrategy = new ParallelStrategy(_stepTypes, _stepErrorPolicyStore, _schemaProvider, _serviceProviderIsService);
+        _delayStrategy = new DelayStrategy();
         _schemaStrategy = new SchemaStepStrategy(_stepTypes, _stepErrorPolicyStore, _schemaProvider, _serviceProviderIsService);
-        // Foreach/If/While/Parallel FIRST -- order is the precedence; SchemaStepStrategy.Handles is
-        // always true, so it is the fallback for every step shape no container strategy claims.
-        _strategies = new IStepShapeStrategy[] { _foreachStrategy, _ifStrategy, _whileStrategy, _parallelStrategy, _schemaStrategy };
+        // Foreach/If/While/Parallel/Delay FIRST -- order is the precedence; SchemaStepStrategy.Handles
+        // is always true, so it is the fallback for every step shape no other strategy claims.
+        _strategies = new IStepShapeStrategy[]
+        {
+            _foreachStrategy, _ifStrategy, _whileStrategy, _parallelStrategy, _delayStrategy, _schemaStrategy,
+        };
     }
 
     private IStepShapeStrategy StrategyFor(StepDefinition step) => _strategies.First(s => s.Handles(step));
