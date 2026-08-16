@@ -81,6 +81,20 @@ public abstract class SchemaStep<TInput, TOutput> : StepBodyAsync
     public string? OutcomeFrom { get; set; }
 
     /// <summary>
+    /// When true, <see cref="ReadInput"/> binds <typeparamref name="TInput"/> from the current
+    /// foreach item (<c>ctx.Item</c>, which must be a JObject) instead of the whole workflow document.
+    /// The loader sets this on foreach body steps; default false preserves all existing behavior.
+    /// </summary>
+    public bool BindsFromItem { get; set; }
+
+    /// <summary>
+    /// Where this step's output is written. Default <see cref="SchemaStepOutputMode.Document"/> is the
+    /// existing behavior. The loader sets <see cref="SchemaStepOutputMode.Discarded"/> on foreach body
+    /// steps (side-effect-only). See <see cref="SchemaStepOutputMode"/>.
+    /// </summary>
+    public SchemaStepOutputMode OutputMode { get; set; } = SchemaStepOutputMode.Document;
+
+    /// <summary>
     /// Typed step logic. <paramref name="input"/> is bound from the workflow data via
     /// <see cref="InputPath"/>, evaluated by <see cref="Binder"/>; the returned <typeparamref
     /// name="TOutput"/> is written back via <see cref="OutputPath"/>.
@@ -112,10 +126,21 @@ public abstract class SchemaStep<TInput, TOutput> : StepBodyAsync
 
     /// <summary>
     /// Writes <paramref name="output"/> into <paramref name="data"/>: merged at root when
-    /// <see cref="OutputPath"/> is null/empty, or set at that JSONPath location otherwise.
+    /// <see cref="OutputPath"/> is null/empty, or set at that JSONPath location otherwise. Gated on
+    /// <see cref="OutputMode"/> -- see that enum's remarks.
     /// </summary>
     protected virtual void WriteOutput(JObject data, TOutput output)
     {
+        switch (OutputMode)
+        {
+            case SchemaStepOutputMode.Discarded:
+                return;
+            case SchemaStepOutputMode.Collected:
+                throw new NotSupportedException(
+                    "SchemaStepOutputMode.Collected (per-item foreach write-back) is reserved for a " +
+                    "future version and is not implemented; the loader never sets it in v1.");
+        }
+
         if (string.IsNullOrEmpty(OutputPath))
         {
             data.Merge(JObject.FromObject(output!), new JsonMergeSettings
@@ -188,6 +213,24 @@ public abstract class SchemaStep<TInput, TOutput> : StepBodyAsync
         return new List<string>(segments);
     }
 
+    /// <summary>
+    /// Resolves the current foreach item (<c>ctx.Item</c>) as the read root for a body step with
+    /// <see cref="BindsFromItem"/> set. v1 foreach requires an array of objects for typed body
+    /// binding (the scalar-item constraint) -- anything else throws a clear diagnostic.
+    /// </summary>
+    private static JObject ResolveItemRoot(IStepExecutionContext ctx)
+    {
+        if (ctx.Item is JObject itemObject)
+        {
+            return itemObject;
+        }
+
+        throw new InvalidOperationException(
+            "A foreach body step binds from the current item, but the item was " +
+            $"'{ctx.Item?.GetType().FullName ?? "null"}', not a JObject. v1 foreach requires an array " +
+            "of objects for typed body binding (the scalar-item constraint).");
+    }
+
     public override async Task<ExecutionResult> RunAsync(IStepExecutionContext ctx)
     {
         if (ctx.Workflow.Data is not JObject data)
@@ -199,7 +242,8 @@ public abstract class SchemaStep<TInput, TOutput> : StepBodyAsync
                 $"'{ctx.Workflow.Data?.GetType().FullName ?? "null"}'.");
         }
 
-        var input = ReadInput(data);
+        var readRoot = BindsFromItem ? ResolveItemRoot(ctx) : data;
+        var input = ReadInput(readRoot);
         var output = await Execute(input, ctx);
         WriteOutput(data, output);
 
