@@ -5,7 +5,7 @@ using System.Linq;
 namespace Switchyard.Workflows.Loading;
 
 /// <summary>
-/// Fail-fast: a container (foreach/if/while) body step's routing must stay INSIDE its own
+/// Fail-fast: a container (foreach/if/while/recur) body step's routing must stay INSIDE its own
 /// container. Two directions, both undefined runtime behavior if left unvalidated (a pointer
 /// escaping/entering the container's child scope, since a body step lives in <c>Children</c>/the
 /// Do-list convention, not the flat top-level routing graph):
@@ -46,12 +46,12 @@ internal static class ContainerBodyRouting
 
         foreach (var top in parsed.Steps)
         {
-            if ((top.Foreach is null && top.If is null && top.While is null) || top.Do is not { Count: > 0 })
+            if ((top.Foreach is null && top.If is null && top.While is null && top.Recur is null) || top.Do is not { Count: > 0 })
             {
                 continue;
             }
 
-            var topKind = top.Foreach is not null ? "foreach" : top.If is not null ? "if" : "while";
+            var topKind = top.Foreach is not null ? "foreach" : top.If is not null ? "if" : top.While is not null ? "while" : "recur";
             var siblingIds = new HashSet<string>(top.Do.Select(b => b.Id), StringComparer.Ordinal);
             foreach (var bodyId in siblingIds)
             {
@@ -89,12 +89,12 @@ internal static class ContainerBodyRouting
         // (a) Body -> outside: each body step's `next`, if set, must stay within its own `do` list.
         foreach (var top in parsed.Steps)
         {
-            if ((top.Foreach is null && top.If is null && top.While is null) || top.Do is not { Count: > 0 })
+            if ((top.Foreach is null && top.If is null && top.While is null && top.Recur is null) || top.Do is not { Count: > 0 })
             {
                 continue;
             }
 
-            var kind = top.Foreach is not null ? "foreach" : top.If is not null ? "if" : "while";
+            var kind = top.Foreach is not null ? "foreach" : top.If is not null ? "if" : top.While is not null ? "while" : "recur";
 
             foreach (var bodyDef in top.Do)
             {

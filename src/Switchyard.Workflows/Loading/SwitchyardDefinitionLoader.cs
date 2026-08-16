@@ -129,6 +129,7 @@ public class SwitchyardDefinitionLoader
     private readonly IStepShapeStrategy _whileStrategy;
     private readonly IStepShapeStrategy _parallelStrategy;
     private readonly IStepShapeStrategy _delayStrategy;
+    private readonly IStepShapeStrategy _recurStrategy;
     private readonly IStepShapeStrategy _schemaStrategy;
     private readonly IReadOnlyList<IStepShapeStrategy> _strategies;
 
@@ -207,12 +208,13 @@ public class SwitchyardDefinitionLoader
         _whileStrategy = new WhileStrategy(_stepTypes, _stepErrorPolicyStore, _schemaProvider, _serviceProviderIsService);
         _parallelStrategy = new ParallelStrategy(_stepTypes, _stepErrorPolicyStore, _schemaProvider, _serviceProviderIsService);
         _delayStrategy = new DelayStrategy();
+        _recurStrategy = new RecurStrategy(_stepTypes, _stepErrorPolicyStore, _schemaProvider, _serviceProviderIsService);
         _schemaStrategy = new SchemaStepStrategy(_stepTypes, _stepErrorPolicyStore, _schemaProvider, _serviceProviderIsService);
-        // Foreach/If/While/Parallel/Delay FIRST -- order is the precedence; SchemaStepStrategy.Handles
+        // Foreach/If/While/Parallel/Delay/Recur FIRST -- order is the precedence; SchemaStepStrategy.Handles
         // is always true, so it is the fallback for every step shape no other strategy claims.
         _strategies = new IStepShapeStrategy[]
         {
-            _foreachStrategy, _ifStrategy, _whileStrategy, _parallelStrategy, _delayStrategy, _schemaStrategy,
+            _foreachStrategy, _ifStrategy, _whileStrategy, _parallelStrategy, _delayStrategy, _recurStrategy, _schemaStrategy,
         };
     }
 
