@@ -584,13 +584,17 @@ public class SwitchyardDefinitionLoader
     /// <item><description>
     /// <b>Body -&gt; outside.</b> A body step's <see cref="StepDefinition.Next"/>, if set, must name
     /// another step in the SAME <c>do</c> list. A body step's terminal step legitimately has no
-    /// <c>next</c> at all (it just ends the iteration) -- that is valid and not checked here.
+    /// <c>next</c> at all (it just ends the iteration) -- that is valid and not checked here. The same
+    /// applies to a body step's <see cref="OnErrorDefinition.CompensateWith"/> (via
+    /// <see cref="StepDefinition.OnError"/>) -- a fourth routing vector, structurally identical to
+    /// <c>next</c> for this purpose.
     /// </description></item>
     /// <item><description>
     /// <b>Outside -&gt; body.</b> No NON-foreach-body routing target -- any top-level step's
-    /// <see cref="StepDefinition.Next"/>, any <see cref="StepDefinition.Outcomes"/> value, or any
-    /// <see cref="StepDefinition.Default"/> -- may resolve to a body step id, for ANY foreach in the
-    /// workflow (not just the one the pointing step happens to be near).
+    /// <see cref="StepDefinition.Next"/>, any <see cref="StepDefinition.Outcomes"/> value, any
+    /// <see cref="StepDefinition.Default"/>, or any <see cref="OnErrorDefinition.CompensateWith"/> --
+    /// may resolve to a body step id, for ANY foreach in the workflow (not just the one the pointing
+    /// step happens to be near).
     /// </description></item>
     /// </list>
     /// Runs once, over the whole <paramref name="parsed"/> step tree, before any
@@ -653,6 +657,26 @@ public class SwitchyardDefinitionLoader
                         "step; routing out of the loop body is not supported.");
                 }
             }
+
+            // Same direction, fourth routing vector: a body step's onError.compensateWith, if set,
+            // must also stay within its own `do` list.
+            foreach (var bodyDef in top.Do)
+            {
+                var compensateWith = bodyDef.OnError?.CompensateWith;
+                if (string.IsNullOrEmpty(compensateWith))
+                {
+                    continue;
+                }
+
+                if (!siblingsByBodyId[bodyDef.Id].Contains(compensateWith))
+                {
+                    throw new InvalidOperationException(
+                        $"Workflow '{workflowId}': foreach body step '{bodyDef.Id}' declares " +
+                        $"onError.compensateWith '{compensateWith}', which is not another step within " +
+                        $"the same 'do' list (foreach '{top.Id}') -- a loop body step may only route to " +
+                        "a sibling body step; routing out of the loop body is not supported.");
+                }
+            }
         }
 
         // (b) Outside -> body: no top-level step's next/outcomes/default may resolve to a body id,
@@ -687,6 +711,15 @@ public class SwitchyardDefinitionLoader
                     $"Workflow '{workflowId}': step '{top.Id}' declares default '{top.Default}', " +
                     "which is a foreach loop body step -- routing into a loop body from outside it " +
                     "is not supported.");
+            }
+
+            var topCompensateWith = top.OnError?.CompensateWith;
+            if (!string.IsNullOrEmpty(topCompensateWith) && allBodyIds.Contains(topCompensateWith))
+            {
+                throw new InvalidOperationException(
+                    $"Workflow '{workflowId}': step '{top.Id}' declares onError.compensateWith " +
+                    $"'{topCompensateWith}', which is a foreach loop body step -- routing into a loop " +
+                    "body from outside it is not supported.");
             }
         }
     }

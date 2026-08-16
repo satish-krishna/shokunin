@@ -169,4 +169,48 @@ public class LoaderForeachValidationTests
         var act = () => BuildLoader().Load(json);
         act.Should().Throw<InvalidOperationException>().WithMessage("*'before'*outcome*'a'*'b'*loop body step*");
     }
+
+    // ------------------------------------------------------------------------------------------
+    // compensateWith fix: onError.compensateWith is a fourth routing vector, structurally
+    // identical to next/outcomes/default -- it must also stay inside the loop body boundary, in
+    // both directions.
+    // ------------------------------------------------------------------------------------------
+
+    [Fact]
+    public void Rejects_body_compensateWith_pointing_outside_its_do_list()
+    {
+        var json = """
+        {
+          "id": "wf", "version": 1,
+          "steps": [
+            {
+              "id": "loop", "stepType": "foreach", "foreach": "$.items",
+              "do": [ { "id": "b", "stepType": "RecordItemStep", "onError": { "behavior": "compensate", "compensateWith": "after" } } ]
+            },
+            { "id": "after", "stepType": "RecordItemStep" }
+          ]
+        }
+        """;
+        var act = () => BuildLoader().Load(json);
+        act.Should().Throw<InvalidOperationException>().WithMessage("*body step*'b'*compensateWith*'after'*same*do*");
+    }
+
+    [Fact]
+    public void Rejects_top_level_compensateWith_targeting_a_body_step()
+    {
+        var json = """
+        {
+          "id": "wf", "version": 1,
+          "steps": [
+            { "id": "before", "stepType": "RecordItemStep", "onError": { "behavior": "compensate", "compensateWith": "b" } },
+            {
+              "id": "loop", "stepType": "foreach", "foreach": "$.items",
+              "do": [ { "id": "b", "stepType": "RecordItemStep" } ]
+            }
+          ]
+        }
+        """;
+        var act = () => BuildLoader().Load(json);
+        act.Should().Throw<InvalidOperationException>().WithMessage("*'before'*compensateWith*'b'*loop body step*");
+    }
 }
