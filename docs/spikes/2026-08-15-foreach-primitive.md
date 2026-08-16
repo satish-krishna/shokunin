@@ -32,7 +32,7 @@ flowchart LR
 
 ## Parallel run and the shared-`JObject` risk (Task 2)
 
-With `RunParallel:true`, the external thread-safe sink recorded every item exactly once on every run — the stock primitive drops no items under parallel fan-out. Fan-out correctness of item execution is the primitive's job, and it held.
+With `RunParallel:true`, the external thread-safe sink recorded every item exactly once on every run.
 
 Safe concurrent mutation of a shared `JObject` is a separate question, and it is NOT guaranteed. The shared-`JObject` `seen` `JArray` survivor count was 5/5 across 6 local runs at n=5 items, so no data loss was observed — but the race is real by construction (unsynchronized `JArray.Add` from concurrent children). State plainly: **"not observed" is not "safe."** A real workflow that writes per-item results into the shared `JObject` under `RunParallel` needs per-item output isolation or a downstream merge — this is the fan-out/join-into-`JObject` risk noted in the design memory.
 
