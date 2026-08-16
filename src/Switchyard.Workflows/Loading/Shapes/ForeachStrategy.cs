@@ -35,10 +35,10 @@ internal sealed class ForeachStrategy(
 
     /// <summary>
     /// Reproduces <c>SwitchyardDefinitionLoader.Load</c>'s exact pre-Task-3 order: every
-    /// foreach container's own shape is validated as a pre-pass, BEFORE
-    /// <see cref="ValidateForeachBodyRouting"/> -- see that method's original remarks (preserved
-    /// below) for why a container that is itself malformed must be reported with its own
-    /// diagnostic, not shadowed by the body-routing check.
+    /// foreach container's own shape is validated as a pre-pass, BEFORE the cross-container
+    /// body-routing check (<see cref="ContainerBodyRouting.Validate"/>, now orchestrator-owned --
+    /// see <see cref="SwitchyardDefinitionLoader"/>'s remarks for why a container that is itself
+    /// malformed must be reported with its own diagnostic, not shadowed by the body-routing check).
     /// </summary>
     public void ValidateDefinition(LoadContext ctx)
     {
@@ -49,8 +49,6 @@ internal sealed class ForeachStrategy(
                 ValidateForeachShape(s, ctx.WorkflowId);
             }
         }
-
-        ValidateForeachBodyRouting(ctx.Parsed, ctx.WorkflowId);
     }
 
     public void Build(StepDefinition step, LoadContext ctx)
@@ -215,155 +213,6 @@ internal sealed class ForeachStrategy(
                     $"Workflow '{workflowId}': foreach body step '{bodyDef.Id}' declares 'outputPath' -- v1 " +
                     "loop bodies are side-effect-only and must not write output back into the document. " +
                     "('outputPath' on a body step is reserved for a future per-item write-back feature.)");
-            }
-        }
-    }
-
-    /// <summary>
-    /// Fail-fast: a foreach body step's routing must stay INSIDE its own loop. Two directions,
-    /// both undefined runtime behavior if left unvalidated (a pointer escaping/entering the
-    /// <see cref="Foreach"/> child scope, since a body step lives in <c>Children</c>/the Do-list
-    /// convention, not the flat top-level routing graph):
-    /// <list type="bullet">
-    /// <item><description>
-    /// <b>Body -&gt; outside.</b> A body step's <see cref="StepDefinition.Next"/>, if set, must name
-    /// another step in the SAME <c>do</c> list. A body step's terminal step legitimately has no
-    /// <c>next</c> at all (it just ends the iteration) -- that is valid and not checked here. The same
-    /// applies to a body step's <see cref="OnErrorDefinition.CompensateWith"/> (via
-    /// <see cref="StepDefinition.OnError"/>) -- a fourth routing vector, structurally identical to
-    /// <c>next</c> for this purpose.
-    /// </description></item>
-    /// <item><description>
-    /// <b>Outside -&gt; body.</b> No NON-foreach-body routing target -- any top-level step's
-    /// <see cref="StepDefinition.Next"/>, any <see cref="StepDefinition.Outcomes"/> value, any
-    /// <see cref="StepDefinition.Default"/>, or any <see cref="OnErrorDefinition.CompensateWith"/> --
-    /// may resolve to a body step id, for ANY foreach in the workflow (not just the one the pointing
-    /// step happens to be near).
-    /// </description></item>
-    /// </list>
-    /// Runs once, over the whole <paramref name="parsed"/> step tree, before any
-    /// <see cref="WorkflowStep"/> is built -- it needs the full picture (every foreach's <c>do</c>
-    /// list AND every top-level step's routing) up front, which no single per-container validation
-    /// (like <see cref="ValidateForeachShape"/>) has access to on its own. Nested foreach is already
-    /// rejected elsewhere (<see cref="ValidateForeachShape"/>), so a body step's own <c>do</c> is
-    /// never populated and this only ever walks one level deep.
-    /// </summary>
-    private static void ValidateForeachBodyRouting(SwitchyardDefinition parsed, string workflowId)
-    {
-        // id -> the set of sibling ids (including itself) in its own foreach's `do` list.
-        var siblingsByBodyId = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
-        // Every id that is a body step of ANY foreach in this workflow.
-        var allBodyIds = new HashSet<string>(StringComparer.Ordinal);
-
-        foreach (var top in parsed.Steps)
-        {
-            if (top.Foreach is null || top.Do is not { Count: > 0 })
-            {
-                continue;
-            }
-
-            var siblingIds = new HashSet<string>(top.Do.Select(b => b.Id), StringComparer.Ordinal);
-            foreach (var bodyId in siblingIds)
-            {
-                allBodyIds.Add(bodyId);
-                siblingsByBodyId[bodyId] = siblingIds;
-            }
-        }
-
-        if (allBodyIds.Count == 0)
-        {
-            // No foreach in this workflow at all -- nothing to validate.
-            return;
-        }
-
-        // (a) Body -> outside: each body step's `next`, if set, must stay within its own `do` list.
-        foreach (var top in parsed.Steps)
-        {
-            if (top.Foreach is null || top.Do is not { Count: > 0 })
-            {
-                continue;
-            }
-
-            foreach (var bodyDef in top.Do)
-            {
-                if (string.IsNullOrEmpty(bodyDef.Next))
-                {
-                    // No `next` on a body step is valid -- it just ends the iteration.
-                    continue;
-                }
-
-                if (!siblingsByBodyId[bodyDef.Id].Contains(bodyDef.Next))
-                {
-                    throw new InvalidOperationException(
-                        $"Workflow '{workflowId}': foreach body step '{bodyDef.Id}' declares next " +
-                        $"'{bodyDef.Next}', which is not another step within the same 'do' list " +
-                        $"(foreach '{top.Id}') -- a loop body step may only route to a sibling body " +
-                        "step; routing out of the loop body is not supported.");
-                }
-            }
-
-            // Same direction, fourth routing vector: a body step's onError.compensateWith, if set,
-            // must also stay within its own `do` list.
-            foreach (var bodyDef in top.Do)
-            {
-                var compensateWith = bodyDef.OnError?.CompensateWith;
-                if (string.IsNullOrEmpty(compensateWith))
-                {
-                    continue;
-                }
-
-                if (!siblingsByBodyId[bodyDef.Id].Contains(compensateWith))
-                {
-                    throw new InvalidOperationException(
-                        $"Workflow '{workflowId}': foreach body step '{bodyDef.Id}' declares " +
-                        $"onError.compensateWith '{compensateWith}', which is not another step within " +
-                        $"the same 'do' list (foreach '{top.Id}') -- a loop body step may only route to " +
-                        "a sibling body step; routing out of the loop body is not supported.");
-                }
-            }
-        }
-
-        // (b) Outside -> body: no top-level step's next/outcomes/default may resolve to a body id,
-        // for ANY foreach in the workflow.
-        foreach (var top in parsed.Steps)
-        {
-            if (!string.IsNullOrEmpty(top.Next) && allBodyIds.Contains(top.Next))
-            {
-                throw new InvalidOperationException(
-                    $"Workflow '{workflowId}': step '{top.Id}' declares next '{top.Next}', which is a " +
-                    "foreach loop body step -- routing into a loop body from outside it is not " +
-                    "supported.");
-            }
-
-            if (top.Outcomes is { Count: > 0 })
-            {
-                foreach (var (matchValue, targetStepId) in top.Outcomes)
-                {
-                    if (allBodyIds.Contains(targetStepId))
-                    {
-                        throw new InvalidOperationException(
-                            $"Workflow '{workflowId}': step '{top.Id}' declares outcome " +
-                            $"'{matchValue}' -> '{targetStepId}', which is a foreach loop body step " +
-                            "-- routing into a loop body from outside it is not supported.");
-                    }
-                }
-            }
-
-            if (!string.IsNullOrEmpty(top.Default) && allBodyIds.Contains(top.Default))
-            {
-                throw new InvalidOperationException(
-                    $"Workflow '{workflowId}': step '{top.Id}' declares default '{top.Default}', " +
-                    "which is a foreach loop body step -- routing into a loop body from outside it " +
-                    "is not supported.");
-            }
-
-            var topCompensateWith = top.OnError?.CompensateWith;
-            if (!string.IsNullOrEmpty(topCompensateWith) && allBodyIds.Contains(topCompensateWith))
-            {
-                throw new InvalidOperationException(
-                    $"Workflow '{workflowId}': step '{top.Id}' declares onError.compensateWith " +
-                    $"'{topCompensateWith}', which is a foreach loop body step -- routing into a loop " +
-                    "body from outside it is not supported.");
             }
         }
     }
