@@ -126,6 +126,7 @@ public class SwitchyardDefinitionLoader
     private readonly IServiceProviderIsService _serviceProviderIsService;
     private readonly IStepShapeStrategy _foreachStrategy;
     private readonly IStepShapeStrategy _schemaStrategy;
+    private readonly IReadOnlyList<IStepShapeStrategy> _strategies;
 
     /// <summary>
     /// <paramref name="stepErrorPolicyStore"/> is REQUIRED, not optional -- the engine-enforced
@@ -199,7 +200,12 @@ public class SwitchyardDefinitionLoader
 
         _foreachStrategy = new ForeachStrategy(_stepTypes, _stepErrorPolicyStore, _schemaProvider, _serviceProviderIsService);
         _schemaStrategy = new SchemaStepStrategy(_stepTypes, _stepErrorPolicyStore, _schemaProvider, _serviceProviderIsService);
+        // Foreach FIRST -- order is the precedence; SchemaStepStrategy.Handles is always true, so it
+        // is the fallback for every step shape the foreach strategy does not claim.
+        _strategies = new IStepShapeStrategy[] { _foreachStrategy, _schemaStrategy };
     }
+
+    private IStepShapeStrategy StrategyFor(StepDefinition step) => _strategies.First(s => s.Handles(step));
 
     /// <summary>
     /// Parses <paramref name="json"/> (v1 envelope; leaf and branching steps) and builds a
@@ -249,7 +255,8 @@ public class SwitchyardDefinitionLoader
         }
 
         // Flatten to id order: each top-level step, and -- immediately after a foreach container --
-        // its body steps. This gives every step (top-level and body) a sequential int id in the flat
+        // its body steps (StrategyFor(top).ChildSteps(top); a plain schema step's ChildSteps is
+        // always empty). This gives every step (top-level and body) a sequential int id in the flat
         // WorkflowDefinition.Steps space, keeps a foreach container's first body at container.Id + 1
         // (workflow-core's own Do convention), and lets body-internal `next` resolve through one map.
         // The first step (index 0 of the flattened list) is the entry point and therefore already
@@ -258,13 +265,7 @@ public class SwitchyardDefinitionLoader
         foreach (var top in parsed.Steps)
         {
             flat.Add(top);
-            if (top.Foreach is not null)
-            {
-                foreach (var body in top.Do ?? new List<StepDefinition>())
-                {
-                    flat.Add(body);
-                }
-            }
+            flat.AddRange(StrategyFor(top).ChildSteps(top));
         }
 
         var idsByStringId = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -308,31 +309,25 @@ public class SwitchyardDefinitionLoader
             Parsed = parsed,
         };
 
-        // Every foreach container's own shape is validated as a pre-pass, BEFORE
-        // body-routing -- so a container that is itself malformed (e.g. also declares 'outcomes',
-        // which ValidateForeachShape rejects outright as "a container, not a branch point") is
-        // reported with that specific diagnostic, not shadowed by the body-routing check noticing
-        // that one of its (invalid) outcome targets happens to be a body id. ValidateForeachShape
-        // runs again per-container inside ForeachStrategy.Build during the main build loop below --
-        // redundant but harmless (pure validation, no side effects); this pre-pass only exists to
-        // establish precedence, not to replace that call. Body routing needs the whole `parsed` step
-        // tree, not just one container -- see ForeachStrategy's own remarks for why a pointer
-        // escaping/entering the Foreach child scope is undefined runtime behavior otherwise. Both run
-        // once, up front, before any WorkflowStep is built. SchemaStepStrategy's is a no-op --
-        // called for symmetry.
-        _foreachStrategy.ValidateDefinition(ctx);
-        _schemaStrategy.ValidateDefinition(ctx);
-
-        foreach (var stepDefinition in parsed.Steps)
+        // Every strategy's ValidateDefinition runs as a pre-pass, in _strategies order (foreach
+        // first), BEFORE any WorkflowStep is built. For ForeachStrategy this validates every
+        // container's own shape (e.g. also declaring 'outcomes', which it rejects outright as "a
+        // container, not a branch point") and body routing across the whole `parsed` step tree --
+        // see ForeachStrategy.ValidateDefinition's own remarks for why a container that is itself
+        // malformed must be reported with its own diagnostic, not shadowed by the body-routing check,
+        // and why a pointer escaping/entering the Foreach child scope is undefined runtime behavior
+        // otherwise. ForeachStrategy's shape check runs again per-container inside its own Build
+        // during the main build loop below -- redundant but harmless (pure validation, no side
+        // effects); this pre-pass only exists to establish precedence, not to replace that call.
+        // SchemaStepStrategy's ValidateDefinition is a no-op -- called for symmetry.
+        foreach (var strategy in _strategies)
         {
-            if (stepDefinition.Foreach is not null)
-            {
-                _foreachStrategy.Build(stepDefinition, ctx);
-            }
-            else
-            {
-                _schemaStrategy.Build(stepDefinition, ctx);
-            }
+            strategy.ValidateDefinition(ctx);
+        }
+
+        foreach (var step in parsed.Steps)
+        {
+            StrategyFor(step).Build(step, ctx);
         }
 
         AppendUnmatchedOutcomeGuards(definition, pendingGuards, parsed.Id);
