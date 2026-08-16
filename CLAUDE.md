@@ -10,7 +10,7 @@ A schema-driven orchestration engine library built on **unmodified workflow-core
 
 Load the deeper doc only when the task calls for it — do not front-load them all.
 
-- **Before changing or extending the architecture** → `docs/adr/` (0000-0009). The settled, load-bearing decisions. Read the relevant one before reopening a question it already answers; if you genuinely disagree, write a superseding ADR rather than quietly diverging.
+- **Before changing or extending the architecture** → `docs/adr/` (0000-0011). The settled, load-bearing decisions. Read the relevant one before reopening a question it already answers; if you genuinely disagree, write a superseding ADR rather than quietly diverging.
 - **Before wiring a host, or answering "how do I consume this"** → `NOTES.md`. The registration and wiring contract, the DI-primary step-construction model, and the footguns it closes.
 - **Before planning new capabilities or asking "what's next"** → `ROADMAP.md`. The committed follow-ons and the (not-yet-built) service phase.
 - **Before touching branching, routing, or `maxRetries`** → this code rides on decompiled workflow-core internals with silent-failure traps: string→int `NextStep` (the string next-id is ignored at runtime), `Id==0` genesis, null-matching outcomes, and native retry being uncapped. ADR-0007 and ADR-0009 document them. Change it without reading them and you reintroduce silent stalls or unbounded retries.
