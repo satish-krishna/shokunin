@@ -56,6 +56,46 @@ public partial class ProgrammaticForEachTests
         }
     }
 
+    [Fact]
+    public async Task Parallel_foreach_runs_every_item_and_reveals_jobject_mutation_behavior()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddWorkflow(o => o.UsePollInterval(TimeSpan.FromMilliseconds(100)));
+        var sink = new ListItemSink();
+        services.AddSingleton<IItemSink>(sink);
+        services.AddTransient<JObjectMutatingProbe>();
+        services.AddTransient<AfterLoopStep>();
+
+        var provider = services.BuildServiceProvider();
+        var host = provider.GetRequiredService<IWorkflowHost>();
+        var registry = provider.GetRequiredService<IWorkflowRegistry>();
+        var persistence = provider.GetRequiredService<IPersistenceProvider>();
+
+        var id = "programmatic-foreach-parallel";
+        registry.RegisterWorkflow(
+            BuildForEachDefinition<JObjectMutatingProbe>(id, new JmesPathBinder(), runParallel: true, "items"));
+
+        host.Start();
+        try
+        {
+            var data = new JObject { ["items"] = new JArray("a", "b", "c", "d", "e"), ["seen"] = new JArray() };
+            var workflowId = await host.StartWorkflow(id, data);
+            var instance = await WaitForCompletionOrTimeout(persistence, workflowId, TimeSpan.FromSeconds(15));
+
+            instance.Status.Should().Be(WorkflowStatus.Complete);
+            // Reliable, external, thread-safe: every item's body ran exactly once regardless of fan-out.
+            sink.Recorded.Where(x => x as string != "__after__").Should().HaveCount(5);
+            // Finding (NOT a correctness gate): record how many writes survived the shared-JObject race.
+            var seen = ((JObject)instance.Data)["seen"]!.Value<JArray>()!;
+            System.Console.WriteLine($"[spike] parallel JObject 'seen' survivors: {seen.Count}/5");
+        }
+        finally
+        {
+            host.Stop();
+        }
+    }
+
     private static async Task<WorkflowInstance> WaitForCompletionOrTimeout(
         IPersistenceProvider persistence, string workflowId, TimeSpan timeout)
     {
@@ -96,6 +136,20 @@ public sealed class ForEachItemProbe : StepBodyAsync
     }
 }
 
+public sealed class JObjectMutatingProbe : StepBodyAsync
+{
+    private readonly IItemSink _sink;
+    public JObjectMutatingProbe(IItemSink sink) => _sink = sink;
+    public override Task<ExecutionResult> RunAsync(IStepExecutionContext context)
+    {
+        _sink.Record(context.Item);                                  // reliable: external, thread-safe sink
+        var data = (JObject)context.Workflow.Data;
+        ((JArray)data["seen"]!).Add(                                 // deliberately race-prone: shared JObject
+            context.Item is JToken t ? t.DeepClone() : new JValue(context.Item));
+        return Task.FromResult(ExecutionResult.Next());
+    }
+}
+
 public sealed class AfterLoopStep : StepBodyAsync
 {
     private readonly IItemSink _sink;
@@ -113,7 +167,12 @@ public partial class ProgrammaticForEachTests
     // NOT a Dynamic-LINQ property expression. If any public API rejects this multi-node source lambda,
     // THIS is the wall — record which call threw in the findings note.
     private static WorkflowDefinition BuildForEachDefinition(
+        string id, IPathBinder binder, bool runParallel, string collectionExpression) =>
+        BuildForEachDefinition<ForEachItemProbe>(id, binder, runParallel, collectionExpression);
+
+    private static WorkflowDefinition BuildForEachDefinition<TProbe>(
         string id, IPathBinder binder, bool runParallel, string collectionExpression)
+        where TProbe : IStepBody
     {
         var definition = new WorkflowDefinition { Id = id, Version = 1, DataType = typeof(JObject) };
 
@@ -141,7 +200,13 @@ public partial class ProgrammaticForEachTests
             ExternalNextStepId = "After",
         });
 
-        var probe = new WorkflowStep<ForEachItemProbe> { Id = 1, Name = "Probe", ExternalId = "Probe" };
+        // Mirrors SwitchyardDefinitionLoader.BuildStep: the body step type is only known at runtime,
+        // so the closed WorkflowStep<TProbe> is built via reflection rather than a compile-time generic.
+        var probeType = typeof(WorkflowStep<>).MakeGenericType(typeof(TProbe));
+        var probe = (WorkflowStep)Activator.CreateInstance(probeType)!;
+        probe.Id = 1;
+        probe.Name = "Probe";
+        probe.ExternalId = "Probe";
         var after = new WorkflowStep<AfterLoopStep> { Id = 2, Name = "After", ExternalId = "After" };
 
         definition.Steps.Add(foreachStep);
