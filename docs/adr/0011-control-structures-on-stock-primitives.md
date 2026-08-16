@@ -16,6 +16,20 @@ Common shape: a `WorkflowStep<TPrimitive>` whose `Children` name each body's fir
 
 **Fan-out is the same `ExecutionResult.Branch` mechanism, differing only in where multiplicity lives** (verified against `v3.14.0`, `ExecutionResultProcessor` spawns a pointer per branchValue × child): `foreach` is N items × 1 child (per-item), `parallel` is 1 item × N children (a `Sequence` with N `Children`, one per branch). No custom fan-out plumbing.
 
+Both shapes reach N concurrent pointers through the identical `|branchValues| × |Children|` product — the multiplicity just sits on opposite factors:
+
+```mermaid
+flowchart TB
+    subgraph FE["foreach — N items x 1 child"]
+        FC["Foreach container"] -->|"Branch: values = the N items"| FV["branchValues = [i0 .. iN-1]  (N)"]
+        FV -->|"x Children = [body first step]  (1)"| FP["N pointers: one per item -> the single body"]
+    end
+    subgraph PA["parallel — 1 item x N children"]
+        PC["Sequence container"] -->|"Branch: values = [single item]"| PV["branchValues = [item]  (1)"]
+        PV -->|"x Children = [branch0 .. branchN-1 first steps]  (N)"| PP["N pointers: the one value -> each branch"]
+    end
+```
+
 **Body contracts differ by shape, and the difference is deliberate, not incidental** — driven by what shares the one `Data` JObject:
 
 - `SchemaStep` carries two orthogonal knobs: `BindsFromItem` (read input from `ctx.Item` vs `Data`) and an `OutputMode` enum (`Document`/`Discarded`, reserved `Collected`). Kept SEPARATE so per-item write-back is a purely additive future sink (`Collected`), never a reversal of a v1 coupling.
