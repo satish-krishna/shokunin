@@ -20,8 +20,8 @@ using Xunit;
 namespace Switchyard.Workflows.Tests;
 
 /// <summary>
-/// Tests for <see cref="SwitchyardDefinitionLoader"/> -- the custom JSON loader that
-/// REPLACES <c>WorkflowCore.DSL</c> for leaf (non-branching) workflows. Proves the loader parses a
+/// Tests for <see cref="SwitchyardDefinitionLoader"/> -- the custom JSON loader that replaced the
+/// former <c>WorkflowCore.DSL</c> package for leaf (non-branching) workflows. Proves the loader parses a
 /// v1 JSON envelope, resolves each <c>stepType</c> via <see cref="IStepTypeRegistry"/>, builds a
 /// registrable <see cref="WorkflowDefinition"/> entirely from public workflow-core model types (no
 /// DSL, no dynamic-LINQ, no quoted-string Inputs), and that the resulting definition runs to

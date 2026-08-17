@@ -20,8 +20,8 @@ namespace Switchyard.Workflows.Loading;
 /// <summary>
 /// Parses the v1 JSON workflow-definition format (leaf routing and branching) into a registrable
 /// <see cref="WorkflowDefinition"/>, entirely via public workflow-core model types. This
-/// is the custom loader that REPLACES <c>WorkflowCore.DSL</c>: NO <c>WorkflowCore.DSL</c>, NO
-/// <c>System.Linq.Dynamic.Core</c>, NO dynamic-LINQ, NO quoted-string Inputs anywhere in this class
+/// is the custom loader that replaced the former <c>WorkflowCore.DSL</c> package (now removed
+/// entirely from the solution): NO dynamic-LINQ, NO quoted-string Inputs anywhere in this class
 /// (ADR-0004). <c>inputPath</c>/<c>outputPath</c> are carried onto each freshly DI-constructed
 /// <c>SchemaStep</c> body as PLAIN CONSTANT string values via workflow-core's own setter-delegate
 /// <c>Inputs</c> mechanism (<see cref="MemberMapParameter"/>) -- the exact mechanism the fluent

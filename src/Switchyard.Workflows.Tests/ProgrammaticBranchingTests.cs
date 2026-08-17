@@ -12,7 +12,7 @@ namespace Switchyard.Workflows.Tests;
 
 /// <summary>
 /// Proves that a <see cref="WorkflowDefinition"/>
-/// can be hand-built entirely in code — no <c>WorkflowCore.DSL</c>, no <c>IWorkflowBuilder</c> fluent
+/// can be hand-built entirely in code — no <c>WorkflowCore.DSL</c> (removed from the solution), no <c>IWorkflowBuilder</c> fluent
 /// API — and that workflow-core's NATIVE <c>WorkflowStep.Outcomes</c> branching mechanism routes an
 /// instance to the correct next step based on the <c>ExecutionResult.OutcomeValue</c> a step returns.
 ///
@@ -136,7 +136,7 @@ public class ProgrammaticBranchingTests
 
     /// <summary>
     /// Builds the definition entirely via public workflow-core model types — no
-    /// <c>IWorkflowBuilder</c>, no JSON, no <see cref="WorkflowCore.DSL"/>.
+    /// <c>IWorkflowBuilder</c>, no JSON, no <c>WorkflowCore.DSL</c>.
     /// </summary>
     private static WorkflowDefinition BuildDefinition(string id)
     {
