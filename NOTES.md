@@ -55,13 +55,13 @@ Inside `do`, a body step's `inputPath` binds against **the current item, not the
 
 Bodies are **leaf-only and side-effect-only in v1**: no `outputPath` (the loader sets `OutputMode = Discarded`, so a body step's output is never written back into the shared document — the race that would otherwise appear under `runParallel: true`, since every iteration shares one `Data` JObject and only `ctx.Item` is per-iteration-isolated), and no `outcomes`/`outcomeFrom` (no branching inside a loop body) or nested `foreach`.
 
-## Coexist-separate bridge
+## DSL removal
 
-`WorkflowCore.DSL` remains present (running under the 1.6.0 override) as a bridge until the custom loader fully supersedes it. The v1 custom format covers leaf routing, branching, error handling, and `foreach` (see above); `if`/`while`/`parallel` are not yet covered and still belong to the DSL for now.
+`WorkflowCore.DSL` has been removed from the solution entirely — no package reference, no coexisting bridge, and the 1.6.0 `System.Linq.Dynamic.Core` override it required is gone too. The custom loader now covers leaf routing, branching, error handling, `foreach`, `if`, `while`, `parallel`, and the timer primitives (`delay`/`recur`/`schedule`) — see above and `ROADMAP.md` for what shipped and when.
 
 ## Committed follow-ons (not in v1)
 
-- **Remaining control structures** (`if` / `while` / `parallel` — `foreach` is now loader-covered, see above) reimplemented on the JSONPath/JMESPath binding model, then drop the DSL entirely — one expression model. Keeping the DSL for control flow would drag its separate dynamic-LINQ binder back in, which is exactly the awkwardness this engine removes.
+- ~~**Remaining control structures** (`if` / `while` / `parallel`)~~ — done: reimplemented on the JSONPath/JMESPath binding model, and `WorkflowCore.DSL` is now deleted from the solution (one expression model, no dynamic-LINQ binder to drag back in). See `ROADMAP.md`.
 - **Saga / compensation blocks** (multi-step) — v1 supports a single `compensateWith` step only.
 - **Full path-vs-schema compatibility** — v1 validates `outputPath` syntax only and does not validate `inputPath` at all (no tractable path-into-schema API yet); the check is partial and documented as such.
 - **Numeric-enum routing** — v1 requires string-serialized routing enums (`StringEnumConverter`) and rejects numeric-serialized routing enums at load; reconciling numeric enums is deferred.

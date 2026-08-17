@@ -195,7 +195,7 @@ public class ProgrammaticBranchingTests
 
 /// <summary>
 /// The workflow's data object. Doubles as the "probe" — steps record what ran by mutating it
-/// directly, mirroring the pattern <see cref="DslCompatTests.TrivialLeafStep"/> uses with a JObject.
+/// directly, mirroring the earlier DSL-compat leaf-step pattern that used a JObject.
 /// Must be a reference type with a public parameterless constructor per <c>IWorkflowHost.StartWorkflow&lt;TData&gt;</c>'s
 /// <c>where TData : class, new()</c> constraint.
 /// </summary>

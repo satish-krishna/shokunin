@@ -8,13 +8,13 @@ A schema-driven JSON workflow format on unmodified workflow-core 3.14.0, with a 
 
 ## 2. Scope
 
-In v1: the JSON format (workflow envelope + leaf steps + branching + error-handling behaviors), the loader mapping to `WorkflowDefinition` with delegate Inputs and native `Outcomes` routing, load-time validation, and a runtime unmatched-outcome policy. The consuming project also overrides `System.Linq.Dynamic.Core` to 1.6.0 (kills CVE-2024-51417 while `WorkflowCore.DSL` remains for control structures) — see ADR-0004.
+In v1: the JSON format (workflow envelope + leaf steps + branching + error-handling behaviors), the loader mapping to `WorkflowDefinition` with delegate Inputs and native `Outcomes` routing, load-time validation, and a runtime unmatched-outcome policy. The consuming project overrode `System.Linq.Dynamic.Core` to 1.6.0 to kill CVE-2024-51417 while `WorkflowCore.DSL` was still in the solution — see ADR-0004; both the DSL package and that override have since been removed.
 
-Out of v1 (committed follow-ons, tracked in `ROADMAP.md`): control structures (`If`/`While`/`ForEach`/`Parallel`) and multi-step saga/compensation blocks — until the loader owns those, they are authored in `WorkflowCore.DSL`, and once it does, the DSL (and the 1.6.0 override) is dropped for one expression model. Event-triggered workflows, lifecycle expansion, and YAML are also out.
+Out of v1 (committed follow-ons, tracked in `ROADMAP.md`): multi-step saga/compensation blocks. The control structures (`If`/`While`/`ForEach`/`Parallel`) and the timer primitives (`delay`/`recur`/`schedule`) once deferred here have since landed on the loader, and `WorkflowCore.DSL` has been deleted from the solution entirely — one expression model, no DSL. Event-triggered workflows, lifecycle expansion, and YAML are also out.
 
-## 3. Coexistence (v1 bridge)
+## 3. Coexistence (removed)
 
-Coexist-separate: a given workflow is authored in *either* the schema-binding format *or* the `WorkflowCore.DSL` format, never mixed, and both register with the same `IWorkflowHost`. Need a control structure in v1? Author that workflow in the DSL. The bridge is temporary (see §2 and `ROADMAP.md`).
+This section described the v1-era coexist-separate bridge — a given workflow authored in *either* the schema-binding format *or* the `WorkflowCore.DSL` format, never mixed, both registered with the same `IWorkflowHost`. It no longer applies: `WorkflowCore.DSL` has been deleted, so the custom loader is now the only path from a JSON workflow definition to a `WorkflowDefinition` (see §2 and `ROADMAP.md`).
 
 ## 4. The v1 format
 
