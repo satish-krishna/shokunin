@@ -122,7 +122,7 @@ public class LoaderRecurTests
             "do": [ { "id": "b", "stepType": "noop" } ] } ] }
         """;
         var act = () => TimerTestHarness.BuildLoader().Load(json);
-        act.Should().Throw<InvalidOperationException>().WithMessage("*'before'*next*'b'*recur loop body step*");
+        act.Should().Throw<InvalidOperationException>().WithMessage("*'before'*next*'b'*recur body step*");
     }
 
     // ------------------------------------------------------------------------------------------

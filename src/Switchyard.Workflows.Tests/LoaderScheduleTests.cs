@@ -110,7 +110,7 @@ public class LoaderScheduleTests
             "do": [ { "id": "b", "stepType": "noop" } ] } ] }
         """;
         var act = () => TimerTestHarness.BuildLoader().Load(json);
-        act.Should().Throw<InvalidOperationException>().WithMessage("*'before'*next*'b'*schedule loop body step*");
+        act.Should().Throw<InvalidOperationException>().WithMessage("*'before'*next*'b'*schedule body step*");
     }
 
     // ------------------------------------------------------------------------------------------

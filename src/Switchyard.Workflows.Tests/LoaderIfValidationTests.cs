@@ -135,6 +135,6 @@ public class LoaderIfValidationTests
         }
         """;
         var act = () => BuildLoader().Load(json);
-        act.Should().Throw<InvalidOperationException>().WithMessage("*'before'*next*'b'*if loop body step*");
+        act.Should().Throw<InvalidOperationException>().WithMessage("*'before'*next*'b'*if body step*");
     }
 }

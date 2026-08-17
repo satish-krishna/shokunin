@@ -211,7 +211,7 @@ public class LoaderWhileTests
         var loader = BuildLoader(BuildProvider(),
             ("IncrementCountStep", typeof(IncrementCountStep)), ("AfterLoopStep", typeof(AfterLoopStep)));
         var act = () => loader.Load(json);
-        act.Should().Throw<InvalidOperationException>().WithMessage("*routing out of the loop body is not supported*");
+        act.Should().Throw<InvalidOperationException>().WithMessage("*routing out of the body is not supported*");
     }
 
     /// <summary>

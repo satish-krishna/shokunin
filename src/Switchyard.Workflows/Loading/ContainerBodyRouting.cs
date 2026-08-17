@@ -109,8 +109,8 @@ internal static class ContainerBodyRouting
                     throw new InvalidOperationException(
                         $"Workflow '{workflowId}': {kind} body step '{bodyDef.Id}' declares next " +
                         $"'{bodyDef.Next}', which is not another step within the same 'do' list " +
-                        $"({kind} '{top.Id}') -- a loop body step may only route to a sibling body " +
-                        "step; routing out of the loop body is not supported.");
+                        $"({kind} '{top.Id}') -- a body step may only route to a sibling body " +
+                        "step; routing out of the body is not supported.");
                 }
             }
 
@@ -129,15 +129,16 @@ internal static class ContainerBodyRouting
                     throw new InvalidOperationException(
                         $"Workflow '{workflowId}': {kind} body step '{bodyDef.Id}' declares " +
                         $"onError.compensateWith '{compensateWith}', which is not another step within " +
-                        $"the same 'do' list ({kind} '{top.Id}') -- a loop body step may only route to " +
-                        "a sibling body step; routing out of the loop body is not supported.");
+                        $"the same 'do' list ({kind} '{top.Id}') -- a body step may only route to " +
+                        "a sibling body step; routing out of the body is not supported.");
                 }
             }
         }
 
         // (a, continued) Body -> outside, parallel branches: each branch step's next/
         // onError.compensateWith, if set, must stay within its own branch. BRANCH-phrased
-        // messages (not the "do list"/"loop body" wording -- that stays exclusive to foreach/if/while).
+        // messages (not the "do list"/"body step" wording -- that stays exclusive to the
+        // foreach/if/while/recur/schedule container kinds).
         foreach (var top in parsed.Steps)
         {
             if (top.Branches is not { Count: > 0 })
@@ -211,11 +212,12 @@ internal static class ContainerBodyRouting
     }
 
     // Kind-aware "outside -> body" message: parallel branch steps get branch-phrased wording;
-    // foreach/if/while body steps get the (byte-identical to pre-parallel) loop-body wording.
+    // every other container kind's body steps get kind-neutral "body step" wording -- accurate for
+    // both genuine loops (foreach/while/recur) and non-loop containers (if/schedule) alike.
     private static string IntoBodyMessage(string workflowId, string pointingStepId, string vector, string targetId, string kind) =>
         kind == "parallel"
             ? $"Workflow '{workflowId}': step '{pointingStepId}' declares {vector} '{targetId}', which is a " +
               "parallel branch step -- routing into a parallel branch from outside it is not supported."
             : $"Workflow '{workflowId}': step '{pointingStepId}' declares {vector} '{targetId}', which is a " +
-              $"{kind} loop body step -- routing into a loop body from outside it is not supported.";
+              $"{kind} body step -- routing into a {kind} body from outside it is not supported.";
 }
