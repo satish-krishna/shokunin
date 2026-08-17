@@ -270,6 +270,13 @@ public class SwitchyardDefinitionLoader
                 $"Workflow '{parsed.Id}' declares inputLanguage '{parsed.InputLanguage}': {ex.Message}", ex);
         }
 
+        // Shape-marker exclusivity (ShapeMarkerValidation) runs FIRST, before StrategyFor is ever
+        // called (including here, in the very next block) -- StrategyFor's own
+        // `_strategies.First(Handles)` is exactly the silent first-wins pick this check exists to
+        // preempt, so it must run ahead of the flatten loop below, not merely ahead of each
+        // strategy's own ValidateDefinition/Build.
+        ShapeMarkerValidation.Validate(parsed, parsed.Id);
+
         // Flatten to id order: each top-level step, and -- immediately after a foreach container --
         // its body steps (StrategyFor(top).ChildSteps(top); a plain schema step's ChildSteps is
         // always empty). This gives every step (top-level and body) a sequential int id in the flat
