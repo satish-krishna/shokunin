@@ -24,11 +24,28 @@ namespace Switchyard.Workflows.Loading;
 /// Runs BEFORE <see cref="SwitchyardDefinitionLoader.Load"/> ever calls
 /// <c>StrategyFor</c>/<c>_strategies.First(Handles)</c> (i.e. before the flat id list is even built) --
 /// the ambiguous first-wins pick happens at that very first call, so this check must run ahead of it,
-/// not merely ahead of each strategy's own <c>ValidateDefinition</c>/<c>Build</c>. Walks the WHOLE
-/// parsed step tree (top-level steps, plus every container's <c>do</c>/<c>branches</c> body steps,
-/// recursively) rather than top-level steps only, since a body step is exactly as vulnerable to the
-/// same silent first-wins dispatch as a top-level one -- <c>StrategyFor</c> is called uniformly for
-/// every flattened step, body or not.
+/// not merely ahead of each strategy's own <c>ValidateDefinition</c>/<c>Build</c>.
+/// <para>
+/// Walks the WHOLE parsed step tree (top-level steps, plus every container's <c>do</c>/<c>branches</c>
+/// body steps, recursively) -- NOT because <c>StrategyFor</c> is ever called on a body step (it isn't:
+/// <see cref="SwitchyardDefinitionLoader.Load"/>'s build loop, <c>foreach (var step in parsed.Steps)
+/// StrategyFor(step).Build(step, ctx)</c>, iterates only TOP-LEVEL <c>parsed.Steps</c>; every strategy
+/// builds its OWN body/branch steps directly via <see cref="SchemaStepBuilder.BuildStep"/>, bypassing
+/// strategy dispatch entirely). The real reason to recurse: a BODY step can just as easily declare
+/// two-or-more markers, and the existing per-strategy body/branch checks that reject a single
+/// disallowed marker are inconsistent and incomplete, not a safety net this check can rely on --
+/// <see cref="Shapes.ForeachStrategy"/>'s body check looks only at <c>Foreach</c>;
+/// <see cref="Shapes.IfStrategy"/>/<see cref="Shapes.WhileStrategy"/> look at
+/// <c>Foreach</c>/<c>If</c>/<c>While</c>; <see cref="Shapes.RecurStrategy"/> adds <c>Recur</c>;
+/// <see cref="Shapes.ScheduleStrategy"/> adds <c>Schedule</c>; and NONE of them look at <c>Delay</c> on
+/// a body step (nor at <c>Branches</c>, other than <see cref="Shapes.ParallelStrategy"/>'s own
+/// nested-container check on ITS OWN branch steps). Recursing this check into every container's
+/// body/branch list closes that gap uniformly: it rejects a body/branch step declaring MORE THAN ONE
+/// marker exactly as reliably as a top-level step, regardless of what the owning strategy's own
+/// narrower check would or would not have caught. It does NOT fix the separate, narrower gap of a
+/// body step declaring exactly one marker its owning strategy's own check happens to miss (e.g. a bare
+/// <c>delay</c> inside a <c>foreach</c> body) -- that is a different validation gap, out of scope here.
+/// </para>
 /// </remarks>
 internal static class ShapeMarkerValidation
 {

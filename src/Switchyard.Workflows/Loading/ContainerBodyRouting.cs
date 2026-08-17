@@ -213,11 +213,15 @@ internal static class ContainerBodyRouting
 
     // Kind-aware "outside -> body" message: parallel branch steps get branch-phrased wording;
     // every other container kind's body steps get kind-neutral "body step" wording -- accurate for
-    // both genuine loops (foreach/while/recur) and non-loop containers (if/schedule) alike.
+    // both genuine loops (foreach/while/recur) and non-loop containers (if/schedule) alike. The
+    // non-parallel clause uses "the {kind} body"/"the {kind} body step" rather than "a {kind}
+    // body"/"a {kind} body step" -- "a" reads fine for foreach/while/recur/schedule but is
+    // ungrammatical for kind == "if" ("a if body step"); "the" is grammatical for every kind,
+    // including "if", with no article-selection logic needed.
     private static string IntoBodyMessage(string workflowId, string pointingStepId, string vector, string targetId, string kind) =>
         kind == "parallel"
             ? $"Workflow '{workflowId}': step '{pointingStepId}' declares {vector} '{targetId}', which is a " +
               "parallel branch step -- routing into a parallel branch from outside it is not supported."
-            : $"Workflow '{workflowId}': step '{pointingStepId}' declares {vector} '{targetId}', which is a " +
-              $"{kind} body step -- routing into a {kind} body from outside it is not supported.";
+            : $"Workflow '{workflowId}': step '{pointingStepId}' declares {vector} '{targetId}', which is the " +
+              $"{kind} body step -- routing into the {kind} body from outside it is not supported.";
 }
