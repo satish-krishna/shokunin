@@ -23,13 +23,6 @@ namespace Switchyard.Workflows.Tests;
 
 public class ScheduleFanoutProofTests : IClassFixture<MongoFixture>
 {
-    // Guards the widened ObjectSerializer registration below (BuildMongoHost) so a second host build
-    // in this process (host2 in Test B, or a second test class run in the same process) does not
-    // throw "already a different serializer registered" -- BsonSerializer.TryRegisterSerializer
-    // compares by reference, not value, so re-registering a fresh ObjectSerializer instance with the
-    // same predicate looks "different" to it even though it is logically identical.
-    private static int _objectSerializerWidened;
-
     private readonly MongoFixture _fixture;
 
     public ScheduleFanoutProofTests(MongoFixture fixture)
@@ -79,26 +72,17 @@ public class ScheduleFanoutProofTests : IClassFixture<MongoFixture>
 
     private static ServiceProvider BuildMongoHost(string connectionString, string databaseName)
     {
-        ScopedWorkflowDataSerialization.EnsureRegistered();
-
-        // WALL FOUND, WORKED AROUND (a genuine finding, not fan-out-specific): MongoDB.Driver 2.19+'s
+        // WALL FOUND by this proof, now FIXED IN PRODUCTION (Task 8a): MongoDB.Driver 2.19+'s
         // ObjectSerializer defaults to a restrictive AllowedTypes filter. Any WorkflowStep with >1
         // Children (the Sequence-container fan-out ParallelStrategy/this proof both use) persists a
         // WorkflowCore.Models.ControlPersistenceData -- a stock workflow-core type the default filter
         // rejects, which parked the very first pointer forever (silently retried, never surfaced past
-        // the poller) until this was found via ILogger diagnostics. This registration is a public
-        // MongoDB.Driver API call (not a workflow-core fork) that widens the allow-list; it is REQUIRED
-        // for this proof's Test B to pass, and is very likely ALSO required for the already-merged
-        // parallel/foreach/if/while containers (ADR-0011) to survive Mongo persistence -- none of their
-        // existing tests exercise a Mongo host, only in-memory. Flagged in the Task 7 report for
-        // follow-up; not this task's job to backfill those tests or wire this into
-        // ScopedWorkflowDataSerialization.
-        if (System.Threading.Interlocked.Exchange(ref _objectSerializerWidened, 1) == 0)
-        {
-            MongoDB.Bson.Serialization.BsonSerializer.RegisterSerializer(
-                new MongoDB.Bson.Serialization.Serializers.ObjectSerializer(
-                    MongoDB.Bson.Serialization.Serializers.ObjectSerializer.AllAllowedTypes));
-        }
+        // the poller) until this was found via ILogger diagnostics. Task 8a moved the fix into
+        // ScopedWorkflowDataSerialization.EnsureRegistered() itself, scoped to WorkflowCore.* only
+        // (never a blanket AllAllowedTypes) -- see that class's remarks. This proof's own former local
+        // workaround (a raw AllAllowedTypes registration) is therefore removed: it would now conflict
+        // with (double-register a serializer for) the scoped one EnsureRegistered() already installs.
+        ScopedWorkflowDataSerialization.EnsureRegistered();
 
         var services = new ServiceCollection();
         services.AddLogging();
