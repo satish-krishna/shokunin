@@ -18,6 +18,22 @@ namespace Switchyard.Workflows.Persistence;
 /// <c>Switchyard.Workflows.SerializationTests.ScopedSerializationTests.Other_mongo_documents_are_unaffected_by_the_scope</c>.
 ///
 /// <para>
+/// <b>Also widens the driver's global <c>ObjectSerializer</c> allow-list, scoped to
+/// <c>WorkflowCore.*</c> only.</b> <see cref="EnsureRegistered"/> registers
+/// <c>new ObjectSerializer(type =&gt; ObjectSerializer.DefaultAllowedTypes(type) ||
+/// (type.FullName?.StartsWith("WorkflowCore.") ?? false))</c> -- keeping the driver's own default
+/// predicate (so arbitrary process types stay rejected, closing the BSON deserialization-gadget hole
+/// the guard exists for) and additionally admitting only the <c>WorkflowCore.*</c> namespace, whose
+/// stock control types (e.g. <c>WorkflowCore.Models.ControlPersistenceData</c>, persisted by every
+/// multi-<c>Children</c> fan-out step such as <c>parallel</c>/<c>schedule</c>) the default filter
+/// otherwise rejects outright, silently parking the pointer. This is NOT the same mechanism as the
+/// <c>Data</c>-member scoping above (that one is a per-member serializer swap; this one is a
+/// process-wide but namespace-narrowed <c>ObjectSerializer</c> replacement, the only shape the driver
+/// exposes for this guard) -- see <see cref="EnsureRegistered"/> for the exact predicate and why it
+/// must never widen further.
+/// </para>
+///
+/// <para>
 /// <b>THE CRUX -- confirmed by decompiling WorkflowCore.Persistence.MongoDB.dll
 /// 3.14.0 directly (ilspycmd), not assumed:</b> <c>WorkflowCore.Persistence.MongoDB.Services.MongoPersistenceProvider</c>
 /// has an explicit static constructor (so it is NOT <c>beforefieldinit</c> -- the CLR guarantees it
@@ -100,6 +116,22 @@ public static class ScopedWorkflowDataSerialization
         {
             return;
         }
+
+        // SECURITY-SCOPED WIDENING, not a blanket one -- WALL FOUND by Task 7's
+        // ScheduleFanoutProofTests: MongoDB.Driver 2.19+'s ObjectSerializer defaults to a restrictive
+        // AllowedTypes filter (a deserialization-gadget guard). Any WorkflowStep with >1 Children (the
+        // Sequence-container fan-out both ParallelStrategy and the upcoming ScheduleStrategy use)
+        // persists a WorkflowCore.Models.ControlPersistenceData -- a stock workflow-core type the
+        // default filter rejects -- which silently parks the pointer forever. The fix widens the
+        // allow-list to ALSO admit WorkflowCore.* types, on top of (never instead of) the driver's own
+        // default predicate, so arbitrary process types remain rejected exactly as before. DO NOT
+        // change this to ObjectSerializer.AllAllowedTypes or any predicate that returns true
+        // unconditionally -- that disables the guard entirely and reopens the BSON
+        // deserialization-gadget risk it exists to close. Guarded by the same one-time
+        // Interlocked.Exchange latch as the JObject registration below, so this runs exactly once per
+        // process regardless of how many hosts/tests call EnsureRegistered().
+        BsonSerializer.RegisterSerializer(new ObjectSerializer(
+            type => ObjectSerializer.DefaultAllowedTypes(type) || (type.FullName?.StartsWith("WorkflowCore.") ?? false)));
 
         // Force MongoPersistenceProvider's static constructor to run NOW, deterministically, before
         // any DI resolution or Mongo I/O happens in this process. No-op (per RunClassConstructor's

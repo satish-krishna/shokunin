@@ -145,7 +145,7 @@ public class LoaderForeachValidationTests
         }
         """;
         var act = () => BuildLoader().Load(json);
-        act.Should().Throw<InvalidOperationException>().WithMessage("*'before'*next*'b'*loop body step*");
+        act.Should().Throw<InvalidOperationException>().WithMessage("*'before'*next*'b'*body step*");
     }
 
     [Fact]
@@ -167,7 +167,7 @@ public class LoaderForeachValidationTests
         }
         """;
         var act = () => BuildLoader().Load(json);
-        act.Should().Throw<InvalidOperationException>().WithMessage("*'before'*outcome*'a'*'b'*loop body step*");
+        act.Should().Throw<InvalidOperationException>().WithMessage("*'before'*outcome*'a'*'b'*body step*");
     }
 
     // ------------------------------------------------------------------------------------------
@@ -211,6 +211,6 @@ public class LoaderForeachValidationTests
         }
         """;
         var act = () => BuildLoader().Load(json);
-        act.Should().Throw<InvalidOperationException>().WithMessage("*'before'*compensateWith*'b'*loop body step*");
+        act.Should().Throw<InvalidOperationException>().WithMessage("*'before'*compensateWith*'b'*body step*");
     }
 }

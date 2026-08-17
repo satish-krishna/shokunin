@@ -20,8 +20,8 @@ namespace Switchyard.Workflows.Loading;
 /// <summary>
 /// Parses the v1 JSON workflow-definition format (leaf routing and branching) into a registrable
 /// <see cref="WorkflowDefinition"/>, entirely via public workflow-core model types. This
-/// is the custom loader that REPLACES <c>WorkflowCore.DSL</c>: NO <c>WorkflowCore.DSL</c>, NO
-/// <c>System.Linq.Dynamic.Core</c>, NO dynamic-LINQ, NO quoted-string Inputs anywhere in this class
+/// is the custom loader that replaced the former <c>WorkflowCore.DSL</c> package (now removed
+/// entirely from the solution): NO dynamic-LINQ, NO quoted-string Inputs anywhere in this class
 /// (ADR-0004). <c>inputPath</c>/<c>outputPath</c> are carried onto each freshly DI-constructed
 /// <c>SchemaStep</c> body as PLAIN CONSTANT string values via workflow-core's own setter-delegate
 /// <c>Inputs</c> mechanism (<see cref="MemberMapParameter"/>) -- the exact mechanism the fluent
@@ -128,6 +128,9 @@ public class SwitchyardDefinitionLoader
     private readonly IStepShapeStrategy _ifStrategy;
     private readonly IStepShapeStrategy _whileStrategy;
     private readonly IStepShapeStrategy _parallelStrategy;
+    private readonly IStepShapeStrategy _delayStrategy;
+    private readonly IStepShapeStrategy _recurStrategy;
+    private readonly IStepShapeStrategy _scheduleStrategy;
     private readonly IStepShapeStrategy _schemaStrategy;
     private readonly IReadOnlyList<IStepShapeStrategy> _strategies;
 
@@ -205,10 +208,17 @@ public class SwitchyardDefinitionLoader
         _ifStrategy = new IfStrategy(_stepTypes, _stepErrorPolicyStore, _schemaProvider, _serviceProviderIsService);
         _whileStrategy = new WhileStrategy(_stepTypes, _stepErrorPolicyStore, _schemaProvider, _serviceProviderIsService);
         _parallelStrategy = new ParallelStrategy(_stepTypes, _stepErrorPolicyStore, _schemaProvider, _serviceProviderIsService);
+        _delayStrategy = new DelayStrategy();
+        _recurStrategy = new RecurStrategy(_stepTypes, _stepErrorPolicyStore, _schemaProvider, _serviceProviderIsService);
+        _scheduleStrategy = new ScheduleStrategy(_stepTypes, _stepErrorPolicyStore, _schemaProvider, _serviceProviderIsService);
         _schemaStrategy = new SchemaStepStrategy(_stepTypes, _stepErrorPolicyStore, _schemaProvider, _serviceProviderIsService);
-        // Foreach/If/While/Parallel FIRST -- order is the precedence; SchemaStepStrategy.Handles is
-        // always true, so it is the fallback for every step shape no container strategy claims.
-        _strategies = new IStepShapeStrategy[] { _foreachStrategy, _ifStrategy, _whileStrategy, _parallelStrategy, _schemaStrategy };
+        // Foreach/If/While/Parallel/Delay/Recur/Schedule FIRST -- order is the precedence; SchemaStepStrategy.Handles
+        // is always true, so it is the fallback for every step shape no other strategy claims.
+        _strategies = new IStepShapeStrategy[]
+        {
+            _foreachStrategy, _ifStrategy, _whileStrategy, _parallelStrategy, _delayStrategy, _recurStrategy,
+            _scheduleStrategy, _schemaStrategy,
+        };
     }
 
     private IStepShapeStrategy StrategyFor(StepDefinition step) => _strategies.First(s => s.Handles(step));
@@ -259,6 +269,13 @@ public class SwitchyardDefinitionLoader
             throw new InvalidOperationException(
                 $"Workflow '{parsed.Id}' declares inputLanguage '{parsed.InputLanguage}': {ex.Message}", ex);
         }
+
+        // Shape-marker exclusivity (ShapeMarkerValidation) runs FIRST, before StrategyFor is ever
+        // called (including here, in the very next block) -- StrategyFor's own
+        // `_strategies.First(Handles)` is exactly the silent first-wins pick this check exists to
+        // preempt, so it must run ahead of the flatten loop below, not merely ahead of each
+        // strategy's own ValidateDefinition/Build.
+        ShapeMarkerValidation.Validate(parsed, parsed.Id);
 
         // Flatten to id order: each top-level step, and -- immediately after a foreach container --
         // its body steps (StrategyFor(top).ChildSteps(top); a plain schema step's ChildSteps is
@@ -313,6 +330,12 @@ public class SwitchyardDefinitionLoader
             Definition = definition,
             PendingGuards = pendingGuards,
             Parsed = parsed,
+            // A namespace strictly above every flat-reserved id (see LoadContext.NextSyntheticId's own
+            // remarks) -- ScheduleStrategy is the only current consumer, minting one extra id per
+            // `schedule` block for its deferred WorkflowStep<Schedule> (the flat list only ever reserved
+            // ONE slot for that JSON step, matching every other container's 1-id-per-JSON-step
+            // convention).
+            NextSyntheticId = idsByStringId.Count,
         };
 
         // Every strategy's ValidateDefinition runs as a pre-pass, in _strategies order (foreach

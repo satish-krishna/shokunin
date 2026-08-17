@@ -152,6 +152,25 @@ public class StepDefinition
     /// via `next`; branches are side-effect-only (no write-back to Data).</summary>
     [JsonProperty("branches")]
     public List<List<StepDefinition>>? Branches { get; set; }
+
+    /// <summary>DELAY SHAPE. Pause interval as a literal TimeSpan (e.g. "00:05:00") OR a binder path
+    /// (in the workflow's inputLanguage) resolving to one at runtime. Presence makes this a leaf
+    /// `delay` step; it may carry <see cref="Next"/> but must not carry <see cref="Do"/> or
+    /// <see cref="Outcomes"/>/<see cref="OutcomeFrom"/>.</summary>
+    [JsonProperty("delay")]
+    public string? Delay { get; set; }
+
+    /// <summary>SCHEDULE SHAPE. Deferred-block interval (literal-or-path, like <see cref="Delay"/>).
+    /// Presence makes this a `schedule` container: the <see cref="Do"/> block runs detached after the
+    /// interval while the main flow continues past this step (fire-and-forget).</summary>
+    [JsonProperty("schedule")]
+    public string? Schedule { get; set; }
+
+    /// <summary>RECUR SHAPE. Presence makes this a `recur` container: the <see cref="Do"/> block runs
+    /// every <see cref="RecurDefinition.Every"/> until <see cref="RecurDefinition.Until"/> resolves
+    /// true.</summary>
+    [JsonProperty("recur")]
+    public RecurDefinition? Recur { get; set; }
 }
 
 /// <summary>
@@ -205,4 +224,18 @@ public class OnErrorDefinition
     /// </summary>
     [JsonProperty("onExhausted")]
     public string? OnExhausted { get; set; }
+}
+
+/// <summary>The parsed v1 JSON <c>recur</c> object: an interval and a stop predicate.</summary>
+public class RecurDefinition
+{
+    /// <summary>Iteration interval — a literal TimeSpan OR a binder path (workflow inputLanguage).</summary>
+    [JsonProperty("every")]
+    public string? Every { get; set; }
+
+    /// <summary>Stop predicate: a binder path (workflow inputLanguage) that MUST resolve to a JSON
+    /// boolean on every evaluation, INCLUDING the first (before the body runs once). Recur stops when
+    /// it is true. Always a path — a stop condition is inherently a predicate.</summary>
+    [JsonProperty("until")]
+    public string? Until { get; set; }
 }
