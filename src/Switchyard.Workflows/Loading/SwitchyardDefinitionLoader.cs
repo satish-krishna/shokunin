@@ -130,6 +130,7 @@ public class SwitchyardDefinitionLoader
     private readonly IStepShapeStrategy _parallelStrategy;
     private readonly IStepShapeStrategy _delayStrategy;
     private readonly IStepShapeStrategy _recurStrategy;
+    private readonly IStepShapeStrategy _scheduleStrategy;
     private readonly IStepShapeStrategy _schemaStrategy;
     private readonly IReadOnlyList<IStepShapeStrategy> _strategies;
 
@@ -209,12 +210,14 @@ public class SwitchyardDefinitionLoader
         _parallelStrategy = new ParallelStrategy(_stepTypes, _stepErrorPolicyStore, _schemaProvider, _serviceProviderIsService);
         _delayStrategy = new DelayStrategy();
         _recurStrategy = new RecurStrategy(_stepTypes, _stepErrorPolicyStore, _schemaProvider, _serviceProviderIsService);
+        _scheduleStrategy = new ScheduleStrategy(_stepTypes, _stepErrorPolicyStore, _schemaProvider, _serviceProviderIsService);
         _schemaStrategy = new SchemaStepStrategy(_stepTypes, _stepErrorPolicyStore, _schemaProvider, _serviceProviderIsService);
-        // Foreach/If/While/Parallel/Delay/Recur FIRST -- order is the precedence; SchemaStepStrategy.Handles
+        // Foreach/If/While/Parallel/Delay/Recur/Schedule FIRST -- order is the precedence; SchemaStepStrategy.Handles
         // is always true, so it is the fallback for every step shape no other strategy claims.
         _strategies = new IStepShapeStrategy[]
         {
-            _foreachStrategy, _ifStrategy, _whileStrategy, _parallelStrategy, _delayStrategy, _recurStrategy, _schemaStrategy,
+            _foreachStrategy, _ifStrategy, _whileStrategy, _parallelStrategy, _delayStrategy, _recurStrategy,
+            _scheduleStrategy, _schemaStrategy,
         };
     }
 
@@ -320,6 +323,12 @@ public class SwitchyardDefinitionLoader
             Definition = definition,
             PendingGuards = pendingGuards,
             Parsed = parsed,
+            // A namespace strictly above every flat-reserved id (see LoadContext.NextSyntheticId's own
+            // remarks) -- ScheduleStrategy is the only current consumer, minting one extra id per
+            // `schedule` block for its deferred WorkflowStep<Schedule> (the flat list only ever reserved
+            // ONE slot for that JSON step, matching every other container's 1-id-per-JSON-step
+            // convention).
+            NextSyntheticId = idsByStringId.Count,
         };
 
         // Every strategy's ValidateDefinition runs as a pre-pass, in _strategies order (foreach

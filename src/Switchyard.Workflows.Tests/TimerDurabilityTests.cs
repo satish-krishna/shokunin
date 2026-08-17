@@ -58,6 +58,8 @@ public class TimerDurabilityTests : IClassFixture<MongoFixture>
             ["MarkAfter"] = typeof(MarkAfterStep),
             ["noop"] = typeof(NoopStep),
             ["IncrementCount"] = typeof(IncrementCountStep),
+            ["MarkScheduled"] = typeof(MarkScheduledBodyStep),
+            ["MarkMainContinued"] = typeof(MarkMainContinuedBodyStep),
         }));
         services.AddSingleton<IStepSchemaProvider>(new StepSchemaProvider());
         services.AddSingleton<IStepErrorPolicyStore>(new StepErrorPolicyStore());
@@ -66,6 +68,8 @@ public class TimerDurabilityTests : IClassFixture<MongoFixture>
         services.AddTransient<MarkAfterStep>();
         services.AddTransient<NoopStep>();
         services.AddTransient<IncrementCountStep>();
+        services.AddTransient<MarkScheduledBodyStep>();
+        services.AddTransient<MarkMainContinuedBodyStep>();
 
         return services.BuildServiceProvider();
     }
@@ -322,6 +326,113 @@ public class TimerDurabilityTests : IClassFixture<MongoFixture>
             var data = (JObject)completed.Data;
             data["count"]!.Value<int>().Should().Be(5, "the loop must resume where it parked and keep iterating to the stop threshold, not restart from zero or stall");
             data["done"]!.Value<bool>().Should().BeTrue();
+        }
+        finally
+        {
+            host2.Stop();
+        }
+    }
+
+    /// <summary>
+    /// Task 8b of the timer-primitives port: the SAME restart-resume durability proof
+    /// <see cref="Recur_survives_host_restart_and_still_stops"/> established for a loader-built
+    /// <c>recur</c>, now for a loader-built <c>schedule</c> (<see cref="Loading.Shapes.ScheduleStrategy"/>,
+    /// exercised through <see cref="SwitchyardDefinitionLoader.Load"/>) -- re-deriving
+    /// <c>ScheduleFanoutProofTests.Schedule_fanout_deferred_block_survives_host_restart</c>'s (Task 7)
+    /// hand-built-definition proof end to end through the real JSON loader: the deferred block's parked
+    /// sleep survives a host process death WHILE THE MAIN FLOW HAS ALREADY COMPLETED PAST IT (not
+    /// merely "before the interval elapses" -- proving the detached branch is not just concurrent but
+    /// genuinely independent of the main flow's own lifecycle), and a fresh host resumes it and still
+    /// fires it after its full interval, without weakening any of Task 7's assertions.
+    /// </summary>
+    [Fact]
+    public async Task Schedule_fanout_deferred_block_survives_host_restart()
+    {
+        const string json = """
+        {
+          "id": "loader-schedule-restart", "version": 1,
+          "steps": [
+            { "id": "s", "stepType": "noop", "schedule": "00:00:05", "next": "main",
+              "do": [ { "id": "mark", "stepType": "MarkScheduled" } ] },
+            { "id": "main", "stepType": "MarkMainContinued" }
+          ]
+        }
+        """;
+
+        var interval = TimeSpan.FromSeconds(5);
+        const string definitionId = "loader-schedule-restart";
+        const string databaseName = "switchyard_timer_schedule_restart";
+
+        string workflowId;
+        DateTime startedAt;
+
+        // --- host1: start the workflow, let the main branch continue (and the whole instance
+        // therefore already reach Complete-except-for-the-parked-branch) while the schedule branch
+        // parks, then kill the host well before the interval elapses. ---
+        using (var provider1 = BuildHost(_fixture, databaseName))
+        {
+            var host1 = provider1.GetRequiredService<IWorkflowHost>();
+            var registry1 = provider1.GetRequiredService<IWorkflowRegistry>();
+            var persistence1 = provider1.GetRequiredService<IPersistenceProvider>();
+            var loader1 = provider1.GetRequiredService<SwitchyardDefinitionLoader>();
+            registry1.RegisterWorkflow(loader1.Load(json));
+
+            host1.Start();
+            try
+            {
+                startedAt = DateTime.UtcNow;
+                workflowId = await host1.StartWorkflow(definitionId, new JObject());
+
+                // The main branch must continue essentially immediately -- confirms detachment holds
+                // on the Mongo-backed host too, not just in-memory (LoaderScheduleTests' in-process
+                // proof).
+                var afterMain = await WaitUntil(
+                    persistence1, workflowId,
+                    data => data["mainContinued"]?.Value<bool>() == true,
+                    TimeSpan.FromSeconds(10));
+                var mainContinuedElapsed = DateTime.UtcNow - startedAt;
+                mainContinuedElapsed.Should().BeLessThan(
+                    TimeSpan.FromSeconds(2), "main branch must continue immediately, well inside the 5s interval");
+
+                // Not scheduled yet -- parked on the schedule branch. The instance itself may already
+                // show Runnable-with-no-more-work-on-the-main-branch (its OWN pointer on the "main"
+                // step has already run to completion); what matters is the whole INSTANCE has not yet
+                // reached Complete, because the schedule branch's pointer is still parked.
+                ((JObject)afterMain.Data)["scheduled"].Should().BeNull();
+                afterMain.Status.Should().Be(WorkflowStatus.Runnable);
+
+                // Give the Schedule step's own sleep-persistence a moment to land before simulating
+                // process death, so the kill genuinely happens mid-park, not mid-startup.
+                await Task.Delay(500);
+            }
+            finally
+            {
+                host1.Stop(); // simulate process death while the schedule branch is parked
+            }
+        }
+
+        // --- host2: a FRESH host/DI-container against the SAME Mongo database, same definition. ---
+        using var provider2 = BuildHost(_fixture, databaseName);
+        var host2 = provider2.GetRequiredService<IWorkflowHost>();
+        var registry2 = provider2.GetRequiredService<IWorkflowRegistry>();
+        var persistence2 = provider2.GetRequiredService<IPersistenceProvider>();
+        var loader2 = provider2.GetRequiredService<SwitchyardDefinitionLoader>();
+        registry2.RegisterWorkflow(loader2.Load(json));
+
+        host2.Start();
+        try
+        {
+            var completed = await WaitForCompletionOrTimeout(persistence2, workflowId, TimeSpan.FromSeconds(20));
+            var elapsed = DateTime.UtcNow - startedAt;
+
+            completed.Status.Should().Be(WorkflowStatus.Complete);
+            var data = (JObject)completed.Data;
+            data["mainContinued"]!.Value<bool>().Should().BeTrue();
+            data["scheduled"]!.Value<bool>().Should().BeTrue();
+
+            // The timer actually waited out its full interval across the restart -- it didn't fire
+            // early just because a fresh host picked the instance back up.
+            elapsed.Should().BeGreaterOrEqualTo(interval);
         }
         finally
         {
