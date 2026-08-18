@@ -11,4 +11,7 @@
     <ProjectReference Include="..\Switchyard.Web\Switchyard.Web.csproj" />
     <ProjectReference Include="..\..\..\src\Switchyard.Workflows\Switchyard.Workflows.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="toy-workflow.json" />
+  </ItemGroup>
 </Project>

@@ -2,6 +2,9 @@ using System;
 using System.Collections.Generic;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using MongoDB.Driver;
+using Switchyard.Modules.Workflows.Domain;
+using Switchyard.Modules.Workflows.Infrastructure;
 using Switchyard.SharedKernel;
 using Switchyard.Workflows.Binding;
 using Switchyard.Workflows.ErrorHandling;
@@ -32,16 +35,24 @@ internal sealed class WorkflowsModule : IModule
         services.AddSingleton<IBinderRegistry>(new BinderRegistry());
         services.AddSingleton<IStepSchemaProvider>(new StepSchemaProvider());
         services.AddSingleton<IStepErrorPolicyStore>(new StepErrorPolicyStore());
-        // Empty for now -- Task 2 defines no step types ("No steps or definition yet"). This
-        // registration itself cannot be deferred to Task 3, though: SwitchyardDefinitionLoader's
-        // constructor requires an IStepTypeRegistry, and WorkflowsInitializer (a hosted service)
-        // is genuinely constructed -- not just validated -- at host start, so a missing
-        // registration fails boot outright (observed: "Unable to resolve service for type
-        // 'IStepTypeRegistry' while attempting to activate 'SwitchyardDefinitionLoader'"), not
-        // only under ValidateOnBuild. Task 3 replaces the empty dictionary with the real mapping.
-        services.AddSingleton<IStepTypeRegistry>(new StepTypeRegistry(new Dictionary<string, Type>()));
+        services.AddSingleton<IStepTypeRegistry>(new StepTypeRegistry(new Dictionary<string, Type>
+        {
+            ["call-api"] = typeof(CallApiStep),
+            ["write-record"] = typeof(WriteRecordStep),
+        }));
         services.AddSingleton<SwitchyardDefinitionLoader>();       // DI-resolved: writes/reads share one store instance
         services.AddSingleton<StepErrorPolicyEnforcer>();
+
+        // The toy record store shares the same Mongo instance workflow-core persists to. The client
+        // is a thread-safe, long-lived handle (the driver's guidance), so it is a singleton.
+        services.AddSingleton<IMongoClient>(new MongoClient(connectionString));
+        services.AddSingleton<IToyRecordStore, MongoToyRecordStore>();
+
+        services.AddHttpClient("toy-api");
+
+        // Steps are DI-constructed transients -- the library's primary construction path.
+        services.AddTransient<CallApiStep>();
+        services.AddTransient<WriteRecordStep>();
 
         services.AddHostedService<WorkflowsInitializer>();
     }

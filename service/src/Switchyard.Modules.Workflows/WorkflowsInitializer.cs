@@ -1,3 +1,5 @@
+using System;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Hosting;
@@ -25,9 +27,7 @@ internal sealed class WorkflowsInitializer(
         // endpoint starts one, which is after startup completes.
         ScopedWorkflowDataSerialization.EnsureRegistered();
 
-        // Task 3 adds, right here:
-        //   var json = ReadEmbeddedDefinition();
-        //   registry.RegisterWorkflow(loader.Load(json));
+        registry.RegisterWorkflow(loader.Load(ReadEmbeddedDefinition()));
 
         host.OnStepError += enforcer.Handle;
         host.Start();
@@ -38,5 +38,15 @@ internal sealed class WorkflowsInitializer(
     {
         host.Stop();
         return Task.CompletedTask;
+    }
+
+    private static string ReadEmbeddedDefinition()
+    {
+        var assembly = typeof(WorkflowsInitializer).Assembly;
+        const string resourceName = "Switchyard.Modules.Workflows.toy-workflow.json";
+        using var stream = assembly.GetManifestResourceStream(resourceName)
+            ?? throw new InvalidOperationException($"Embedded resource '{resourceName}' not found.");
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd();
     }
 }
