@@ -37,10 +37,14 @@ There is no machine gate for this yet. It is a review discipline for this spec a
 
 The library keeps its existing structure untouched. The service is a new subtree, hand-built to the smallest dotnet-jig-shaped subset that runs — composition root, module discovery, the `Result<T>` and `ResultEndpoint` primitives, and one module. Jig's sample machinery (the Users and Notifications modules, EF Core, the auth handlers) is not cloned; we take the shape, not the sample.
 
+With the repository crossing from one project into many, this is also the moment shared build configuration stops belonging in each csproj. A root `Directory.Build.props` carries the shared target framework and language settings, and a root `Directory.Packages.props` turns on central package management so every version is pinned once. Both are introduced up front and the existing library and test projects migrate onto them, so no project created afterward repeats a version or a target-framework line.
+
 ```
 D:\Repos\switchyard\
+  Directory.Build.props                   <- new: shared TFM / Nullable / ImplicitUsings / LangVersion
+  Directory.Packages.props                <- new: central package versions (ManagePackageVersionsCentrally)
   Switchyard.sln                          <- single solution, now holds both targets
-  src\Switchyard.Workflows\               <- library, unchanged
+  src\Switchyard.Workflows\               <- library, unchanged (csproj migrated to central versions)
   src\Switchyard.Workflows.Tests\         <- library tests, unchanged
   src\Switchyard.Workflows.SerializationTests\
   service\
