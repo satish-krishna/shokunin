@@ -53,7 +53,7 @@ internal sealed class GetInstanceStatusEndpoint(IPersistenceProvider persistence
             {
                 InstanceId = instance.Id,
                 Status = instance.Status.ToString(),
-                Data = ((JObject)instance.Data).ToString(Newtonsoft.Json.Formatting.None),
+                Data = (instance.Data as JObject)?.ToString(Newtonsoft.Json.Formatting.None) ?? "",
             };
         await SendResultAsync(result, r => r, ct);
     }

@@ -6,7 +6,6 @@
     <PackageReference Include="WorkflowCore.Persistence.MongoDB" />
     <PackageReference Include="MongoDB.Driver" />
     <PackageReference Include="Newtonsoft.Json" />
-    <PackageReference Include="Microsoft.Extensions.Http" />
     <ProjectReference Include="..\Switchyard.SharedKernel\Switchyard.SharedKernel.csproj" />
     <ProjectReference Include="..\Switchyard.Web\Switchyard.Web.csproj" />
     <ProjectReference Include="..\..\..\src\Switchyard.Workflows\Switchyard.Workflows.csproj" />
