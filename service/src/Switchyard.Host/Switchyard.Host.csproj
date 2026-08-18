@@ -4,5 +4,6 @@
     <PackageReference Include="Microsoft.Extensions.DependencyModel" />
     <ProjectReference Include="..\Switchyard.SharedKernel\Switchyard.SharedKernel.csproj" />
     <ProjectReference Include="..\Switchyard.Web\Switchyard.Web.csproj" />
+    <ProjectReference Include="..\Switchyard.Modules.Workflows\Switchyard.Modules.Workflows.csproj" />
   </ItemGroup>
 </Project>

@@ -15,6 +15,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Switchyard.Host\Switchyard.Host.csproj" />
+    <ProjectReference Include="..\..\src\Switchyard.Modules.Workflows\Switchyard.Modules.Workflows.csproj" />
   </ItemGroup>
   <ItemGroup>
     <None Update="xunit.runner.json">
