@@ -5,4 +5,10 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
+
+  <PropertyGroup>
+    <!-- Centralize bin/obj/publish under a single artifacts/ tree (SDK-native; handles
+         Configuration/TFM layering correctly). Replaces a hand-rolled OutputPath override. -->
+    <UseArtifactsOutput>true</UseArtifactsOutput>
+  </PropertyGroup>
 </Project>
