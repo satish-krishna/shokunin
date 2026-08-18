@@ -35,30 +35,30 @@ There is no machine gate for this yet. It is a review discipline for this spec a
 
 ## Architecture and layout
 
-The library keeps its existing structure untouched. The service is a new subtree, hand-built to the smallest dotnet-jig-shaped subset that runs — composition root, module discovery, the `Result<T>` and `ResultEndpoint` primitives, and one module. Jig's sample machinery (the Users and Notifications modules, EF Core, the auth handlers) is not cloned; we take the shape, not the sample.
+The engine library and the deployable service are two peer subtrees — `engine/` and `service/` — each with its own `src/` and `tests/`, so ADR-0001's split is legible in the filesystem and either half is a clean cut if it ever spins out to its own repo. (The library was originally at the repo root `src/`; it moved into `engine/` so the two build targets read as peers rather than one being privileged at the root.) The service is hand-built to the smallest dotnet-jig-shaped subset that runs — composition root, module discovery, the `Result<T>` and `ResultEndpoint` primitives, and one module. Jig's sample machinery (the Users and Notifications modules, EF Core, the auth handlers) is not cloned; we take the shape, not the sample.
 
 With the repository crossing from one project into many, this is also the moment shared build configuration stops belonging in each csproj. A root `Directory.Build.props` carries the shared target framework and language settings, and a root `Directory.Packages.props` turns on central package management so every version is pinned once. Both are introduced up front and the existing library and test projects migrate onto them, so no project created afterward repeats a version or a target-framework line.
 
 ```
 D:\Repos\switchyard\
-  Directory.Build.props                   <- new: shared TFM / Nullable / ImplicitUsings / LangVersion
-  Directory.Packages.props                <- new: central package versions (ManagePackageVersionsCentrally)
-  Switchyard.sln                          <- single solution, now holds both targets
-  src\Switchyard.Workflows\               <- library, unchanged (csproj migrated to central versions)
-  src\Switchyard.Workflows.Tests\         <- library tests, unchanged
-  src\Switchyard.Workflows.SerializationTests\
-  service\
+  Directory.Build.props                   <- shared TFM / Nullable / ImplicitUsings / LangVersion
+  Directory.Packages.props                <- central package versions (ManagePackageVersionsCentrally)
+  Switchyard.sln                          <- single solution, holds both build targets
+  engine\                                 <- the engine library, a peer subtree
+    src\Switchyard.Workflows\
+    tests\Switchyard.Workflows.Tests\
+    tests\Switchyard.Workflows.SerializationTests\
+  service\                                <- the deployable service, a peer subtree
     src\Switchyard.Host\                  composition root; workflow-core host lifecycle
     src\Switchyard.SharedKernel\          IModule, Result<T>, Error
     src\Switchyard.Web\                   ResultEndpoint base
     src\Switchyard.Modules.Workflows\
         Domain\           IToyRecordStore, ToyRecord
-        Application\      (intentionally thin — the workflow is the orchestration)
         Infrastructure\   Mongo record store; toy step types; workflow-core + library wiring
         Transport\        StartInstanceEndpoint, GetInstanceStatusEndpoint
         WorkflowsModule.cs        (IModule)
         toy-workflow.json         (embedded resource)
-    tests\Switchyard.Modules.Workflows.Tests\
+    tests\Switchyard.IntegrationTests\
 ```
 
 Project references:

@@ -8,7 +8,7 @@
     <PackageReference Include="Newtonsoft.Json" />
     <ProjectReference Include="..\Switchyard.SharedKernel\Switchyard.SharedKernel.csproj" />
     <ProjectReference Include="..\Switchyard.Web\Switchyard.Web.csproj" />
-    <ProjectReference Include="..\..\..\src\Switchyard.Workflows\Switchyard.Workflows.csproj" />
+    <ProjectReference Include="..\..\..\engine\src\Switchyard.Workflows\Switchyard.Workflows.csproj" />
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="toy-workflow.json" />

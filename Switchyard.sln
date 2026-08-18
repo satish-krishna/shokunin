@@ -5,11 +5,11 @@ VisualStudioVersion = 17.0.31903.59
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{827E0CD3-B72D-47B6-A68D-7590B98EB39B}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Switchyard.Workflows", "src\Switchyard.Workflows\Switchyard.Workflows.csproj", "{118742C6-1404-4E58-85D6-32F9F471C9AA}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Switchyard.Workflows", "engine\src\Switchyard.Workflows\Switchyard.Workflows.csproj", "{118742C6-1404-4E58-85D6-32F9F471C9AA}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Switchyard.Workflows.Tests", "src\Switchyard.Workflows.Tests\Switchyard.Workflows.Tests.csproj", "{D2832896-2A41-433B-AC20-C2AF620B430B}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Switchyard.Workflows.Tests", "engine\tests\Switchyard.Workflows.Tests\Switchyard.Workflows.Tests.csproj", "{D2832896-2A41-433B-AC20-C2AF620B430B}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Switchyard.Workflows.SerializationTests", "src\Switchyard.Workflows.SerializationTests\Switchyard.Workflows.SerializationTests.csproj", "{0A125EAA-41F3-47EA-8D19-EA7EEA116C2F}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Switchyard.Workflows.SerializationTests", "engine\tests\Switchyard.Workflows.SerializationTests\Switchyard.Workflows.SerializationTests.csproj", "{0A125EAA-41F3-47EA-8D19-EA7EEA116C2F}"
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "service", "service", "{226567F5-DD15-7888-5BF1-C4407778305A}"
 EndProject
