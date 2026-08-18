@@ -1,0 +1,8 @@
+{
+  "id": "toy",
+  "version": 1,
+  "steps": [
+    { "id": "call", "stepType": "call-api", "outputPath": "$.api", "next": "write" },
+    { "id": "write", "stepType": "write-record", "inputPath": "$.api" }
+  ]
+}

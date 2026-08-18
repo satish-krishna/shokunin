@@ -98,16 +98,17 @@ public class LoaderLeafTests : IClassFixture<MongoFixture>
 
     /// <summary>
     /// Reads the loader's own source text (via <see cref="CallerFilePathAttribute"/> to locate this
-    /// test file, then navigating to the sibling production project -- robust against build-output
-    /// layout, unlike a path guessed from <c>AppContext.BaseDirectory</c>) so the "no DSL, no
+    /// test file, then navigating across the engine subtree (engine/tests -> engine -> engine/src) to
+    /// the production project -- robust against build-output layout, unlike a path guessed from
+    /// <c>AppContext.BaseDirectory</c>) so the "no DSL, no
     /// dynamic-LINQ" assertion below checks the actual shipped implementation, not a description of
     /// it.
     /// </summary>
     private static string ReadLoaderSource([CallerFilePath] string thisFilePath = "")
     {
-        var testsProjectDir = Path.GetDirectoryName(thisFilePath)!; // .../src/Switchyard.Workflows.Tests
-        var srcDir = Path.GetDirectoryName(testsProjectDir)!; // .../src
-        var loaderPath = Path.Combine(srcDir, "Switchyard.Workflows", "Loading", "SwitchyardDefinitionLoader.cs");
+        var testsProjectDir = Path.GetDirectoryName(thisFilePath)!; // .../engine/tests/Switchyard.Workflows.Tests
+        var engineDir = Path.GetDirectoryName(Path.GetDirectoryName(testsProjectDir)!)!; // .../engine (up out of tests/)
+        var loaderPath = Path.Combine(engineDir, "src", "Switchyard.Workflows", "Loading", "SwitchyardDefinitionLoader.cs");
         return File.ReadAllText(loaderPath);
     }
 
