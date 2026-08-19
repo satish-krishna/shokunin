@@ -1,14 +1,14 @@
-# Switchyard Roadmap
+# Shokunin Roadmap
 
 The engine library's forward view — what is built, what is committed to follow, and what belongs to the service phase. The load-bearing *decisions* live in `docs/adr/`; this file is the *sequence* and the intent behind it.
 
 ## Where v1 stands
 
-`Switchyard.Workflows` v1 is shipped: a schema-driven orchestration engine on unmodified workflow-core 3.14.0 (no fork). A custom JSON-to-`WorkflowDefinition` loader replaces `WorkflowCore.DSL`; workflow data is a Newtonsoft `JObject`; steps bind typed DTOs over it via JSONPath/JMESPath; branching, error handling with engine-enforced `maxRetries`, load-time validation, and a runtime unmatched-outcome fail-fast are all in. See `NOTES.md` for what it does and how a host wires it.
+`Shokunin.Workflows` v1 is shipped: a schema-driven orchestration engine on unmodified workflow-core 3.14.0 (no fork). A custom JSON-to-`WorkflowDefinition` loader replaces `WorkflowCore.DSL`; workflow data is a Newtonsoft `JObject`; steps bind typed DTOs over it via JSONPath/JMESPath; branching, error handling with engine-enforced `maxRetries`, load-time validation, and a runtime unmatched-outcome fail-fast are all in. See `NOTES.md` for what it does and how a host wires it.
 
 ## The library / service split (ADR-0001)
 
-This repo is the **engine library**. The deployable **`Switchyard` service** — dotnet-jig-templated, carrying the UI and the full orchestration product, consuming this library as its Workflows module — is the **next phase and does not exist yet**. Anything hosting-, UI-, or cluster-shaped belongs to that service, not here.
+This repo is the **engine library**. The deployable **`Shokunin` service** — dotnet-jig-templated, carrying the UI and the full orchestration product, consuming this library as its Workflows module — is the **next phase and does not exist yet**. Anything hosting-, UI-, or cluster-shaped belongs to that service, not here.
 
 ## Committed follow-ons (not in v1)
 
@@ -23,7 +23,7 @@ Roughly in priority order:
 
 ## The service phase
 
-When service #1 begins: scaffold `Switchyard` from dotnet-jig, consume this library, and add the monitoring UI (jig / Angular, reading workflow-core's Mongo — poll, do not stream, for v1). The **distributed lock** — fenced + renewing, for cluster-mode HPA safety — belongs to the service, never the engine; it exists as a throwaway spike (`workflow-lock-spike`) and a written plan (`2026-08-14-fenced-renewing-workflow-lock.md` in the planning repo), with the real build parked. Working discipline for that phase (carried from the chassis work): build service #1 by hand, do not build template parameterization until service #2, stand up the failure-injection harness first, and remember the toy "call-an-API-and-write-a-record" workflow validates plumbing but does not count as one of the three real services.
+When service #1 begins: scaffold `Shokunin` from dotnet-jig, consume this library, and add the monitoring UI (jig / Angular, reading workflow-core's Mongo — poll, do not stream, for v1). The **distributed lock** — fenced + renewing, for cluster-mode HPA safety — belongs to the service, never the engine; it exists as a throwaway spike (`workflow-lock-spike`) and a written plan (`2026-08-14-fenced-renewing-workflow-lock.md` in the planning repo), with the real build parked. Working discipline for that phase (carried from the chassis work): build service #1 by hand, do not build template parameterization until service #2, stand up the failure-injection harness first, and remember the toy "call-an-API-and-write-a-record" workflow validates plumbing but does not count as one of the three real services.
 
 ## Honest caveats
 

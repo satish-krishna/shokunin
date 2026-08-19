@@ -1,6 +1,6 @@
-# Switchyard Workflow Definition Format (v1)
+# Shokunin Workflow Definition Format (v1)
 
-The v1 JSON workflow-definition format for `Switchyard.Workflows` and how the custom loader maps it to a workflow-core `WorkflowDefinition`. The load-bearing decisions behind it are in `docs/adr/`; the forward plan (control structures, saga blocks, and the rest) is in `ROADMAP.md`.
+The v1 JSON workflow-definition format for `Shokunin.Workflows` and how the custom loader maps it to a workflow-core `WorkflowDefinition`. The load-bearing decisions behind it are in `docs/adr/`; the forward plan (control structures, saga blocks, and the rest) is in `ROADMAP.md`.
 
 ## 1. Goal
 
@@ -56,7 +56,7 @@ This section described the v1-era coexist-separate bridge — a given workflow a
   - `outcomes` (object: value→stepId) + `outcomeFrom` (string expression) — conditional branching. After the step writes its output, the engine evaluates `outcomeFrom` over the workflow data via the workflow's binder; the resulting value is matched against `outcomes` to select the next step. `outcomes` requires `outcomeFrom`, and a step may not declare both `outcomes` and `next`.
   - `default` (string, optional, only with `outcomes`) — the fallback step id when `outcomeFrom`'s value matches no `outcomes` key.
   - A step with none of these ends the workflow.
-- `onError` (object, optional) — **step-level** error behavior: `behavior` (one of `retry`|`suspend`|`compensate`|`terminate`), `retryInterval` (TimeSpan string, for retry), `maxRetries` (int, optional, for retry), `compensateWith` (stepId, required for `compensate`), `onExhausted` (one of `suspend`|`terminate`|`compensate`, default `suspend`) — applied when `maxRetries` is reached. `behavior`/`retryInterval`/compensation map to `WorkflowStep.ErrorBehavior`/`RetryInterval`/`CompensationStepId`. **`maxRetries` is NOT a native workflow-core property** — its built-in `Retry` is interval-based and never auto-caps (retries indefinitely). Switchyard enforces the cap: after `maxRetries` retries (i.e. `1 + maxRetries` total attempts), it escalates to `onExhausted`. See ADR-0008 and ADR-0009.
+- `onError` (object, optional) — **step-level** error behavior: `behavior` (one of `retry`|`suspend`|`compensate`|`terminate`), `retryInterval` (TimeSpan string, for retry), `maxRetries` (int, optional, for retry), `compensateWith` (stepId, required for `compensate`), `onExhausted` (one of `suspend`|`terminate`|`compensate`, default `suspend`) — applied when `maxRetries` is reached. `behavior`/`retryInterval`/compensation map to `WorkflowStep.ErrorBehavior`/`RetryInterval`/`CompensationStepId`. **`maxRetries` is NOT a native workflow-core property** — its built-in `Retry` is interval-based and never auto-caps (retries indefinitely). Shokunin enforces the cap: after `maxRetries` retries (i.e. `1 + maxRetries` total attempts), it escalates to `onExhausted`. See ADR-0008 and ADR-0009.
 
 ### 4.3 Schemas (step-owned)
 Per-step schemas are **not** in the definition. Each registered `SchemaStep` subclass carries its own input/output JSON schema, derived from its DTOs, and the loader looks them up from the registry to validate the definition at load (§6). A **branching step's output schema should declare its routing field as a string-serialized enum** (`StringEnumConverter`); that is what enables load-time branch-exhaustiveness checking (§6). A numeric-serialized routing enum can never match the JSON string `outcomes` keys and is rejected at load.

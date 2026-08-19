@@ -1,10 +1,10 @@
-# Switchyard Service Walking Skeleton — Implementation Plan
+# Shokunin Service Walking Skeleton — Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Stand up the `Switchyard` service as a minimal dotnet-jig-shaped modular monolith that consumes `Switchyard.Workflows` as a module and runs the toy "call an API, write a record" workflow end to end against real Mongo, proving the library's host-integration contract survives inside the chassis.
+**Goal:** Stand up the `Shokunin` service as a minimal dotnet-jig-shaped modular monolith that consumes `Shokunin.Workflows` as a module and runs the toy "call an API, write a record" workflow end to end against real Mongo, proving the library's host-integration contract survives inside the chassis.
 
-**Architecture:** A new `service/` subtree in this repository holds a stripped composition root (`Switchyard.Host`), the shared primitives (`Switchyard.SharedKernel`), the transport base (`Switchyard.Web`), and one module (`Switchyard.Modules.Workflows`) that wires workflow-core plus the library exactly as `NOTES.md` prescribes. Both the library and the service live in the existing root `Switchyard.sln`; the service references the library by project reference, never the reverse.
+**Architecture:** A new `service/` subtree in this repository holds a stripped composition root (`Shokunin.Host`), the shared primitives (`Shokunin.SharedKernel`), the transport base (`Shokunin.Web`), and one module (`Shokunin.Modules.Workflows`) that wires workflow-core plus the library exactly as `NOTES.md` prescribes. Both the library and the service live in the existing root `Shokunin.sln`; the service references the library by project reference, never the reverse.
 
 **Tech Stack:** .NET 10, workflow-core 3.14.0 + WorkflowCore.Persistence.MongoDB 3.14.0, MongoDB.Driver 3.4.0, FastEndpoints 8.2.0, Newtonsoft.Json 13.0.3 (the library's `JObject` data model), xUnit 2.7.0 + FluentAssertions 6.12.0 + EphemeralMongo 3.0.0 + Microsoft.AspNetCore.Mvc.Testing 10.0.10.
 
@@ -16,11 +16,11 @@ Every task inherits these. Values are exact.
 
 - **Shared build props live in root `Directory.Build.props`** (`net10.0`, `<Nullable>enable</Nullable>`, `<ImplicitUsings>enable</ImplicitUsings>`, `<LangVersion>latest</LangVersion>`), so each project file carries only what is project-specific: its SDK, test flags, `FrameworkReference`, and `ProjectReference`s. **Central package management is on** via root `Directory.Packages.props` (`<ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>`): every `PackageReference` is versionless, and each version is pinned exactly once as a `<PackageVersion>`. Task 0 introduces both files and migrates the existing library and test projects onto them.
 - **US English only** in all code, comments, and docs. No exceptions.
-- **Single solution.** All new projects are added to the existing root `Switchyard.sln`. Do not create a second `.sln`.
-- **The reference arrow points service → library, only ever.** `Switchyard.Workflows` gains no reference to anything under `service/`, and no hosting/UI/product dependency. This is a review discipline; there is no machine gate.
+- **Single solution.** All new projects are added to the existing root `Shokunin.sln`. Do not create a second `.sln`.
+- **The reference arrow points service → library, only ever.** `Shokunin.Workflows` gains no reference to anything under `service/`, and no hosting/UI/product dependency. This is a review discipline; there is no machine gate.
 - **Never fork workflow-core.** All wiring goes through the public API, exactly as the library's own tests do (`ParallelMongoPersistenceTests.BuildHost`, `DiConstructedStepTests.BuildHost` are the golden reference).
 - **Mongo tests require a single-node replica set.** WorkflowCore.Persistence.MongoDB uses transactions, which need `new MongoRunnerOptions { UseSingleNodeReplicaSet = true }`. A plain mongod fails.
-- **The service test project MUST ship `xunit.runner.json` with `parallelizeAssembly: false` and `parallelizeTestCollections: false`.** Both it and the library's Mongo tests run under one `dotnet test Switchyard.sln`; without this, two `mongod` fleets contend and flake.
+- **The service test project MUST ship `xunit.runner.json` with `parallelizeAssembly: false` and `parallelizeTestCollections: false`.** Both it and the library's Mongo tests run under one `dotnet test Shokunin.sln`; without this, two `mongod` fleets contend and flake.
 - **Verify before claiming done.** Run the stated command, read the output, and only then check the box (superpowers:verification-before-completion).
 
 ## File Structure
@@ -30,20 +30,20 @@ Directory.Build.props                    (new, root) shared TFM/Nullable/Implici
 Directory.Packages.props                 (new, root) ManagePackageVersionsCentrally + all PackageVersions
 service/
   src/
-    Switchyard.SharedKernel/
-      Switchyard.SharedKernel.csproj
+    Shokunin.SharedKernel/
+      Shokunin.SharedKernel.csproj
       IModule.cs                         module self-registration contract (2-arg)
       Result.cs                          Result<T> envelope
       Error.cs                           Error + ErrorKind
-    Switchyard.Web/
-      Switchyard.Web.csproj
+    Shokunin.Web/
+      Shokunin.Web.csproj
       ResultEndpoint.cs                  Result -> HTTP status mapping base
-    Switchyard.Host/
-      Switchyard.Host.csproj             Microsoft.NET.Sdk.Web
+    Shokunin.Host/
+      Shokunin.Host.csproj             Microsoft.NET.Sdk.Web
       Program.cs                         composition root; partial Program for tests
-      ModuleDiscovery.cs                 reflects Switchyard.Modules.* assemblies
-    Switchyard.Modules.Workflows/
-      Switchyard.Modules.Workflows.csproj  -> ProjectReference Switchyard.Workflows
+      ModuleDiscovery.cs                 reflects Shokunin.Modules.* assemblies
+    Shokunin.Modules.Workflows/
+      Shokunin.Modules.Workflows.csproj  -> ProjectReference Shokunin.Workflows
       WorkflowsModule.cs                 IModule: AddWorkflow + library contract wiring
       WorkflowsOptions.cs                bound from "Workflows" config section
       WorkflowsInitializer.cs            IHostedService: EnsureRegistered, register def, host.Start
@@ -59,8 +59,8 @@ service/
         StartInstanceEndpoint.cs         POST /instances
         GetInstanceStatusEndpoint.cs     GET  /instances/{id}
   tests/
-    Switchyard.IntegrationTests/
-      Switchyard.IntegrationTests.csproj
+    Shokunin.IntegrationTests/
+      Shokunin.IntegrationTests.csproj
       xunit.runner.json                  parallelize false/false
       SkeletonAppFactory.cs              WebApplicationFactory + EphemeralMongo + config
       BootSmokeTests.cs                  Task 1 & 2 boot proofs
@@ -68,7 +68,7 @@ service/
       WalkingSkeletonTests.cs            Task 4 end-to-end proof
 ```
 
-Note: this refines the spec's tentative `Switchyard.Modules.Workflows.Tests` name to a single `Switchyard.IntegrationTests` project, because every test here drives the module through the booted `Switchyard.Host` (`WebApplicationFactory<Program>`), and the store round-trip belongs alongside them against the same EphemeralMongo fixture.
+Note: this refines the spec's tentative `Shokunin.Modules.Workflows.Tests` name to a single `Shokunin.IntegrationTests` project, because every test here drives the module through the booted `Shokunin.Host` (`WebApplicationFactory<Program>`), and the store round-trip belongs alongside them against the same EphemeralMongo fixture.
 
 ---
 
@@ -79,9 +79,9 @@ Before adding eight new project files, lift the shared build properties and ever
 **Files:**
 - Create: `Directory.Build.props`
 - Create: `Directory.Packages.props`
-- Modify: `src/Switchyard.Workflows/Switchyard.Workflows.csproj`
-- Modify: `src/Switchyard.Workflows.Tests/Switchyard.Workflows.Tests.csproj`
-- Modify: `src/Switchyard.Workflows.SerializationTests/Switchyard.Workflows.SerializationTests.csproj`
+- Modify: `src/Shokunin.Workflows/Shokunin.Workflows.csproj`
+- Modify: `src/Shokunin.Workflows.Tests/Shokunin.Workflows.Tests.csproj`
+- Modify: `src/Shokunin.Workflows.SerializationTests/Shokunin.Workflows.SerializationTests.csproj`
 
 **Interfaces:**
 - Produces: a repo where `<PackageReference Include="X" />` is versionless everywhere and every version lives in `Directory.Packages.props`; shared TFM/Nullable/ImplicitUsings/LangVersion in `Directory.Build.props`.
@@ -103,7 +103,7 @@ Before adding eight new project files, lift the shared build properties and ever
 
 - [ ] **Step 2: Create Directory.Packages.props**
 
-Every version currently pinned across the three existing csprojs, plus the service/test packages the later tasks add. (Confirmed complete: `Switchyard.Workflows.SerializationTests` uses the same package set as `Switchyard.Workflows.Tests`, so it introduces no new versions.)
+Every version currently pinned across the three existing csprojs, plus the service/test packages the later tasks add. (Confirmed complete: `Shokunin.Workflows.SerializationTests` uses the same package set as `Shokunin.Workflows.Tests`, so it introduces no new versions.)
 
 ```xml
 <Project>
@@ -141,7 +141,7 @@ Every version currently pinned across the three existing csprojs, plus the servi
 
 In each of the three existing csprojs: delete the four shared `PropertyGroup` lines now supplied by `Directory.Build.props` (`<TargetFramework>`, `<LangVersion>`, `<Nullable>`, `<ImplicitUsings>`), and strip `Version="..."` from every `<PackageReference>`. Keep everything else (the test projects keep `<IsPackable>false</IsPackable>` and `<IsTestProject>true</IsTestProject>`; all `ProjectReference`s and the `xunit.runner.json` `None` item stay).
 
-For example, `src/Switchyard.Workflows/Switchyard.Workflows.csproj` becomes:
+For example, `src/Shokunin.Workflows/Shokunin.Workflows.csproj` becomes:
 
 ```xml
 <Project Sdk="Microsoft.NET.Sdk">
@@ -162,7 +162,7 @@ Apply the same transformation (drop shared props, drop versions) to the two test
 
 - [ ] **Step 4: Verify the existing suite still passes on the new machinery**
 
-Run: `dotnet test Switchyard.sln`
+Run: `dotnet test Shokunin.sln`
 Expected: PASS — the full existing library suite, unchanged in behavior, now building against `Directory.Build.props` + central versions. A `NU1008` error ("versionless PackageReference … central management") means a `Version=` was left behind on some `PackageReference`; an `MSB` restore error naming a package means its `<PackageVersion>` is missing from `Directory.Packages.props`.
 
 - [ ] **Step 5: Commit**
@@ -179,28 +179,28 @@ git commit -m "build: Directory.Build.props + central package management (Task 0
 Stand up `SharedKernel`, `Web`, and `Host` as the smallest FastEndpoints app that discovers modules and answers a liveness probe. No Workflows module yet, so no Mongo yet.
 
 **Files:**
-- Create: `service/src/Switchyard.SharedKernel/Switchyard.SharedKernel.csproj`
-- Create: `service/src/Switchyard.SharedKernel/IModule.cs`
-- Create: `service/src/Switchyard.SharedKernel/Result.cs`
-- Create: `service/src/Switchyard.SharedKernel/Error.cs`
-- Create: `service/src/Switchyard.Web/Switchyard.Web.csproj`
-- Create: `service/src/Switchyard.Web/ResultEndpoint.cs`
-- Create: `service/src/Switchyard.Host/Switchyard.Host.csproj`
-- Create: `service/src/Switchyard.Host/ModuleDiscovery.cs`
-- Create: `service/src/Switchyard.Host/Program.cs`
-- Create: `service/tests/Switchyard.IntegrationTests/Switchyard.IntegrationTests.csproj`
-- Create: `service/tests/Switchyard.IntegrationTests/xunit.runner.json`
-- Create: `service/tests/Switchyard.IntegrationTests/BootSmokeTests.cs`
-- Modify: `Switchyard.sln` (add the four new projects)
+- Create: `service/src/Shokunin.SharedKernel/Shokunin.SharedKernel.csproj`
+- Create: `service/src/Shokunin.SharedKernel/IModule.cs`
+- Create: `service/src/Shokunin.SharedKernel/Result.cs`
+- Create: `service/src/Shokunin.SharedKernel/Error.cs`
+- Create: `service/src/Shokunin.Web/Shokunin.Web.csproj`
+- Create: `service/src/Shokunin.Web/ResultEndpoint.cs`
+- Create: `service/src/Shokunin.Host/Shokunin.Host.csproj`
+- Create: `service/src/Shokunin.Host/ModuleDiscovery.cs`
+- Create: `service/src/Shokunin.Host/Program.cs`
+- Create: `service/tests/Shokunin.IntegrationTests/Shokunin.IntegrationTests.csproj`
+- Create: `service/tests/Shokunin.IntegrationTests/xunit.runner.json`
+- Create: `service/tests/Shokunin.IntegrationTests/BootSmokeTests.cs`
+- Modify: `Shokunin.sln` (add the four new projects)
 
 **Interfaces:**
-- Produces: `Switchyard.SharedKernel.IModule` with `void Register(IServiceCollection services, IConfiguration configuration)`; `Result<T>` with `.IsSuccess`, `.Value`, `.Error`, `Result<T>.Success(T)`, `Result<T>.Failure(Error)`, implicit `T`→`Result<T>` and `Error`→`Result<T>`; `Error` with `.Kind`, `.Message`, `Error.NotFound(string)`, `Error.Validation(string)`, `Error.Conflict(string)`; `ErrorKind { Validation, NotFound, Conflict, Unexpected }`; `Switchyard.Web.ResultEndpoint<TRequest,TResponse>` with `protected Task SendResultAsync<T>(Result<T>, Func<T,TResponse>, CancellationToken)`; `public partial class Program`.
+- Produces: `Shokunin.SharedKernel.IModule` with `void Register(IServiceCollection services, IConfiguration configuration)`; `Result<T>` with `.IsSuccess`, `.Value`, `.Error`, `Result<T>.Success(T)`, `Result<T>.Failure(Error)`, implicit `T`→`Result<T>` and `Error`→`Result<T>`; `Error` with `.Kind`, `.Message`, `Error.NotFound(string)`, `Error.Validation(string)`, `Error.Conflict(string)`; `ErrorKind { Validation, NotFound, Conflict, Unexpected }`; `Shokunin.Web.ResultEndpoint<TRequest,TResponse>` with `protected Task SendResultAsync<T>(Result<T>, Func<T,TResponse>, CancellationToken)`; `public partial class Program`.
 
 > **Design note — why `IModule.Register` takes `IConfiguration` (a deliberate deviation from dotnet-jig's one-arg `IModule`):** the Workflows module (Task 2) must call `options.UseMongoDB(connectionString, databaseName)`, and workflow-core's `UseMongoDB` needs the literal strings at registration time — there is no lazy/factory overload. jig's modules avoid this by binding options inside runtime factories, which does not work for an eager registration API. So this chassis passes `builder.Configuration` into each module.
 
 - [ ] **Step 1: Create the four project files**
 
-`service/src/Switchyard.SharedKernel/Switchyard.SharedKernel.csproj`:
+`service/src/Shokunin.SharedKernel/Shokunin.SharedKernel.csproj`:
 
 ```xml
 <Project Sdk="Microsoft.NET.Sdk">
@@ -211,30 +211,30 @@ Stand up `SharedKernel`, `Web`, and `Host` as the smallest FastEndpoints app tha
 </Project>
 ```
 
-`service/src/Switchyard.Web/Switchyard.Web.csproj`:
+`service/src/Shokunin.Web/Shokunin.Web.csproj`:
 
 ```xml
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <PackageReference Include="FastEndpoints" />
-    <ProjectReference Include="..\Switchyard.SharedKernel\Switchyard.SharedKernel.csproj" />
+    <ProjectReference Include="..\Shokunin.SharedKernel\Shokunin.SharedKernel.csproj" />
   </ItemGroup>
 </Project>
 ```
 
-`service/src/Switchyard.Host/Switchyard.Host.csproj`:
+`service/src/Shokunin.Host/Shokunin.Host.csproj`:
 
 ```xml
 <Project Sdk="Microsoft.NET.Sdk.Web">
   <ItemGroup>
     <PackageReference Include="FastEndpoints" />
-    <ProjectReference Include="..\Switchyard.SharedKernel\Switchyard.SharedKernel.csproj" />
-    <ProjectReference Include="..\Switchyard.Web\Switchyard.Web.csproj" />
+    <ProjectReference Include="..\Shokunin.SharedKernel\Shokunin.SharedKernel.csproj" />
+    <ProjectReference Include="..\Shokunin.Web\Shokunin.Web.csproj" />
   </ItemGroup>
 </Project>
 ```
 
-`service/tests/Switchyard.IntegrationTests/Switchyard.IntegrationTests.csproj`:
+`service/tests/Shokunin.IntegrationTests/Shokunin.IntegrationTests.csproj`:
 
 ```xml
 <Project Sdk="Microsoft.NET.Sdk">
@@ -253,8 +253,8 @@ Stand up `SharedKernel`, `Web`, and `Host` as the smallest FastEndpoints app tha
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\src\Switchyard.Host\Switchyard.Host.csproj" />
-    <ProjectReference Include="..\..\src\Switchyard.Modules.Workflows\Switchyard.Modules.Workflows.csproj" />
+    <ProjectReference Include="..\..\src\Shokunin.Host\Shokunin.Host.csproj" />
+    <ProjectReference Include="..\..\src\Shokunin.Modules.Workflows\Shokunin.Modules.Workflows.csproj" />
   </ItemGroup>
   <ItemGroup>
     <None Update="xunit.runner.json">
@@ -264,9 +264,9 @@ Stand up `SharedKernel`, `Web`, and `Host` as the smallest FastEndpoints app tha
 </Project>
 ```
 
-> The `Switchyard.Modules.Workflows` ProjectReference above does not exist until Task 2. For Task 1, omit that one line and add it back in Task 2 Step 1. Everything else in this csproj is final.
+> The `Shokunin.Modules.Workflows` ProjectReference above does not exist until Task 2. For Task 1, omit that one line and add it back in Task 2 Step 1. Everything else in this csproj is final.
 
-`service/tests/Switchyard.IntegrationTests/xunit.runner.json`:
+`service/tests/Shokunin.IntegrationTests/xunit.runner.json`:
 
 ```json
 {
@@ -284,7 +284,7 @@ Stand up `SharedKernel`, `Web`, and `Host` as the smallest FastEndpoints app tha
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Switchyard.SharedKernel;
+namespace Shokunin.SharedKernel;
 
 /// <summary>A module registers its own internals. The host discovers modules by reflection and
 /// calls Register on each, so it never learns what is inside them. Configuration is passed in
@@ -299,7 +299,7 @@ public interface IModule
 `Result.cs`:
 
 ```csharp
-namespace Switchyard.SharedKernel;
+namespace Shokunin.SharedKernel;
 
 public readonly struct Result<T>
 {
@@ -325,7 +325,7 @@ public readonly struct Result<T>
 `Error.cs`:
 
 ```csharp
-namespace Switchyard.SharedKernel;
+namespace Shokunin.SharedKernel;
 
 public enum ErrorKind { Validation, NotFound, Conflict, Unexpected }
 
@@ -343,9 +343,9 @@ public sealed record Error(string Code, string Message, ErrorKind Kind)
 
 ```csharp
 using FastEndpoints;
-using Switchyard.SharedKernel;
+using Shokunin.SharedKernel;
 
-namespace Switchyard.Web;
+namespace Shokunin.Web;
 
 /// <summary>Base endpoint that turns a Result envelope into a transport response: success sends the
 /// mapped body, failure maps the error kind to an HTTP status. One place, so no endpoint invents its
@@ -383,16 +383,16 @@ using System.Reflection;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyModel;
-using Switchyard.SharedKernel;
+using Shokunin.SharedKernel;
 
-namespace Switchyard.Host;
+namespace Shokunin.Host;
 
 internal static class ModuleDiscovery
 {
     public static Assembly[] DiscoverAndRegister(IServiceCollection services, IConfiguration configuration)
     {
         var moduleAssemblies = DependencyContext.Default!.RuntimeLibraries
-            .Where(l => l.Name.StartsWith("Switchyard.Modules.", StringComparison.Ordinal)
+            .Where(l => l.Name.StartsWith("Shokunin.Modules.", StringComparison.Ordinal)
                         && !l.Name.EndsWith(".Contracts", StringComparison.Ordinal))
             .Select(l => Assembly.Load(new AssemblyName(l.Name)))
             .Distinct()
@@ -414,7 +414,7 @@ internal static class ModuleDiscovery
 using FastEndpoints;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
-using Switchyard.Host;
+using Shokunin.Host;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -444,7 +444,7 @@ app.Run();
 public partial class Program;
 ```
 
-> `DependencyContext.Default` can be null when the module assembly is only a transitive/reference dependency the runtime trimmed. Because `Switchyard.IntegrationTests` references `Switchyard.Modules.Workflows` directly (Task 1 Step 1 csproj), and `Switchyard.Host` references it too from Task 2, the module lands in `deps.json` and is discoverable. If discovery ever returns empty, that reference is the first thing to check.
+> `DependencyContext.Default` can be null when the module assembly is only a transitive/reference dependency the runtime trimmed. Because `Shokunin.IntegrationTests` references `Shokunin.Modules.Workflows` directly (Task 1 Step 1 csproj), and `Shokunin.Host` references it too from Task 2, the module lands in `deps.json` and is discoverable. If discovery ever returns empty, that reference is the first thing to check.
 
 - [ ] **Step 5: Write the boot smoke test**
 
@@ -456,7 +456,7 @@ using FluentAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Xunit;
 
-namespace Switchyard.IntegrationTests;
+namespace Shokunin.IntegrationTests;
 
 public class BootSmokeTests
 {
@@ -476,23 +476,23 @@ public class BootSmokeTests
 - [ ] **Step 6: Add all four projects to the solution**
 
 ```bash
-dotnet sln Switchyard.sln add \
-  service/src/Switchyard.SharedKernel/Switchyard.SharedKernel.csproj \
-  service/src/Switchyard.Web/Switchyard.Web.csproj \
-  service/src/Switchyard.Host/Switchyard.Host.csproj \
-  service/tests/Switchyard.IntegrationTests/Switchyard.IntegrationTests.csproj
+dotnet sln Shokunin.sln add \
+  service/src/Shokunin.SharedKernel/Shokunin.SharedKernel.csproj \
+  service/src/Shokunin.Web/Shokunin.Web.csproj \
+  service/src/Shokunin.Host/Shokunin.Host.csproj \
+  service/tests/Shokunin.IntegrationTests/Shokunin.IntegrationTests.csproj
 ```
 
 - [ ] **Step 7: Run the smoke test to verify it passes**
 
-Run: `dotnet test Switchyard.sln --filter "FullyQualifiedName~BootSmokeTests"`
+Run: `dotnet test Shokunin.sln --filter "FullyQualifiedName~BootSmokeTests"`
 Expected: PASS (1 test). If FastEndpoints complains about no endpoint assemblies, confirm `o.Assemblies = moduleAssemblies` is set and that the health check maps outside FastEndpoints.
 
 - [ ] **Step 8: Commit**
 
 ```bash
-git add service/ Switchyard.sln
-git commit -m "feat: minimal Switchyard service chassis that boots (Task 1)"
+git add service/ Shokunin.sln
+git commit -m "feat: minimal Shokunin service chassis that boots (Task 1)"
 ```
 
 ---
@@ -502,23 +502,23 @@ git commit -m "feat: minimal Switchyard service chassis that boots (Task 1)"
 Add the module that transcribes `NOTES.md`'s host-integration contract: `AddWorkflow(UseMongoDB)`, the four library registries, the DI-resolved loader, the enforcer, and an initializer hosted service that starts the workflow-core host. No steps or definition yet — this task proves the wiring boots under jig's `ValidateOnBuild`/`ValidateScopes` against a real (ephemeral) Mongo.
 
 **Files:**
-- Create: `service/src/Switchyard.Modules.Workflows/Switchyard.Modules.Workflows.csproj`
-- Create: `service/src/Switchyard.Modules.Workflows/WorkflowsOptions.cs`
-- Create: `service/src/Switchyard.Modules.Workflows/WorkflowsModule.cs`
-- Create: `service/src/Switchyard.Modules.Workflows/WorkflowsInitializer.cs`
-- Create: `service/tests/Switchyard.IntegrationTests/SkeletonAppFactory.cs`
-- Modify: `service/src/Switchyard.Host/Switchyard.Host.csproj` (add ProjectReference to the module)
-- Modify: `service/tests/Switchyard.IntegrationTests/Switchyard.IntegrationTests.csproj` (add the module ProjectReference line deferred from Task 1)
-- Modify: `service/tests/Switchyard.IntegrationTests/BootSmokeTests.cs` (add the module-boot test)
-- Modify: `Switchyard.sln` (add the module project)
+- Create: `service/src/Shokunin.Modules.Workflows/Shokunin.Modules.Workflows.csproj`
+- Create: `service/src/Shokunin.Modules.Workflows/WorkflowsOptions.cs`
+- Create: `service/src/Shokunin.Modules.Workflows/WorkflowsModule.cs`
+- Create: `service/src/Shokunin.Modules.Workflows/WorkflowsInitializer.cs`
+- Create: `service/tests/Shokunin.IntegrationTests/SkeletonAppFactory.cs`
+- Modify: `service/src/Shokunin.Host/Shokunin.Host.csproj` (add ProjectReference to the module)
+- Modify: `service/tests/Shokunin.IntegrationTests/Shokunin.IntegrationTests.csproj` (add the module ProjectReference line deferred from Task 1)
+- Modify: `service/tests/Shokunin.IntegrationTests/BootSmokeTests.cs` (add the module-boot test)
+- Modify: `Shokunin.sln` (add the module project)
 
 **Interfaces:**
-- Consumes: `IModule` (Task 1); the library's public wiring — `Switchyard.Workflows.Binding.{IBinderRegistry, BinderRegistry}`, `Switchyard.Workflows.Loading.{IStepTypeRegistry, StepTypeRegistry, SwitchyardDefinitionLoader}`, `Switchyard.Workflows.Schemas.{IStepSchemaProvider, StepSchemaProvider}`, `Switchyard.Workflows.ErrorHandling.{IStepErrorPolicyStore, StepErrorPolicyStore, StepErrorPolicyEnforcer}`, `Switchyard.Workflows.Persistence.ScopedWorkflowDataSerialization`; workflow-core's `WorkflowCore.Interface.{IWorkflowHost, IWorkflowRegistry, IPersistenceProvider}`.
+- Consumes: `IModule` (Task 1); the library's public wiring — `Shokunin.Workflows.Binding.{IBinderRegistry, BinderRegistry}`, `Shokunin.Workflows.Loading.{IStepTypeRegistry, StepTypeRegistry, ShokuninDefinitionLoader}`, `Shokunin.Workflows.Schemas.{IStepSchemaProvider, StepSchemaProvider}`, `Shokunin.Workflows.ErrorHandling.{IStepErrorPolicyStore, StepErrorPolicyStore, StepErrorPolicyEnforcer}`, `Shokunin.Workflows.Persistence.ScopedWorkflowDataSerialization`; workflow-core's `WorkflowCore.Interface.{IWorkflowHost, IWorkflowRegistry, IPersistenceProvider}`.
 - Produces: `WorkflowsOptions` bound from the `"Workflows"` config section with `ConnectionString`, `DatabaseName`, `ApiUrl`; `SkeletonAppFactory : WebApplicationFactory<Program>, IAsyncLifetime` exposing `.ConnectionString` and `.DatabaseName`.
 
 - [ ] **Step 1: Create the module project and wire references**
 
-`Switchyard.Modules.Workflows.csproj`:
+`Shokunin.Modules.Workflows.csproj`:
 
 ```xml
 <Project Sdk="Microsoft.NET.Sdk">
@@ -530,29 +530,29 @@ Add the module that transcribes `NOTES.md`'s host-integration contract: `AddWork
     <PackageReference Include="MongoDB.Driver" />
     <PackageReference Include="Newtonsoft.Json" />
     <PackageReference Include="Microsoft.Extensions.Http" />
-    <ProjectReference Include="..\Switchyard.SharedKernel\Switchyard.SharedKernel.csproj" />
-    <ProjectReference Include="..\Switchyard.Web\Switchyard.Web.csproj" />
-    <ProjectReference Include="..\..\..\src\Switchyard.Workflows\Switchyard.Workflows.csproj" />
+    <ProjectReference Include="..\Shokunin.SharedKernel\Shokunin.SharedKernel.csproj" />
+    <ProjectReference Include="..\Shokunin.Web\Shokunin.Web.csproj" />
+    <ProjectReference Include="..\..\..\src\Shokunin.Workflows\Shokunin.Workflows.csproj" />
   </ItemGroup>
 </Project>
 ```
 
-Add to `Switchyard.Host.csproj`:
+Add to `Shokunin.Host.csproj`:
 
 ```xml
-<ProjectReference Include="..\Switchyard.Modules.Workflows\Switchyard.Modules.Workflows.csproj" />
+<ProjectReference Include="..\Shokunin.Modules.Workflows\Shokunin.Modules.Workflows.csproj" />
 ```
 
-Add back to `Switchyard.IntegrationTests.csproj` the line deferred in Task 1:
+Add back to `Shokunin.IntegrationTests.csproj` the line deferred in Task 1:
 
 ```xml
-<ProjectReference Include="..\..\src\Switchyard.Modules.Workflows\Switchyard.Modules.Workflows.csproj" />
+<ProjectReference Include="..\..\src\Shokunin.Modules.Workflows\Shokunin.Modules.Workflows.csproj" />
 ```
 
 Add the project to the solution:
 
 ```bash
-dotnet sln Switchyard.sln add service/src/Switchyard.Modules.Workflows/Switchyard.Modules.Workflows.csproj
+dotnet sln Shokunin.sln add service/src/Shokunin.Modules.Workflows/Shokunin.Modules.Workflows.csproj
 ```
 
 - [ ] **Step 2: Write WorkflowsOptions**
@@ -560,7 +560,7 @@ dotnet sln Switchyard.sln add service/src/Switchyard.Modules.Workflows/Switchyar
 `WorkflowsOptions.cs`:
 
 ```csharp
-namespace Switchyard.Modules.Workflows;
+namespace Shokunin.Modules.Workflows;
 
 /// <summary>Bound from the "Workflows" configuration section.</summary>
 public sealed class WorkflowsOptions
@@ -580,15 +580,15 @@ public sealed class WorkflowsOptions
 using System;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Switchyard.SharedKernel;
-using Switchyard.Workflows.Binding;
-using Switchyard.Workflows.ErrorHandling;
-using Switchyard.Workflows.Loading;
-using Switchyard.Workflows.Schemas;
+using Shokunin.SharedKernel;
+using Shokunin.Workflows.Binding;
+using Shokunin.Workflows.ErrorHandling;
+using Shokunin.Workflows.Loading;
+using Shokunin.Workflows.Schemas;
 using WorkflowCore.Interface;   // AddWorkflow / UseMongoDB / UsePollInterval extension methods
 using WorkflowCore.Models;
 
-namespace Switchyard.Modules.Workflows;
+namespace Shokunin.Modules.Workflows;
 
 internal sealed class WorkflowsModule : IModule
 {
@@ -611,7 +611,7 @@ internal sealed class WorkflowsModule : IModule
         services.AddSingleton<IStepSchemaProvider>(new StepSchemaProvider());
         services.AddSingleton<IStepErrorPolicyStore>(new StepErrorPolicyStore());
         // IStepTypeRegistry is registered in Task 3 once the toy step types exist.
-        services.AddSingleton<SwitchyardDefinitionLoader>();       // DI-resolved: writes/reads share one store instance
+        services.AddSingleton<ShokuninDefinitionLoader>();       // DI-resolved: writes/reads share one store instance
         services.AddSingleton<StepErrorPolicyEnforcer>();
 
         services.AddHostedService<WorkflowsInitializer>();
@@ -619,7 +619,7 @@ internal sealed class WorkflowsModule : IModule
 }
 ```
 
-> `AddWorkflow`, `UseMongoDB`, and `UsePollInterval` resolve from the workflow-core packages. The library's tests compile with `using WorkflowCore.Interface;` and `using Microsoft.Extensions.DependencyInjection;` present; if the compiler cannot find `UseMongoDB`, add `using WorkflowCore;`. Do not guess further — match whatever using-set makes `Switchyard.Workflows.Tests` compile.
+> `AddWorkflow`, `UseMongoDB`, and `UsePollInterval` resolve from the workflow-core packages. The library's tests compile with `using WorkflowCore.Interface;` and `using Microsoft.Extensions.DependencyInjection;` present; if the compiler cannot find `UseMongoDB`, add `using WorkflowCore;`. Do not guess further — match whatever using-set makes `Shokunin.Workflows.Tests` compile.
 
 - [ ] **Step 4: Write WorkflowsInitializer (host lifecycle)**
 
@@ -629,12 +629,12 @@ internal sealed class WorkflowsModule : IModule
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Hosting;
-using Switchyard.Workflows.ErrorHandling;
-using Switchyard.Workflows.Loading;
-using Switchyard.Workflows.Persistence;
+using Shokunin.Workflows.ErrorHandling;
+using Shokunin.Workflows.Loading;
+using Shokunin.Workflows.Persistence;
 using WorkflowCore.Interface;
 
-namespace Switchyard.Modules.Workflows;
+namespace Shokunin.Modules.Workflows;
 
 /// <summary>Owns the workflow-core host lifecycle inside the chassis. workflow-core's AddWorkflow
 /// registers IWorkflowHost but starts nothing; the host must be started by hand, so this hosted
@@ -643,7 +643,7 @@ namespace Switchyard.Modules.Workflows;
 internal sealed class WorkflowsInitializer(
     IWorkflowHost host,
     IWorkflowRegistry registry,
-    SwitchyardDefinitionLoader loader,
+    ShokuninDefinitionLoader loader,
     StepErrorPolicyEnforcer enforcer) : IHostedService
 {
     public Task StartAsync(CancellationToken cancellationToken)
@@ -686,9 +686,9 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
 using Xunit;
 
-namespace Switchyard.IntegrationTests;
+namespace Shokunin.IntegrationTests;
 
-/// <summary>Boots Switchyard.Host over an ephemeral single-node replica-set Mongo (workflow-core
+/// <summary>Boots Shokunin.Host over an ephemeral single-node replica-set Mongo (workflow-core
 /// needs transactions), injecting the connection settings the Workflows module reads at
 /// registration. Task 4 subclasses/extends this to stub the toy API client.</summary>
 public class SkeletonAppFactory : WebApplicationFactory<Program>, IAsyncLifetime
@@ -762,7 +762,7 @@ using WorkflowCore.Interface;
 
 - [ ] **Step 7: Run the module-boot test**
 
-Run: `dotnet test Switchyard.sln --filter "FullyQualifiedName~BootSmokeTests"`
+Run: `dotnet test Shokunin.sln --filter "FullyQualifiedName~BootSmokeTests"`
 Expected: PASS (2 tests).
 
 > **This is the spec's §4 integration risk made concrete.** If `ValidateOnBuild` throws about a workflow-core captive/scoped-in-singleton dependency, do NOT blanket-disable validation. Use superpowers:systematic-debugging: read the exact type in the exception, and prefer the narrowest fix (the library's own tests build the same graph without validation, so the offending registration is knowable). Only if a workflow-core-internal registration genuinely cannot satisfy `ValidateOnBuild` is relaxing that one flag justified — and then say so in the commit, because it is a real deviation from the jig chassis.
@@ -770,7 +770,7 @@ Expected: PASS (2 tests).
 - [ ] **Step 8: Commit**
 
 ```bash
-git add service/ Switchyard.sln
+git add service/ Shokunin.sln
 git commit -m "feat: Workflows module boots the workflow-core host in the chassis (Task 2)"
 ```
 
@@ -781,19 +781,19 @@ git commit -m "feat: Workflows module boots the workflow-core host in the chassi
 Add the two DI-constructed steps (the library's primary construction path), the durable Mongo record store, and the embedded toy workflow definition. Wire them into the module and make the initializer load the definition.
 
 **Files:**
-- Create: `service/src/Switchyard.Modules.Workflows/Domain/ToyRecord.cs`
-- Create: `service/src/Switchyard.Modules.Workflows/Domain/IToyRecordStore.cs`
-- Create: `service/src/Switchyard.Modules.Workflows/Infrastructure/MongoToyRecordStore.cs`
-- Create: `service/src/Switchyard.Modules.Workflows/Infrastructure/CallApiStep.cs`
-- Create: `service/src/Switchyard.Modules.Workflows/Infrastructure/WriteRecordStep.cs`
-- Create: `service/src/Switchyard.Modules.Workflows/toy-workflow.json`
-- Modify: `service/src/Switchyard.Modules.Workflows/Switchyard.Modules.Workflows.csproj` (embed the json)
-- Modify: `service/src/Switchyard.Modules.Workflows/WorkflowsModule.cs` (register steps, store, step-type registry, http client)
-- Modify: `service/src/Switchyard.Modules.Workflows/WorkflowsInitializer.cs` (load + register the definition)
-- Create: `service/tests/Switchyard.IntegrationTests/ToyRecordStoreTests.cs`
+- Create: `service/src/Shokunin.Modules.Workflows/Domain/ToyRecord.cs`
+- Create: `service/src/Shokunin.Modules.Workflows/Domain/IToyRecordStore.cs`
+- Create: `service/src/Shokunin.Modules.Workflows/Infrastructure/MongoToyRecordStore.cs`
+- Create: `service/src/Shokunin.Modules.Workflows/Infrastructure/CallApiStep.cs`
+- Create: `service/src/Shokunin.Modules.Workflows/Infrastructure/WriteRecordStep.cs`
+- Create: `service/src/Shokunin.Modules.Workflows/toy-workflow.json`
+- Modify: `service/src/Shokunin.Modules.Workflows/Shokunin.Modules.Workflows.csproj` (embed the json)
+- Modify: `service/src/Shokunin.Modules.Workflows/WorkflowsModule.cs` (register steps, store, step-type registry, http client)
+- Modify: `service/src/Shokunin.Modules.Workflows/WorkflowsInitializer.cs` (load + register the definition)
+- Create: `service/tests/Shokunin.IntegrationTests/ToyRecordStoreTests.cs`
 
 **Interfaces:**
-- Consumes: `WorkflowsOptions` (Task 2); library `Switchyard.Workflows.Steps.{SchemaStep<TIn,TOut>, Unit}`; `WorkflowCore.Interface.IStepExecutionContext`.
+- Consumes: `WorkflowsOptions` (Task 2); library `Shokunin.Workflows.Steps.{SchemaStep<TIn,TOut>, Unit}`; `WorkflowCore.Interface.IStepExecutionContext`.
 - Produces: `ToyRecord { string Id; string Payload; DateTime CreatedUtc }`; `IToyRecordStore { Task Save(ToyRecord, CancellationToken); Task<ToyRecord?> Get(string id, CancellationToken) }`; `MongoToyRecordStore`; `CallApiStep : SchemaStep<JObject, ApiResult>` with `ApiResult { string Payload }`; `WriteRecordStep : SchemaStep<WriteRecordIn, Unit>` with `WriteRecordIn { string Payload }`. Step-type registry keys: `"call-api"` → `CallApiStep`, `"write-record"` → `WriteRecordStep`.
 
 - [ ] **Step 1: Write the failing store round-trip test**
@@ -808,12 +808,12 @@ using EphemeralMongo;
 using FluentAssertions;
 using Microsoft.Extensions.Options;
 using MongoDB.Driver;
-using Switchyard.Modules.Workflows;
-using Switchyard.Modules.Workflows.Domain;
-using Switchyard.Modules.Workflows.Infrastructure;
+using Shokunin.Modules.Workflows;
+using Shokunin.Modules.Workflows.Domain;
+using Shokunin.Modules.Workflows.Infrastructure;
 using Xunit;
 
-namespace Switchyard.IntegrationTests;
+namespace Shokunin.IntegrationTests;
 
 public class ToyRecordStoreTests : IAsyncLifetime
 {
@@ -853,7 +853,7 @@ public class ToyRecordStoreTests : IAsyncLifetime
 
 - [ ] **Step 2: Run it to verify it fails**
 
-Run: `dotnet test Switchyard.sln --filter "FullyQualifiedName~ToyRecordStoreTests"`
+Run: `dotnet test Shokunin.sln --filter "FullyQualifiedName~ToyRecordStoreTests"`
 Expected: FAIL to compile — `ToyRecord`, `IToyRecordStore`, `MongoToyRecordStore` do not exist yet.
 
 - [ ] **Step 3: Write the domain types**
@@ -863,7 +863,7 @@ Expected: FAIL to compile — `ToyRecord`, `IToyRecordStore`, `MongoToyRecordSto
 ```csharp
 using System;
 
-namespace Switchyard.Modules.Workflows.Domain;
+namespace Shokunin.Modules.Workflows.Domain;
 
 /// <summary>The durable side effect the toy workflow produces — separate from workflow state,
 /// which is the point: "write a record" means a real record in the outside world.</summary>
@@ -881,7 +881,7 @@ public sealed class ToyRecord
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace Switchyard.Modules.Workflows.Domain;
+namespace Shokunin.Modules.Workflows.Domain;
 
 public interface IToyRecordStore
 {
@@ -899,9 +899,9 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Options;
 using MongoDB.Driver;
-using Switchyard.Modules.Workflows.Domain;
+using Shokunin.Modules.Workflows.Domain;
 
-namespace Switchyard.Modules.Workflows.Infrastructure;
+namespace Shokunin.Modules.Workflows.Infrastructure;
 
 /// <summary>Writes ToyRecord to a "toy_records" collection in the same Mongo database workflow-core
 /// persists to. The driver maps the "Id" string property to _id by convention.</summary>
@@ -926,7 +926,7 @@ internal sealed class MongoToyRecordStore : IToyRecordStore
 
 - [ ] **Step 5: Run the store test to verify it passes**
 
-Run: `dotnet test Switchyard.sln --filter "FullyQualifiedName~ToyRecordStoreTests"`
+Run: `dotnet test Shokunin.sln --filter "FullyQualifiedName~ToyRecordStoreTests"`
 Expected: PASS (1 test).
 
 - [ ] **Step 6: Write the two steps**
@@ -938,10 +938,10 @@ using System.Net.Http;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Options;
 using Newtonsoft.Json.Linq;
-using Switchyard.Workflows.Steps;
+using Shokunin.Workflows.Steps;
 using WorkflowCore.Interface;
 
-namespace Switchyard.Modules.Workflows.Infrastructure;
+namespace Shokunin.Modules.Workflows.Infrastructure;
 
 /// <summary>The output DTO CallApiStep writes to the workflow document at its outputPath.</summary>
 public sealed class ApiResult
@@ -977,11 +977,11 @@ public sealed class CallApiStep : SchemaStep<JObject, ApiResult>
 using System;
 using System.Threading;
 using System.Threading.Tasks;
-using Switchyard.Modules.Workflows.Domain;
-using Switchyard.Workflows.Steps;
+using Shokunin.Modules.Workflows.Domain;
+using Shokunin.Workflows.Steps;
 using WorkflowCore.Interface;
 
-namespace Switchyard.Modules.Workflows.Infrastructure;
+namespace Shokunin.Modules.Workflows.Infrastructure;
 
 /// <summary>The input DTO WriteRecordStep binds from the workflow document at its inputPath.</summary>
 public sealed class WriteRecordIn
@@ -1010,7 +1010,7 @@ public sealed class WriteRecordStep : SchemaStep<WriteRecordIn, Unit>
 }
 ```
 
-> `Unit` and `SchemaStep<TIn,TOut>` live in `Switchyard.Workflows.Steps` (confirmed in `ParallelMongoPersistenceTests`, which uses `SchemaStep<JObject, Unit>` and `Unit.Value`). `Execute` is `protected override`, mirroring every step in the library's tests. These steps are verified through the Task 4 end-to-end test, not a direct unit test, because `Execute` is protected and only meaningful once bound and run by the host.
+> `Unit` and `SchemaStep<TIn,TOut>` live in `Shokunin.Workflows.Steps` (confirmed in `ParallelMongoPersistenceTests`, which uses `SchemaStep<JObject, Unit>` and `Unit.Value`). `Execute` is `protected override`, mirroring every step in the library's tests. These steps are verified through the Task 4 end-to-end test, not a direct unit test, because `Execute` is protected and only meaningful once bound and run by the host.
 
 - [ ] **Step 7: Embed the toy definition**
 
@@ -1027,7 +1027,7 @@ public sealed class WriteRecordStep : SchemaStep<WriteRecordIn, Unit>
 }
 ```
 
-Add to `Switchyard.Modules.Workflows.csproj`:
+Add to `Shokunin.Modules.Workflows.csproj`:
 
 ```xml
   <ItemGroup>
@@ -1035,7 +1035,7 @@ Add to `Switchyard.Modules.Workflows.csproj`:
   </ItemGroup>
 ```
 
-> The embedded resource's manifest name is `Switchyard.Modules.Workflows.toy-workflow.json` (default: assembly name + `.` + file path with `/`→`.`). The initializer reads it by that exact name in the next step.
+> The embedded resource's manifest name is `Shokunin.Modules.Workflows.toy-workflow.json` (default: assembly name + `.` + file path with `/`→`.`). The initializer reads it by that exact name in the next step.
 
 - [ ] **Step 8: Register steps, store, http client, and step-type registry in the module**
 
@@ -1045,8 +1045,8 @@ In `WorkflowsModule.cs`, add these usings:
 using System;
 using System.Collections.Generic;
 using MongoDB.Driver;
-using Switchyard.Modules.Workflows.Domain;
-using Switchyard.Modules.Workflows.Infrastructure;
+using Shokunin.Modules.Workflows.Domain;
+using Shokunin.Modules.Workflows.Infrastructure;
 ```
 
 Replace the `// IStepTypeRegistry is registered in Task 3...` comment with the registry, and add the store, http client, and step registrations (place after the existing contract registrations, before `AddHostedService`):
@@ -1070,7 +1070,7 @@ Replace the `// IStepTypeRegistry is registered in Task 3...` comment with the r
         services.AddTransient<WriteRecordStep>();
 ```
 
-Add `using Switchyard.Workflows.Loading;` is already present (for `SwitchyardDefinitionLoader`); `StepTypeRegistry` lives in the same namespace.
+Add `using Shokunin.Workflows.Loading;` is already present (for `ShokuninDefinitionLoader`); `StepTypeRegistry` lives in the same namespace.
 
 - [ ] **Step 9: Make the initializer load the definition**
 
@@ -1093,7 +1093,7 @@ Add this method to the class:
     private static string ReadEmbeddedDefinition()
     {
         var assembly = typeof(WorkflowsInitializer).Assembly;
-        const string resourceName = "Switchyard.Modules.Workflows.toy-workflow.json";
+        const string resourceName = "Shokunin.Modules.Workflows.toy-workflow.json";
         using var stream = assembly.GetManifestResourceStream(resourceName)
             ?? throw new InvalidOperationException($"Embedded resource '{resourceName}' not found.");
         using var reader = new StreamReader(stream);
@@ -1103,7 +1103,7 @@ Add this method to the class:
 
 - [ ] **Step 10: Build to verify the module compiles and the definition loads at boot**
 
-Run: `dotnet test Switchyard.sln --filter "FullyQualifiedName~Host_boots_with_workflows_module"`
+Run: `dotnet test Shokunin.sln --filter "FullyQualifiedName~Host_boots_with_workflows_module"`
 Expected: PASS. The initializer now calls `loader.Load(...)` at startup; if the definition is malformed or a step type is unregistered, `Load()` throws at boot and this test fails loud — which is the loader's fail-fast doing its job.
 
 - [ ] **Step 11: Commit**
@@ -1120,10 +1120,10 @@ git commit -m "feat: toy steps, Mongo record store, and embedded definition (Tas
 Add the two endpoints and the test that proves the skeleton walks: start the toy workflow over HTTP, poll until complete, and assert the durable record landed in Mongo.
 
 **Files:**
-- Create: `service/src/Switchyard.Modules.Workflows/Transport/StartInstanceEndpoint.cs`
-- Create: `service/src/Switchyard.Modules.Workflows/Transport/GetInstanceStatusEndpoint.cs`
-- Modify: `service/tests/Switchyard.IntegrationTests/SkeletonAppFactory.cs` (stub the toy API client)
-- Create: `service/tests/Switchyard.IntegrationTests/WalkingSkeletonTests.cs`
+- Create: `service/src/Shokunin.Modules.Workflows/Transport/StartInstanceEndpoint.cs`
+- Create: `service/src/Shokunin.Modules.Workflows/Transport/GetInstanceStatusEndpoint.cs`
+- Modify: `service/tests/Shokunin.IntegrationTests/SkeletonAppFactory.cs` (stub the toy API client)
+- Create: `service/tests/Shokunin.IntegrationTests/WalkingSkeletonTests.cs`
 
 **Interfaces:**
 - Consumes: `ResultEndpoint<TRequest,TResponse>` (Task 1); `WorkflowCore.Interface.{IWorkflowHost, IPersistenceProvider}`; `WorkflowCore.Models.{WorkflowInstance, WorkflowStatus}`; `IToyRecordStore` and `ToyRecord` (Task 3).
@@ -1181,10 +1181,10 @@ using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
 using MongoDB.Driver;
-using Switchyard.Modules.Workflows.Domain;
+using Shokunin.Modules.Workflows.Domain;
 using Xunit;
 
-namespace Switchyard.IntegrationTests;
+namespace Shokunin.IntegrationTests;
 
 public class WalkingSkeletonTests : IAsyncLifetime
 {
@@ -1238,7 +1238,7 @@ public class WalkingSkeletonTests : IAsyncLifetime
 
 - [ ] **Step 2: Run it to verify it fails**
 
-Run: `dotnet test Switchyard.sln --filter "FullyQualifiedName~WalkingSkeletonTests"`
+Run: `dotnet test Shokunin.sln --filter "FullyQualifiedName~WalkingSkeletonTests"`
 Expected: FAIL — `POST /instances` returns 404 (the endpoints do not exist yet).
 
 - [ ] **Step 3: Write the start endpoint**
@@ -1249,11 +1249,11 @@ Expected: FAIL — `POST /instances` returns 404 (the endpoints do not exist yet
 using System.Threading;
 using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
-using Switchyard.SharedKernel;
-using Switchyard.Web;
+using Shokunin.SharedKernel;
+using Shokunin.Web;
 using WorkflowCore.Interface;
 
-namespace Switchyard.Modules.Workflows.Transport;
+namespace Shokunin.Modules.Workflows.Transport;
 
 public sealed class StartInstanceRequest { }
 
@@ -1288,11 +1288,11 @@ internal sealed class StartInstanceEndpoint(IWorkflowHost host)
 using System.Threading;
 using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
-using Switchyard.SharedKernel;
-using Switchyard.Web;
+using Shokunin.SharedKernel;
+using Shokunin.Web;
 using WorkflowCore.Interface;
 
-namespace Switchyard.Modules.Workflows.Transport;
+namespace Shokunin.Modules.Workflows.Transport;
 
 public sealed class GetInstanceRequest
 {
@@ -1335,12 +1335,12 @@ internal sealed class GetInstanceStatusEndpoint(IPersistenceProvider persistence
 
 - [ ] **Step 5: Run the end-to-end test to verify it passes**
 
-Run: `dotnet test Switchyard.sln --filter "FullyQualifiedName~WalkingSkeletonTests"`
+Run: `dotnet test Shokunin.sln --filter "FullyQualifiedName~WalkingSkeletonTests"`
 Expected: PASS (1 test). If it times out at 20s, the workflow stalled — check the initializer registered the definition, both steps are DI-registered, and `EnsureRegistered()` ran (a persist failure from a missing serializer manifests exactly as a stall, per `ParallelMongoPersistenceTests`' remarks).
 
 - [ ] **Step 6: Run the full solution suite to confirm no cross-project Mongo flake**
 
-Run: `dotnet test Switchyard.sln`
+Run: `dotnet test Shokunin.sln`
 Expected: PASS — the library's suite plus the four new service tests, with the service `xunit.runner.json` serializing its Mongo tests. Run it twice to confirm determinism (the library's own history of a Mongo parallelism flake is why).
 
 - [ ] **Step 7: Commit**
@@ -1377,12 +1377,12 @@ git commit -m "feat: start/status endpoints and end-to-end walking-skeleton proo
 
 The plan's code snippets carried defects that only surfaced against the real toolchain. Each was resolved by a recorded ruling during execution; the merged code differs from the snippets above on exactly these points. Listed so a future reader trusts the merged code over the snippet, not the reverse.
 
-1. **`Microsoft.Extensions.DependencyModel` is a required dependency (Tasks 0/1).** `ModuleDiscovery` uses `DependencyContext.Default`, so `Directory.Packages.props` carries `<PackageVersion Include="Microsoft.Extensions.DependencyModel" Version="10.0.10" />` and `Switchyard.Host.csproj` a versionless `<PackageReference>` to it. The Task 0 package list and Task 1 Host.csproj snippet above omit it.
+1. **`Microsoft.Extensions.DependencyModel` is a required dependency (Tasks 0/1).** `ModuleDiscovery` uses `DependencyContext.Default`, so `Directory.Packages.props` carries `<PackageVersion Include="Microsoft.Extensions.DependencyModel" Version="10.0.10" />` and `Shokunin.Host.csproj` a versionless `<PackageReference>` to it. The Task 0 package list and Task 1 Host.csproj snippet above omit it.
 2. **FastEndpoints is gated on endpoint presence, not wired unconditionally (Task 1).** FastEndpoints 8.2.0 throws if it initializes and finds zero endpoint declarations, and the chassis has none until Task 4. `Program.cs` computes `endpointAssemblies = moduleAssemblies.Where(a => a.GetTypes().Any(t => typeof(IEndpoint).IsAssignableFrom(t) && t is { IsAbstract: false, IsInterface: false }))` and wires both `AddFastEndpoints` and `UseFastEndpoints` only when that set is non-empty. The health check stays outside the gate. FastEndpoints is therefore dark through Tasks 1-3 and activates in Task 4. The Task 1 `Program.cs` snippet's unconditional `AddFastEndpoints`/`UseFastEndpoints` is wrong.
 3. **The module does not reference `Microsoft.Extensions.Http` (Task 2).** `<FrameworkReference Include="Microsoft.AspNetCore.App" />` already supplies `IHttpClientFactory`/`AddHttpClient`; an explicit package reference is redundant (NU1510) and was removed. The Task 2 module csproj snippet lists it — omit it.
-4. **`Unit` is a module-local type (Task 3).** The library's `Unit` is a private test-only record, not a public type in `Switchyard.Workflows.Steps`. `WriteRecordStep`'s `SchemaStep<WriteRecordIn, Unit>` binds a local `public sealed record Unit { public static readonly Unit Value = new(); }` defined in the module. The `write` step has no `outputPath`, so the discarded output never reaches `Data`.
+4. **`Unit` is a module-local type (Task 3).** The library's `Unit` is a private test-only record, not a public type in `Shokunin.Workflows.Steps`. `WriteRecordStep`'s `SchemaStep<WriteRecordIn, Unit>` binds a local `public sealed record Unit { public static readonly Unit Value = new(); }` defined in the module. The `write` step has no `outputPath`, so the discarded output never reaches `Data`.
 5. **`MongoToyRecordStore` is `public`, not `internal` (Task 3).** `ToyRecordStoreTests` constructs it across the assembly boundary and there is no `InternalsVisibleTo`.
 6. **`StartInstanceEndpoint` uses FastEndpoints' `EmptyRequest` (Task 4).** A zero-property custom request DTO throws `NotSupportedException` in FastEndpoints' `RequestBinder<T>` static constructor. `StartInstanceRequest` was removed.
 7. **`GetInstanceStatusEndpoint` catches the unknown-id throw and hardens the `Data` cast (Task 4).** `IPersistenceProvider.GetWorkflowInstance` throws `InvalidOperationException` for an unknown id rather than returning null; the endpoint narrowly catches that and maps to `Error.NotFound` (→ 404), without swallowing other exception types. `Data` is rendered with a safe cast: `(instance.Data as JObject)?.ToString(Newtonsoft.Json.Formatting.None) ?? ""`.
 
-**Layout note (post-execution restructure).** After the skeleton merged green, the repository was restructured into two peer subtrees: the engine library moved from the repo-root `src/` into `engine/src/` (its tests into `engine/tests/`), mirroring the service's `service/src` + `service/tests`. The `src/Switchyard.Workflows...` paths in the task steps above are the paths as they stood during execution; the current tree roots the library under `engine/`. `LoaderLeafTests.ReadLoaderSource` (which reads the loader source off disk via `[CallerFilePath]`) was updated to walk the new `engine/tests → engine → engine/src` topology. See the spec's "Architecture and layout" for the final layout.
+**Layout note (post-execution restructure).** After the skeleton merged green, the repository was restructured into two peer subtrees: the engine library moved from the repo-root `src/` into `engine/src/` (its tests into `engine/tests/`), mirroring the service's `service/src` + `service/tests`. The `src/Shokunin.Workflows...` paths in the task steps above are the paths as they stood during execution; the current tree roots the library under `engine/`. `LoaderLeafTests.ReadLoaderSource` (which reads the loader source off disk via `[CallerFilePath]`) was updated to walk the new `engine/tests → engine → engine/src` topology. See the spec's "Architecture and layout" for the final layout.
