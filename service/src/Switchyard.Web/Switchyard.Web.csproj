@@ -1,6 +1,0 @@
-<Project Sdk="Microsoft.NET.Sdk">
-  <ItemGroup>
-    <PackageReference Include="FastEndpoints" />
-    <ProjectReference Include="..\Switchyard.SharedKernel\Switchyard.SharedKernel.csproj" />
-  </ItemGroup>
-</Project>

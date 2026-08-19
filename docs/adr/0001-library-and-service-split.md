@@ -10,14 +10,14 @@ This engine can be one thing or two, and the split is the decision. There is a r
 
 We split into two.
 
-`Switchyard.Workflows` is the engine library: the schema-driven loader, binders, serializer, and step machinery over unmodified workflow-core. No hosting, no UI, no product opinions. It was built first, deliberately — proving the fork-free foundation across four spikes needed nothing but the library.
+`Shokunin.Workflows` is the engine library: the schema-driven loader, binders, serializer, and step machinery over unmodified workflow-core. No hosting, no UI, no product opinions. It was built first, deliberately — proving the fork-free foundation across four spikes needed nothing but the library.
 
-`Switchyard` is the deployable service: templated from dotnet-jig, carrying the UI and the full orchestration product, consuming `Switchyard.Workflows` as its Workflows module.
+`Shokunin` is the deployable service: templated from dotnet-jig, carrying the UI and the full orchestration product, consuming `Shokunin.Workflows` as its Workflows module.
 
 The library adopts dotnet-jig's cross-cutting conventions — the ADR practice, US-English docs — but not its `Domain`/`Application`/`Transport`/`Infrastructure` module layering. It is a focused, feature-organized library, not a modular monolith slice; that layering belongs to the service that hosts it, not to the engine.
 
 ## Consequences
 
-The engine is reusable outside the one product and testable without standing up a service — the entire v1 loader is being built and verified against an in-process host and an ephemeral Mongo, no UI in sight. The cost is two build targets and the discipline of keeping product concerns out of the library: the day a UI assumption or a hosting dependency lands in `Switchyard.Workflows`, the split has quietly failed.
+The engine is reusable outside the one product and testable without standing up a service — the entire v1 loader is being built and verified against an in-process host and an ephemeral Mongo, no UI in sight. The cost is two build targets and the discipline of keeping product concerns out of the library: the day a UI assumption or a hosting dependency lands in `Shokunin.Workflows`, the split has quietly failed.
 
 Enforced by: no gate yet. The library's project references pull in workflow-core and its persistence, and nothing from a UI or service framework — a candidate for a future machine-checked boundary, the way the service repo will gate its own module edges.

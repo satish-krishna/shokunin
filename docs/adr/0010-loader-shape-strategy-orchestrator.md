@@ -16,7 +16,7 @@ The orchestrator flow carries no shape names — every shape-specific step is a 
 
 ```mermaid
 flowchart TD
-    A["Parse JSON -> SwitchyardDefinition"] --> B["Validate id / steps non-empty"]
+    A["Parse JSON -> ShokuninDefinition"] --> B["Validate id / steps non-empty"]
     B --> C["Resolve inputLanguage binder (once, fail-fast)"]
     C --> D["Flatten: for each top step, add it + strategyFor(step).ChildSteps(step)"]
     D --> E["Build IdsByStringId (empty-id / duplicate-id fail-fast)"]

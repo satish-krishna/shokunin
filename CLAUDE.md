@@ -1,4 +1,4 @@
-# Switchyard.Workflows
+# Shokunin.Workflows
 
 A schema-driven orchestration engine library built on **unmodified workflow-core 3.14.0**. It replaces `WorkflowCore.DSL` with a custom JSON-to-`WorkflowDefinition` loader: workflow data is a Newtonsoft `JObject`, and each `SchemaStep<TInput,TOutput>` binds typed DTOs over it via JSONPath/JMESPath and DTO-derived JSON schemas.
 
@@ -18,7 +18,7 @@ Load the deeper doc only when the task calls for it — do not front-load them a
 
 ## Working here
 
-- .NET 10. `global.json` pins SDK **10.0.102** (the machine default has a `dotnet sln add` bug). Build and test with `dotnet test Switchyard.sln`.
+- .NET 10. `global.json` pins SDK **10.0.102** (the machine default has a `dotnet sln add` bug). Build and test with `dotnet test Shokunin.sln`.
 - Tests: xUnit + FluentAssertions + EphemeralMongo. The Mongo-backed test project ships an `xunit.runner.json` that serializes collections — do not remove it; two `mongod` instances contending under parallel load is a real flake source.
 - Steps are **DI-constructed** (register your concrete step types) with a parameterless reflection fallback; the loader fails fast at `Load()` when a type is neither DI-registered nor parameterless-constructible. Details in `NOTES.md`.
 - The safety-critical claims (scoped serializer, `maxRetries` cap, unmatched-outcome fail-fast, no double-routing) are guarded by tests that assert **observable behavior**, not internal counters — because a green suite here has shipped a fake-green before. If you touch that code, keep the tests asserting behavior, and be suspicious of a pass you did not earn.

@@ -1,4 +1,4 @@
-# Switchyard
+# Shokunin
 
 A schema-driven orchestration engine built on Workflow-Core: JSON workflow data,
 user-defined steps with typed DTO contracts and JSONPath/JMESPath binding, and a
