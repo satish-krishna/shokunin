@@ -27,6 +27,11 @@ internal sealed class WorkflowsModule : IModule
 
         services.AddOptions<WorkflowsOptions>().BindConfiguration("Workflows");
 
+        // A sibling top-level section, not nested under "Workflows" -- read lazily by
+        // InProcessKataLauncher (Task 10), never eagerly here, so the host boots even when this
+        // section is absent entirely (every test that never routes through kata-launch).
+        services.AddOptions<KataOptions>().BindConfiguration("Kata");
+
         services.AddWorkflow(options =>
         {
             options.UseMongoDB(connectionString, databaseName);
@@ -65,10 +70,10 @@ internal sealed class WorkflowsModule : IModule
         services.AddTransient<RecordEscalationStep>();
         services.AddTransient<RecordRemediationStep>();
 
-        // Stopgap so KataLaunchStep's constructor dependency resolves under DI's ValidateOnBuild
-        // (Program.cs). No workflow loaded here reaches "kata-launch" at runtime yet (Task 9);
-        // Task 10 replaces this with the real launcher. See NotYetImplementedKataLauncher's remarks.
-        services.AddTransient<IKataLauncher, NotYetImplementedKataLauncher>();
+        // The real kata runner (Task 10): spawns the kata binary, reads result.json, and
+        // publishes the outcome on "kata.done" to resume the workflow parked on the waitFor
+        // step. See InProcessKataLauncher's remarks for the never-hang and boot-safety contracts.
+        services.AddTransient<IKataLauncher, InProcessKataLauncher>();
 
         services.AddHostedService<WorkflowsInitializer>();
     }
