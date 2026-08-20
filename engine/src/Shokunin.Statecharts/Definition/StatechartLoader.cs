@@ -1,5 +1,6 @@
 using System.Linq;
 using Newtonsoft.Json;
+using NJsonSchema;
 
 namespace Shokunin.Statecharts.Definition;
 
@@ -27,6 +28,22 @@ public sealed class StatechartLoader
                 throw new StatechartLoadException($"State '{stateName}' event '{evt}' has a transition with no 'to'.");
             if (!def.States.ContainsKey(t.To))
                 throw new StatechartLoadException($"State '{stateName}' event '{evt}' targets '{t.To}', which is not a declared state.");
+        }
+
+        if (def.DataSchema is not null)
+        {
+            JsonSchema schema;
+            try { schema = JsonSchema.FromJsonAsync(def.DataSchema.ToString()).GetAwaiter().GetResult(); }
+            catch (System.Exception ex) { throw new StatechartLoadException($"Definition 'dataSchema' is not a valid JSON Schema: {ex.Message}"); }
+
+            var declared = schema.ActualProperties.Keys;
+            foreach (var (stateName, state) in def.States)
+            foreach (var (evt, transitions) in state.On)
+            foreach (var t in transitions)
+            foreach (var field in GuardPathScanner.ReferencedDataFields(t.When))
+                if (!declared.Contains(field))
+                    throw new StatechartLoadException(
+                        $"State '{stateName}' event '{evt}' guard references 'data.{field}', absent from dataSchema.properties.");
         }
 
         return def;
