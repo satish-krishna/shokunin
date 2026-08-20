@@ -4,7 +4,6 @@
     <PackageReference Include="NJsonSchema" />
     <PackageReference Include="NJsonSchema.NewtonsoftJson" />
     <PackageReference Include="Newtonsoft.Json" />
-    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Shokunin.Workflows\Shokunin.Workflows.csproj" />

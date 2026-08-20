@@ -1,3 +1,4 @@
+using System;
 using FluentAssertions;
 using Shokunin.Statecharts.Definition;
 using Xunit;
@@ -9,6 +10,16 @@ public class StatechartLoaderTests
     private static string Wrap(string states, string initial = "a") => $$"""
     { "entityType": "sample", "version": 1, "initial": "{{initial}}", "states": {{states}} }
     """;
+
+    [Fact]
+    public void Rejects_null_or_empty_json()
+    {
+        var loader = new StatechartLoader();
+        Action nullAct = () => loader.Load(null!);
+        Action emptyAct = () => loader.Load("");
+        nullAct.Should().Throw<ArgumentException>();
+        emptyAct.Should().Throw<ArgumentException>();
+    }
 
     [Fact]
     public void Loads_a_valid_definition()

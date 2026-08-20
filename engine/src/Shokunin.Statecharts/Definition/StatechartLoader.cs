@@ -8,6 +8,8 @@ public sealed class StatechartLoader
 {
     public StatechartDefinition Load(string json)
     {
+        ArgumentException.ThrowIfNullOrEmpty(json);
+
         StatechartDefinition def;
         try { def = JsonConvert.DeserializeObject<StatechartDefinition>(json)
             ?? throw new StatechartLoadException("Definition JSON deserialized to null."); }
