@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Driver;
 using Shokunin.Modules.Workflows.Domain;
 using Shokunin.Modules.Workflows.Infrastructure;
+using Shokunin.Modules.Workflows.Infrastructure.Kata;
 using Shokunin.SharedKernel;
 using Shokunin.Workflows.Binding;
 using Shokunin.Workflows.ErrorHandling;
@@ -39,6 +40,7 @@ internal sealed class WorkflowsModule : IModule
         {
             ["call-api"] = typeof(CallApiStep),
             ["write-record"] = typeof(WriteRecordStep),
+            ["kata-launch"] = typeof(KataLaunchStep),
         }));
         services.AddSingleton<ShokuninDefinitionLoader>();       // DI-resolved: writes/reads share one store instance
         services.AddSingleton<StepErrorPolicyEnforcer>();
@@ -54,6 +56,12 @@ internal sealed class WorkflowsModule : IModule
         // Steps are DI-constructed transients -- the library's primary construction path.
         services.AddTransient<CallApiStep>();
         services.AddTransient<WriteRecordStep>();
+        services.AddTransient<KataLaunchStep>();
+
+        // Stopgap so KataLaunchStep's constructor dependency resolves under DI's ValidateOnBuild
+        // (Program.cs). No workflow loaded here reaches "kata-launch" at runtime yet (Task 9);
+        // Task 10 replaces this with the real launcher. See NotYetImplementedKataLauncher's remarks.
+        services.AddTransient<IKataLauncher, NotYetImplementedKataLauncher>();
 
         services.AddHostedService<WorkflowsInitializer>();
     }
