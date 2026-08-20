@@ -5,5 +5,11 @@
     <ProjectReference Include="..\Shokunin.SharedKernel\Shokunin.SharedKernel.csproj" />
     <ProjectReference Include="..\Shokunin.Web\Shokunin.Web.csproj" />
     <ProjectReference Include="..\Shokunin.Modules.Workflows\Shokunin.Modules.Workflows.csproj" />
+    <!-- Not called directly: referenced so its assembly lands in this host's DependencyContext
+         and ModuleDiscovery (assembly names starting with "Shokunin.Modules.") finds and
+         Registers its MongoTriagePersistenceModule. See that type's remarks (ADR-0021,
+         persistence-provider-rework Task 5) for why this wiring cannot live inside
+         WorkflowsModule itself. Mongo-only for now; Task 8 adds provider selection. -->
+    <ProjectReference Include="..\Shokunin.Modules.Workflows.Persistence.Mongo\Shokunin.Modules.Workflows.Persistence.Mongo.csproj" />
   </ItemGroup>
 </Project>

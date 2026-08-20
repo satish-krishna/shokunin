@@ -12,10 +12,16 @@
     <PackageReference Include="MongoDB.Driver" />
     <PackageReference Include="Newtonsoft.Json" />
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <PackageReference Include="Testcontainers.PostgreSql" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Shokunin.Host\Shokunin.Host.csproj" />
     <ProjectReference Include="..\..\src\Shokunin.Modules.Workflows\Shokunin.Modules.Workflows.csproj" />
+    <ProjectReference Include="..\..\src\Shokunin.Modules.Workflows.Persistence.Postgres\Shokunin.Modules.Workflows.Persistence.Postgres.csproj" />
+    <ProjectReference Include="..\..\src\Shokunin.Modules.Workflows.Persistence.Mongo\Shokunin.Modules.Workflows.Persistence.Mongo.csproj" />
+    <ProjectReference Include="..\..\..\engine\src\Shokunin.Persistence.EntityFramework\Shokunin.Persistence.EntityFramework.csproj" />
   </ItemGroup>
   <ItemGroup>
     <None Update="xunit.runner.json">

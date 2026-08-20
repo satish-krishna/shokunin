@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Shokunin.Modules.Workflows\Shokunin.Modules.Workflows.csproj" />
+    <ProjectReference Include="..\..\..\engine\src\Shokunin.Persistence.EntityFramework\Shokunin.Persistence.EntityFramework.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -3,13 +3,11 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="FastEndpoints" />
     <PackageReference Include="WorkflowCore" />
-    <PackageReference Include="WorkflowCore.Persistence.MongoDB" />
     <PackageReference Include="MongoDB.Driver" />
     <PackageReference Include="Newtonsoft.Json" />
     <ProjectReference Include="..\Shokunin.SharedKernel\Shokunin.SharedKernel.csproj" />
     <ProjectReference Include="..\Shokunin.Web\Shokunin.Web.csproj" />
     <ProjectReference Include="..\..\..\engine\src\Shokunin.Workflows\Shokunin.Workflows.csproj" />
-    <ProjectReference Include="..\..\..\engine\src\Shokunin.Persistence.Mongo\Shokunin.Persistence.Mongo.csproj" />
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="toy-workflow.json" />

@@ -25,6 +25,12 @@ public class StatechartDbContext(DbContextOptions<StatechartDbContext> options) 
     public DbSet<EntityRow> Entities => Set<EntityRow>();
     public DbSet<TransitionLogRow> TransitionLog => Set<TransitionLogRow>();
 
+    /// <summary>The Postgres-side half of the day-one module-store split (ADR-0021, Task 5): triage
+    /// rows live in this SAME <c>DbContext</c>/database as the entity store -- one store for all
+    /// data -- rather than a module persistence assembly opening its own connection. Bound by
+    /// <c>Shokunin.Modules.Workflows.Persistence.Postgres.PgTriageDecisionStore</c>.</summary>
+    public DbSet<TriageDecisionRow> TriageDecisions => Set<TriageDecisionRow>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<EntityRow>(b =>
@@ -49,6 +55,20 @@ public class StatechartDbContext(DbContextOptions<StatechartDbContext> options) 
             b.Property(r => r.Event).IsRequired();
             b.Property(r => r.To).IsRequired();
             b.HasIndex(r => new { r.EntityId, r.RowId });
+        });
+
+        modelBuilder.Entity<TriageDecisionRow>(b =>
+        {
+            b.ToTable("triage_decisions");
+            b.HasKey(r => r.Id);
+            b.Property(r => r.Id).HasMaxLength(200).IsRequired();
+            b.Property(r => r.Severity).IsRequired();
+            b.Property(r => r.RecommendedAction).IsRequired();
+            b.Property(r => r.Decision).IsRequired();
+            // All() sorts by this column -- the store owns order (per the swapping-providers
+            // findings), not incidental DB return order; see PgTriageDecisionStore.All /
+            // MongoTriageDecisionStore.All and TriageDecisionStoreContractTests' ordering fact.
+            b.HasIndex(r => r.CreatedUtc);
         });
     }
 }
@@ -85,4 +105,22 @@ public class TransitionLogRow
     public string To { get; set; } = string.Empty;
     public string? By { get; set; }
     public DateTimeOffset At { get; set; }
+}
+
+/// <summary>
+/// EF row shape for a triage decision (<c>Shokunin.Modules.Workflows.Domain.TriageDecision</c>) --
+/// kept as a distinct mapped type here, like <see cref="EntityRow"/>/<see cref="TransitionLogRow"/>,
+/// so this engine-level <see cref="StatechartDbContext"/> owns its own persistence shape
+/// independently of the module's port DTO (which this project, by design, never references --
+/// ADR-0021's module-store split means the engine adapter has no dependency on any module).
+/// <c>Shokunin.Modules.Workflows.Persistence.Postgres.PgTriageDecisionStore</c> translates between
+/// the two.
+/// </summary>
+public class TriageDecisionRow
+{
+    public string Id { get; set; } = string.Empty;
+    public string Severity { get; set; } = string.Empty;
+    public string RecommendedAction { get; set; } = string.Empty;
+    public string Decision { get; set; } = string.Empty;
+    public DateTime CreatedUtc { get; set; }
 }

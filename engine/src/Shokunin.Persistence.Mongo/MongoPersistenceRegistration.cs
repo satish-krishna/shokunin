@@ -1,7 +1,8 @@
+using System;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Driver;
 using Shokunin.Statecharts.Runtime;
-using WorkflowCore.Interface; // AddWorkflow / UseMongoDB extension methods
+using WorkflowCore.Interface; // AddWorkflow / UseMongoDB / UsePollInterval extension methods
 
 namespace Shokunin.Persistence.Mongo;
 
@@ -36,10 +37,20 @@ public static class MongoPersistenceRegistration
     /// singleton pair and binds <see cref="IEntityStore"/> to <see cref="MongoEntityStore"/> against
     /// that shared database (see this class's remarks).
     /// </summary>
+    /// <param name="pollInterval">
+    /// Optional -- passed INTO the same <c>AddWorkflow(...)</c> callback <c>UseMongoDB</c> runs in,
+    /// mirroring <c>PostgresPersistenceRegistration.AddPostgresPersistence</c>. workflow-core reads
+    /// <see cref="WorkflowOptions"/> at <c>AddWorkflow</c> registration time, so a later, separate
+    /// <c>services.AddWorkflow(o => o.UsePollInterval(...))</c> call at a caller's composition root
+    /// would not compose with this one -- calling <c>AddWorkflow</c> twice is not a supported
+    /// "merge the options" pattern (verified against the Postgres adapter's own pre-implementation
+    /// spike, Task 2). Omit to accept workflow-core's own default poll interval.
+    /// </param>
     public static IServiceCollection AddMongoPersistence(
         this IServiceCollection services,
         string connectionString,
-        string databaseName)
+        string databaseName,
+        TimeSpan? pollInterval = null)
     {
         // Must run before the first Mongo persist -- see ScopedWorkflowDataSerialization's remarks
         // for why call order matters (it amends class maps in place, before they freeze).
@@ -48,6 +59,10 @@ public static class MongoPersistenceRegistration
         services.AddWorkflow(options =>
         {
             options.UseMongoDB(connectionString, databaseName);
+            if (pollInterval.HasValue)
+            {
+                options.UsePollInterval(pollInterval.Value);
+            }
         });
 
         services.AddSingleton<IMongoClient>(_ => new MongoClient(connectionString));
