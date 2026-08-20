@@ -21,6 +21,13 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Shokunin.Persistence.Postgres\Shokunin.Persistence.Postgres.csproj" />
     <ProjectReference Include="..\Shokunin.Persistence.Contract.Tests\Shokunin.Persistence.Contract.Tests.csproj" />
+    <!--
+      Task 6 (persistence-provider-rework): WaitForOnPostgresTests / FanOutOnPostgresTests port
+      engine durability scenarios (loader-built waitFor / schedule) onto Postgres, so this project
+      now needs the engine's loader + step-binding types directly (IBinderRegistry,
+      ShokuninDefinitionLoader, SchemaStep<,>, StepErrorPolicyEnforcer, ...).
+    -->
+    <ProjectReference Include="..\..\src\Shokunin.Workflows\Shokunin.Workflows.csproj" />
   </ItemGroup>
 
   <!--
