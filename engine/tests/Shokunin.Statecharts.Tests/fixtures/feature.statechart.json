@@ -1,0 +1,26 @@
+{
+  "entityType": "feature",
+  "version": 1,
+  "dataSchema": {
+    "type": "object",
+    "properties": {
+      "title":     { "type": "string" },
+      "riskLevel": { "enum": ["high", "medium", "low"] }
+    },
+    "required": ["title", "riskLevel"]
+  },
+  "initial": "plan",
+  "states": {
+    "plan":   { "on": { "prd.approved": [ { "to": "build" } ] } },
+    "build":  { "activity": "build-wf",
+                "on": {
+                  "build.succeeded": [ { "when": "data.riskLevel == 'high'", "to": "test" }, { "to": "deploy" } ],
+                  "build.failed":    [ { "to": "build" } ]
+                } },
+    "test":   { "activity": "test-wf",
+                "on": { "test.passed": [ { "to": "deploy" } ], "test.failed": [ { "to": "build" } ] } },
+    "deploy": { "activity": "deploy-wf",
+                "on": { "deploy.succeeded": [ { "to": "done" } ] } },
+    "done":   { "terminal": true }
+  }
+}

@@ -1,0 +1,84 @@
+using System;
+using FluentAssertions;
+using Newtonsoft.Json.Linq;
+using Shokunin.Statecharts.Runtime;
+using Xunit;
+
+namespace Shokunin.Statecharts.Tests;
+
+public class InMemoryEntityStoreTests
+{
+    private static EntityInstance New(string id) => new()
+    {
+        Id = id, EntityType = "sample", State = "a", Status = EntityStatus.InProgress, Data = new JObject(), Seq = 0
+    };
+
+    [Fact]
+    public void Create_then_load_returns_the_entity()
+    {
+        var store = new InMemoryEntityStore();
+        store.Create(New("e1"));
+        store.Load("e1")!.State.Should().Be("a");
+    }
+
+    [Fact]
+    public void Save_with_matching_seq_persists_and_advances_seq()
+    {
+        var store = new InMemoryEntityStore();
+        store.Create(New("e1"));
+        var e = store.Load("e1")!;
+        e.State = "b"; store.Save(e);
+        store.Load("e1")!.State.Should().Be("b");
+        store.Load("e1")!.Seq.Should().Be(1);
+    }
+
+    [Fact]
+    public void Save_with_stale_seq_throws()
+    {
+        var store = new InMemoryEntityStore();
+        store.Create(New("e1"));
+        var stale = store.Load("e1")!;
+        var fresh = store.Load("e1")!;
+        fresh.State = "b"; store.Save(fresh);           // advances stored seq to 1
+        stale.State = "c";
+        var act = () => store.Save(stale);              // stale.Seq == 0
+        act.Should().Throw<ConcurrencyException>();
+    }
+
+    [Fact]
+    public void Log_returns_appended_records_in_order()
+    {
+        var store = new InMemoryEntityStore();
+        store.AppendLog(new TransitionRecord("e1", 1, "a", "go", null, "b", null, DateTimeOffset.UnixEpoch));
+        store.AppendLog(new TransitionRecord("e1", 2, "b", "next", null, "c", null, DateTimeOffset.UnixEpoch));
+        store.Log("e1").Select(r => r.To).Should().ContainInOrder("b", "c");
+    }
+
+    [Fact]
+    public void Data_is_cloned_so_external_mutation_cannot_reach_the_store()
+    {
+        var store = new InMemoryEntityStore();
+        store.Create(New("e1"));
+
+        // After Load, mutating the returned instance's Data must NOT change stored state
+        var e = store.Load("e1")!;
+        e.Data["x"] = 1;
+        store.Load("e1")!.Data.Should().NotContainKey("x");
+
+        // After Save, mutating the passed instance's Data must NOT change stored state
+        var e2 = store.Load("e1")!;
+        e2.Data["y"] = 2;
+        store.Save(e2);
+        e2.Data["y"] = 999;  // mutate after save
+        store.Load("e1")!.Data["y"]!.Value<int>().Should().Be(2);
+    }
+
+    [Fact]
+    public void Create_with_duplicate_id_throws()
+    {
+        var store = new InMemoryEntityStore();
+        store.Create(New("e1"));
+        var act = () => store.Create(New("e1"));
+        act.Should().Throw<ConcurrencyException>();
+    }
+}
