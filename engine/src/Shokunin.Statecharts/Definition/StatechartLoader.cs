@@ -38,6 +38,11 @@ public sealed class StatechartLoader
             try { schema = JsonSchema.FromJsonAsync(def.DataSchema.ToString()).GetAwaiter().GetResult(); }
             catch (System.Exception ex) { throw new StatechartLoadException($"Definition 'dataSchema' is not a valid JSON Schema: {ex.Message}"); }
 
+            // Load-time half of the guard convention (ADR-0017): reject a guard referencing a
+            // field the dataSchema doesn't declare here, at Load(), rather than letting it reach
+            // TransitionResolver where a typo'd field just never matches and silently falls
+            // through to the default transition. GuardPathScanner is best-effort (simple
+            // `data.<field>` references only), so this catches the common case, not every case.
             var declared = schema.ActualProperties.Keys;
             foreach (var (stateName, state) in def.States)
             foreach (var (evt, transitions) in state.On)

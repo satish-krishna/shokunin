@@ -48,6 +48,10 @@ public sealed class StatechartRuntime
         Drain(entityId, queue);
     }
 
+    // Dispatch/Drain process events via a work QUEUE rather than recursive re-entry: an activity's
+    // emitted events (EnterState below) can chain arbitrarily -- a long automated sequence, or a
+    // self-loop like build.failed -> build re-entering the same state -- and recursion would grow
+    // the call stack with the chain length instead of iterating it.
     private void Drain(string entityId, Queue<StateEvent> queue)
     {
         while (queue.Count > 0)
@@ -59,6 +63,8 @@ public sealed class StatechartRuntime
             var merged = (JObject)entity.Data.DeepClone();
             if (evt.Payload is not null) merged.Merge(evt.Payload, new JsonMergeSettings { MergeArrayHandling = MergeArrayHandling.Replace });
 
+            // Both calls take `merged` RAW (unwrapped) -- Resolve wraps it internally as
+            // {"data": merged} for guard evaluation (ADR-0017); do not wrap it here too.
             var transition = _resolver.Resolve(state, evt.Type, merged);
             if (transition is null) continue;   // unhandled event: drop (standard statechart behavior)
 
