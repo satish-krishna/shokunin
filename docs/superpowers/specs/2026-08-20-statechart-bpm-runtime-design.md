@@ -74,6 +74,15 @@ The authored artifact per domain. SCXML semantics, XState-shaped JSON, our own s
 {
   "entityType": "feature",
   "version": "1.0",
+  "dataSchema": {
+    "type": "object",
+    "properties": {
+      "title":     { "type": "string" },
+      "riskLevel": { "enum": ["high", "medium", "low"] },
+      "prdRef":    { "type": "string" }
+    },
+    "required": ["title", "riskLevel"]
+  },
   "initial": "plan",
   "states": {
     "plan":   { "activity": "plan-wf",
@@ -98,7 +107,9 @@ The authored artifact per domain. SCXML semantics, XState-shaped JSON, our own s
 }
 ```
 
-The DTOs are immutable records: `StatechartDefinition` (entityType, version, initial, states), `StateDefinition` (activity?, deadline?, on, terminal), `TransitionDefinition` (when?, to), `DeadlineDefinition` (after, emit). The runtime status enum is deliberately absent from the definition — it is a projection, not authored (ADR-0018).
+The DTOs are immutable records: `StatechartDefinition` (entityType, version, dataSchema, initial, states), `StateDefinition` (activity?, deadline?, on, terminal), `TransitionDefinition` (when?, to), `DeadlineDefinition` (after, emit). The runtime status enum is deliberately absent from the definition — it is a projection, not authored (ADR-0018).
+
+The `dataSchema` is the domain's shared data contract (ADR-0020): an authored JSON Schema for the entity's `data`, referenced by both guards and activity-step bindings, so a new domain's data shape is *data*, not a per-domain DTO that would break the no-new-code bar. It bites twice. At load, every guard's JMESPath path and every activity step's entity-data binding is validated against it, so a typo (`data.riskLevl`) or drift fails fast at `Load()` rather than surfacing as a silent misroute weeks later. On write, entity `data` is validated against it on the sequenced path (below), open — declared fields type-checked, undeclared fields allowed through — so a malformed activity write is rejected before it persists. The `dataSchema` owns the shared `data` document; a step body's own DTO-derived schema still owns that step's local I/O slice (ADR-0003, ADR-0005); the loader validates the binding between them, so the two schema sources compose rather than drift.
 
 ```mermaid
 stateDiagram-v2
@@ -168,7 +179,7 @@ A statechart cannot survive two events transitioning one entity at once. The dis
 ## Components to build
 
 - Engine: the escalation-timer primitive (durable delay + epoch-gated conditional emit).
-- Runtime: definition DTOs and loader; JMESPath guard evaluation; the generic transition workflow (apply-transition and enter-state, as ADR-0014-style composed steps).
+- Runtime: definition DTOs and loader; the `dataSchema` and its load-time path validation for guards and step bindings, plus validate-on-write of entity `data` (ADR-0020, permissively licensed JSON Schema validator); JMESPath guard evaluation; the generic transition workflow (apply-transition and enter-state, as ADR-0014-style composed steps).
 - Service: the entity store and append-only transition log; the intake edge and dispatcher; the per-entity fenced lock; the feature and policy statechart definitions and their activity workflow definitions (the agent activities reuse the kata `waitFor` composition).
 
 ## Deliberate gaps and deferrals (recorded, not surprises)
@@ -189,7 +200,8 @@ Behavior tests only — assert observable state (persisted entity row, store and
 4. **Escalation race (the one that keeps the deadline honest)** — the timer and the decision event racing produce a single winner: a decision before the deadline transitions and the late timer no-ops; no decision fires the timeout and transitions; asserted against real persistence, mirroring the kata publish-before-subscribe race.
 5. **Per-entity serialization** — two events for one entity applied concurrently serialize with no lost update and no torn read.
 6. **Lean record and audit** — the entity row stays bounded (references, not blobs) across a many-event run, and the transition log alone reconstructs the full history.
-7. **The acceptance test** — the policy domain runs its lifecycle as data only, with no new engine or runtime code, only its statechart and activity definitions (and a new step type only if an activity genuinely needs one).
+7. **Schema validation (load and write)** — a definition whose guard or step binding names a field absent from the `dataSchema` fails at `Load()`; an activity write that violates a declared field's type is rejected and not persisted, while an additive undeclared field passes through (ADR-0020).
+8. **The acceptance test** — the policy domain runs its lifecycle as data only, with no new engine or runtime code, only its statechart, its `dataSchema`, and its activity definitions (and a new step type only if an activity genuinely needs one).
 
 ## Kill switches
 
@@ -199,4 +211,4 @@ Behavior tests only — assert observable state (persisted entity row, store and
 
 ## ADR follow-up
 
-The settled decisions are recorded now as **ADR-0015** (statechart runtime over the engine), **ADR-0016** (SCXML/XState semantics, our serialization), **ADR-0017** (JMESPath guards, first-match), **ADR-0018** (lean projection, serialized writes), and **ADR-0019** (thin HITL plus escalation timer) — all **Status: proposed**, because the code is not yet written. Each carries an "Enforcement (planned)" section that flips to a real "Enforced by" gate with test and file references once the implementation confirms the design held, exactly as ADR-0014 was written after its build. This spec and the implementation plan that follows are deleted once the work lands; the ADRs outlive the branch.
+The settled decisions are recorded now as **ADR-0015** (statechart runtime over the engine), **ADR-0016** (SCXML/XState semantics, our serialization), **ADR-0017** (JMESPath guards, first-match), **ADR-0018** (lean projection, serialized writes), **ADR-0019** (thin HITL plus escalation timer), and **ADR-0020** (the authored, shared, load-validated entity `dataSchema`) — all **Status: proposed**, because the code is not yet written. Each carries an "Enforcement (planned)" section that flips to a real "Enforced by" gate with test and file references once the implementation confirms the design held, exactly as ADR-0014 was written after its build. This spec and the implementation plan that follows are deleted once the work lands; the ADRs outlive the branch.
