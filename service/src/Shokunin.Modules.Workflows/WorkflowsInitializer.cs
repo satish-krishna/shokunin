@@ -27,7 +27,8 @@ internal sealed class WorkflowsInitializer(
         // endpoint starts one, which is after startup completes.
         ScopedWorkflowDataSerialization.EnsureRegistered();
 
-        registry.RegisterWorkflow(loader.Load(ReadEmbeddedDefinition()));
+        registry.RegisterWorkflow(loader.Load(ReadEmbeddedDefinition("toy-workflow.json")));
+        registry.RegisterWorkflow(loader.Load(ReadEmbeddedDefinition("triage-workflow.json")));
 
         host.OnStepError += enforcer.Handle;
         host.Start();
@@ -40,10 +41,10 @@ internal sealed class WorkflowsInitializer(
         return Task.CompletedTask;
     }
 
-    private static string ReadEmbeddedDefinition()
+    private static string ReadEmbeddedDefinition(string fileName)
     {
         var assembly = typeof(WorkflowsInitializer).Assembly;
-        const string resourceName = "Shokunin.Modules.Workflows.toy-workflow.json";
+        var resourceName = $"Shokunin.Modules.Workflows.{fileName}";
         using var stream = assembly.GetManifestResourceStream(resourceName)
             ?? throw new InvalidOperationException($"Embedded resource '{resourceName}' not found.");
         using var reader = new StreamReader(stream);

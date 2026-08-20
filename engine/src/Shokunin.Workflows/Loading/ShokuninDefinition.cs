@@ -171,6 +171,13 @@ public class StepDefinition
     /// true.</summary>
     [JsonProperty("recur")]
     public RecurDefinition? Recur { get; set; }
+
+    /// <summary>WAITFOR SHAPE. Presence makes this a leaf `waitFor` step: it parks on the named
+    /// external event keyed by <see cref="WaitForDefinition.Key"/> and, on resume, lands the event
+    /// payload at <see cref="OutputPath"/>, then continues via <see cref="Next"/>. Not a branch point
+    /// and not a container (`do`/`outcomes` rejected).</summary>
+    [JsonProperty("waitFor")]
+    public WaitForDefinition? WaitFor { get; set; }
 }
 
 /// <summary>
@@ -238,4 +245,16 @@ public class RecurDefinition
     /// it is true. Always a path — a stop condition is inherently a predicate.</summary>
     [JsonProperty("until")]
     public string? Until { get; set; }
+}
+
+/// <summary>The parsed v1 JSON <c>waitFor</c> object: the external event name and its correlation key.</summary>
+public sealed class WaitForDefinition
+{
+    /// <summary>The external event name to wait on (literal).</summary>
+    [JsonProperty("event", Required = Required.Always)]
+    public string Event { get; set; } = default!;
+
+    /// <summary>The event key: a JSONPath (starts with '$') read from Data at runtime, or a literal.</summary>
+    [JsonProperty("key", Required = Required.Always)]
+    public string Key { get; set; } = default!;
 }

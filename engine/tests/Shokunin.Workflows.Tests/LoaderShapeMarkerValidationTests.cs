@@ -7,11 +7,11 @@ namespace Shokunin.Workflows.Tests;
 
 /// <summary>
 /// Load-time fail-fast validation that a step declares AT MOST ONE shape marker among
-/// <c>foreach</c>/<c>if</c>/<c>while</c>/<c>branches</c>/<c>delay</c>/<c>schedule</c>/<c>recur</c>
-/// (the <see cref="StepDefinition"/> shape-marker properties). Before this fix, a step declaring two
-/// or more markers at once was NOT rejected -- <c>ShokuninDefinitionLoader</c>'s
+/// <c>foreach</c>/<c>if</c>/<c>while</c>/<c>branches</c>/<c>delay</c>/<c>schedule</c>/<c>recur</c>/
+/// <c>waitFor</c> (the <see cref="StepDefinition"/> shape-marker properties). Before this fix, a step
+/// declaring two or more markers at once was NOT rejected -- <c>ShokuninDefinitionLoader</c>'s
 /// <c>_strategies.First(Handles)</c> silently took the first matching strategy (definition order:
-/// foreach/if/while/parallel/delay/recur/schedule) and dropped the rest, a silent first-wins
+/// foreach/if/while/parallel/delay/recur/schedule/waitFor) and dropped the rest, a silent first-wins
 /// precedence that violates this codebase's anti-silent-failure stance. Uses
 /// <see cref="TimerTestHarness.BuildLoader"/> (the shared hand-constructed, no-DI-container loader
 /// helper) since these are load/validation-only tests that never start a workflow -- the shared
@@ -44,6 +44,24 @@ public class LoaderShapeMarkerValidationTests
         """;
         var act = () => TimerTestHarness.BuildLoader().Load(json);
         act.Should().Throw<InvalidOperationException>().WithMessage("*'bad'*delay*recur*");
+    }
+
+    [Fact]
+    public void Rejects_a_step_declaring_both_waitFor_and_delay()
+    {
+        const string json = """
+        {
+          "id": "wf", "version": 1,
+          "steps": [
+            {
+              "id": "bad", "stepType": "noop", "delay": "00:00:01",
+              "waitFor": { "event": "kata.done", "key": "corr-1" }
+            }
+          ]
+        }
+        """;
+        var act = () => TimerTestHarness.BuildLoader().Load(json);
+        act.Should().Throw<InvalidOperationException>().WithMessage("*'bad'*delay*waitFor*");
     }
 
     [Fact]

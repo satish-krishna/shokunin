@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RunSettings>
+  <!-- Cross-assembly test serialization for `dotnet test Shokunin.sln`.
+
+       Each project's own xunit.runner.json (parallelizeAssembly:false, collection parallelism
+       disabled) only serializes tests WITHIN that one assembly: CLAUDE.md's warning about "two
+       mongod instances contending under parallel load" already covers that case. It says nothing
+       about the SOLUTION-level `dotnet test` invocation, which runs the three test assemblies
+       (Shokunin.Workflows.Tests, Shokunin.Workflows.SerializationTests, Shokunin.
+       IntegrationTests) in SEPARATE, CONCURRENT testhost processes by default: one EphemeralMongo
+       instance per Mongo-backed project (engine plus service) plus, as of the Task 10 kata
+       runner, real child-process spawns, all fighting for the same CPU/IO at once.
+
+       Reproduced directly (2026-08-19): 18 consecutive `dotnet test Shokunin.sln` runs, 1 failed
+       (WalkingSkeletonTests.Toy_workflow_runs_end_to_end_and_writes_a_durable_record and
+       TriageWorkflowTests.Triage_branches_on_severity_and_records_the_decision(severity: "high")
+       both missed their 20s "poll until Complete" deadline in the same run); running the
+       Shokunin.IntegrationTests assembly ALONE passed 30/30 on every attempt. Deliberately
+       doubling the contention (two solution-wide runs at once) additionally surfaced a
+       WorkflowHost teardown race (ObjectDisposedException stopping LifeCycleEventPublisher),
+       confirming this is systemic resource contention, not one test's tight budget.
+
+       MaxCpuCount=1 forces vstest to run the discovered test sources (assemblies) ONE AT A TIME
+       WHEN THEY ARE GIVEN TO A SINGLE vstest INVOCATION. Verified this is NOT, by itself, enough
+       to serialize `dotnet test Shokunin.sln`'s three test PROJECTS against each other: solution
+       level `dotnet test` launches one separate vstest invocation per project via MSBuild's own
+       project-level parallelism, a different knob (confirmed by timing: wired exactly as below
+       with no other change, wall time was unchanged from the unmodified baseline; adding the
+       MSBuild flag `-maxcpucount:1` on the command line did serialize, matching the sum of the
+       three projects' durations instead of their max). The actual cross-project fix is that
+       documented invocation, `dotnet test Shokunin.sln -maxcpucount:1` (see CLAUDE.md). This
+       file, and Directory.Build.props' RunSettingsFilePath wiring, are kept anyway as cheap
+       defense in depth for any future scenario where multiple sources DO land in one vstest
+       invocation. -->
+  <RunConfiguration>
+    <MaxCpuCount>1</MaxCpuCount>
+  </RunConfiguration>
+</RunSettings>

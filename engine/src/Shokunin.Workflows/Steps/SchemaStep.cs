@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using Newtonsoft.Json.Linq;
 using Shokunin.Workflows.Binding;
 using Shokunin.Workflows.Paths;
@@ -150,68 +149,9 @@ public abstract class SchemaStep<TInput, TOutput> : StepBodyAsync
             return;
         }
 
-        WriteAtPath(data, OutputPath, JToken.FromObject(output!));
+        LocationWriter.WriteAtPath(data, OutputPath, JToken.FromObject(output!));
     }
 
-    /// <summary>
-    /// Sets <paramref name="value"/> at the simple JSONPath location <paramref name="path"/> inside
-    /// <paramref name="root"/>, creating missing intermediate <see cref="JObject"/> nodes along the
-    /// way. Newtonsoft has no native set-by-JSONPath API, so this walks the path's dotted segments
-    /// by hand -- sufficient for v1's location paths (no filters/wildcards/array indexers, which are
-    /// query constructs, not valid write targets).
-    /// </summary>
-    private static void WriteAtPath(JObject root, string path, JToken value)
-    {
-        var segments = ParseSimpleLocationPath(path);
-
-        var current = root;
-        for (var i = 0; i < segments.Count - 1; i++)
-        {
-            var segment = segments[i];
-            if (current[segment] is not JObject next)
-            {
-                next = new JObject();
-                current[segment] = next;
-            }
-
-            current = next;
-        }
-
-        current[segments[^1]] = value;
-    }
-
-    /// <summary>
-    /// Parses a simple dotted JSONPath location (e.g. <c>"$.order.decision"</c>) into its property
-    /// segments. Throws a clear diagnostic for anything that is not a simple location -- filters,
-    /// wildcards, array indexers, or the bare root <c>"$"</c> (use a null/empty
-    /// <see cref="OutputPath"/> to merge at root instead). Grammar shared with
-    /// <see cref="Schemas.StepSchema"/> and <see cref="Loading.ShokuninDefinitionLoader"/> via
-    /// <see cref="SimpleLocationPathGrammar"/> -- this
-    /// method keeps its own OutputPath-specific wording (see that type's remarks).
-    /// </summary>
-    private static List<string> ParseSimpleLocationPath(string path)
-    {
-        if (!SimpleLocationPathGrammar.TryParse(path, out var segments, out var failureReason))
-        {
-            throw failureReason switch
-            {
-                SimpleLocationPathGrammar.FailureReason.MissingDollarPrefix => new InvalidOperationException(
-                    $"OutputPath '{path}' is not a valid JSONPath location: it must start with '$'."),
-                SimpleLocationPathGrammar.FailureReason.BareRoot => new InvalidOperationException(
-                    $"OutputPath '{path}' selects the whole document. Use a null/empty OutputPath " +
-                    "instead of '$' to merge the output at root."),
-                SimpleLocationPathGrammar.FailureReason.InvalidCharacters => new InvalidOperationException(
-                    $"OutputPath '{path}' is not a simple JSONPath location -- filters, wildcards, and " +
-                    "array indexers are query constructs and are not valid write targets. Use a simple " +
-                    "dotted path such as '$.order.decision'."),
-                SimpleLocationPathGrammar.FailureReason.MissingDotAfterDollar => new InvalidOperationException(
-                    $"OutputPath '{path}' is not a valid JSONPath location: expected '.' after '$'."),
-                _ => new InvalidOperationException($"OutputPath '{path}' does not name any property."),
-            };
-        }
-
-        return new List<string>(segments);
-    }
 
     /// <summary>
     /// Resolves the current foreach item (<c>ctx.Item</c>) as the read root for a body step with

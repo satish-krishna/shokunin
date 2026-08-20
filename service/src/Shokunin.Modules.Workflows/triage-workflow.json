@@ -1,0 +1,11 @@
+{
+  "id": "triage",
+  "version": 1,
+  "steps": [
+    { "id": "launch", "stepType": "kata-launch", "inputPath": "$.spec", "outputPath": "$.kata", "next": "wait" },
+    { "id": "wait", "stepType": "noop", "waitFor": { "event": "kata.done", "key": "$.kata.correlationKey" }, "outputPath": "$.outcome", "next": "route" },
+    { "id": "route", "stepType": "noop-route", "outcomeFrom": "$.outcome.verdict.severity", "outcomes": { "high": "escalate" }, "default": "remediate" },
+    { "id": "escalate", "stepType": "record-escalation", "inputPath": "$.outcome" },
+    { "id": "remediate", "stepType": "record-remediation", "inputPath": "$.outcome" }
+  ]
+}
