@@ -11,10 +11,12 @@ using WorkflowCore.Persistence.MongoDB.Services;
 namespace Shokunin.Workflows.Persistence;
 
 /// <summary>
-/// Scopes <see cref="JObjectBsonSerializer"/> to <see cref="WorkflowInstance.Data"/> ONLY, via a
-/// <c>BsonClassMap</c> member serializer. This class never touches the process-wide
-/// <c>MongoDB.Bson.BsonDefaults.DynamicDocumentSerializer</c> default, so other Mongo document
-/// shapes in this same process keep the driver's stock decoding behavior -- proved by
+/// Scopes <see cref="JObjectBsonSerializer"/> to <see cref="WorkflowInstance.Data"/> and
+/// <see cref="Event.EventData"/> ONLY (two explicit member amendments, see the "Also amends" remarks
+/// below for why the latter was added), via a <c>BsonClassMap</c> member serializer per member. This
+/// class never touches the process-wide <c>MongoDB.Bson.BsonDefaults.DynamicDocumentSerializer</c>
+/// default, so other Mongo document shapes in this same process keep the driver's stock decoding
+/// behavior -- proved by
 /// <c>Shokunin.Workflows.SerializationTests.ScopedSerializationTests.Other_mongo_documents_are_unaffected_by_the_scope</c>.
 ///
 /// <para>
@@ -105,6 +107,49 @@ namespace Shokunin.Workflows.Persistence;
 /// <c>Shokunin.Workflows.SerializationTests.ScopedSerializationTests.Other_mongo_documents_are_unaffected_by_the_scope</c>
 /// for the proof.
 /// </para>
+///
+/// <para>
+/// <b>Also amends <c>WorkflowCore.Models.Event.EventData</c> the SAME way, for the SAME reason.</b>
+/// Discovered by the kata-orchestration-spine's Task 4 publish-before-subscribe race test: the same
+/// decompiled static constructor that maps <c>WorkflowInstance.Data</c> (above) also does
+/// <c>x.MapProperty(y =&gt; y.EventData)</c> on <c>WorkflowCore.Models.Event</c> with NO custom
+/// serializer -- so a JObject-typed <c>IWorkflowHost.PublishEvent(..., object eventData, ...)</c>
+/// payload falls through to the driver-global <c>object</c> serializer, i.e. the very
+/// <c>ObjectSerializer</c> this method widens below. Its allow-list predicate accepts
+/// <c>WorkflowCore.*</c> types (for <c>ControlPersistenceData</c> et al.) but <c>Newtonsoft.Json.Linq.JObject</c>
+/// is not one, so <c>MongoPersistenceProvider.CreateEvent</c> throws
+/// <c>BsonSerializationException</c> the moment ANY caller publishes a JObject event payload against
+/// Mongo -- not only under the race ordering; the same throw reproduces publishing AFTER a
+/// subscriber exists too, since it is a write-path serialization gap, not a subscription-timing one.
+/// Amended via the exact same in-place <c>BsonMemberMap.SetSerializer</c> mechanism as <c>Data</c>
+/// (same walls, same <see cref="ObjectAsJObjectSerializer"/> adapter, since <c>EventData</c> is also
+/// declared <c>object</c>) -- still a per-member scope, not a blast-radius widening: <c>Event</c>'s
+/// other members (<c>EventName</c>/<c>EventKey</c>/<c>EventTime</c>/<c>IsProcessed</c>) and every
+/// non-workflow-core Mongo document type in the process are untouched.
+/// </para>
+///
+/// <para>
+/// <b>A THIRD member needs the same amendment: <c>WorkflowCore.Models.ExecutionPointer.EventData</c>.</b>
+/// Also discovered by the Task 4 race test, one layer deeper than <c>Event.EventData</c> above:
+/// <c>EventConsumer.SeedSubscription</c> (workflow-core's own code, decompiled) does
+/// <c>pointer.EventData = evt.EventData;</c> then persists the WHOLE <c>WorkflowInstance</c> --
+/// so the SAME JObject payload that just got past the <c>Event.EventData</c> fix above immediately
+/// hits the identical wall one hop later, via <c>WorkflowInstance.ExecutionPointers</c> (an
+/// <c>ExecutionPointerCollection</c>) embedding it. UNLIKE <c>WorkflowInstance</c>/<c>Event</c>,
+/// <c>ExecutionPointer</c> has NO explicit <c>BsonClassMap.RegisterClassMap&lt;ExecutionPointer&gt;</c>
+/// call anywhere in <c>MongoPersistenceProvider</c>'s static constructor (confirmed by decompiling the
+/// full body, not assumed) -- it is purely convention-auto-mapped the first time anything actually
+/// serializes it. That means the "amend an existing map in place" trick above does not apply the same
+/// way: there is no pre-existing map to amend, so this repo registers <c>ExecutionPointer</c>'s
+/// <see cref="System.Type"/> map ITSELF, first, via a plain <c>RegisterClassMap</c> call with the
+/// <c>EventData</c> member serializer set inline -- safe here specifically BECAUSE nothing else ever
+/// registers it, so the double-registration trap documented above for <c>WorkflowInstance</c> does not
+/// apply. <c>ExecutionPointer</c> also declares three OTHER <c>object</c>-typed members
+/// (<c>PersistenceData</c>, <c>ContextItem</c>, <c>Outcome</c>) that this repo deliberately leaves
+/// alone: no test has ever put a raw JObject in them (they hold workflow-core's own control-data
+/// types, or plain strings for outcome routing), so amending them would be unproven blast-radius
+/// widening, not a fix for anything observed -- see <see cref="EnsureExecutionPointerEventDataAmended"/>.
+/// </para>
 /// </summary>
 public static class ScopedWorkflowDataSerialization
 {
@@ -136,52 +181,117 @@ public static class ScopedWorkflowDataSerialization
         // Force MongoPersistenceProvider's static constructor to run NOW, deterministically, before
         // any DI resolution or Mongo I/O happens in this process. No-op (per RunClassConstructor's
         // documented contract) if it already ran -- e.g. because some other code in this process
-        // already called UseMongoDB() first; either way, by the time this line returns,
-        // WorkflowInstance's BsonClassMap (mapping Data -> the stock DataObjectSerializer) is
-        // guaranteed to be registered and NOT yet frozen.
+        // already called UseMongoDB() first; either way, by the time this line returns, both
+        // WorkflowInstance's and Event's BsonClassMaps (mapping Data/EventData -> the stock
+        // object serializer) are guaranteed to be registered and NOT yet frozen.
         RuntimeHelpers.RunClassConstructor(typeof(MongoPersistenceProvider).TypeHandle);
 
+        AmendObjectMemberToJObject<WorkflowInstance>(nameof(WorkflowInstance.Data));
+        AmendObjectMemberToJObject<Event>(nameof(Event.EventData));
+        EnsureExecutionPointerEventDataAmended();
+    }
+
+    /// <summary>
+    /// Registers (or, defensively, amends) <see cref="ExecutionPointer"/>'s <c>EventData</c> member
+    /// to <see cref="ObjectAsJObjectSerializer"/> -- see this class's remarks for why
+    /// <c>ExecutionPointer</c> needs a DIFFERENT registration path than
+    /// <see cref="AmendObjectMemberToJObject{T}"/> (no pre-existing class map to amend; this repo
+    /// registers it fresh, first, itself).
+    /// </summary>
+    private static void EnsureExecutionPointerEventDataAmended()
+    {
+        var existing = BsonClassMap.GetRegisteredClassMaps()
+            .FirstOrDefault(cm => cm.ClassType == typeof(ExecutionPointer));
+
+        if (existing is null)
+        {
+            // The common path: nothing -- not workflow-core's own MongoPersistenceProvider static
+            // constructor, which never touches ExecutionPointer -- has registered a class map for it
+            // yet, so this is free to register its own from scratch. No double-registration trap here
+            // (unlike WorkflowInstance/Event above), because nobody else ever calls
+            // RegisterClassMap<ExecutionPointer>.
+            BsonClassMap.RegisterClassMap<ExecutionPointer>(cm =>
+            {
+                cm.AutoMap();
+                cm.GetMemberMap(nameof(ExecutionPointer.EventData)).SetSerializer(new ObjectAsJObjectSerializer());
+            });
+            return;
+        }
+
+        // Defensive fallback: something else got to ExecutionPointer's class map first (a different
+        // call order, or a future workflow-core version that registers it explicitly). Amend in place,
+        // exactly like WorkflowInstance/Event above, rather than assuming this call is always first.
+        if (existing.IsFrozen)
+        {
+            throw new InvalidOperationException(
+                "WALL: ExecutionPointer's BsonClassMap was already frozen before " +
+                "ScopedWorkflowDataSerialization.EnsureRegistered() could amend its EventData member. " +
+                "BsonMemberMap.SetSerializer throws once frozen -- call EnsureRegistered() before any " +
+                "workflow host touches Mongo in this process.");
+        }
+
+        var memberMap = existing.GetMemberMap(nameof(ExecutionPointer.EventData))
+            ?? throw new InvalidOperationException(
+                "WALL: ExecutionPointer's registered BsonClassMap has no member map for EventData. " +
+                "The amend-in-place mechanism ScopedWorkflowDataSerialization relies on no longer " +
+                "matches this version of the package.");
+
+        memberMap.SetSerializer(new ObjectAsJObjectSerializer());
+    }
+
+    /// <summary>
+    /// Amends the registered <c>BsonClassMap&lt;<typeparamref name="T"/>&gt;</c>'s
+    /// <paramref name="memberName"/> member map in place to
+    /// <see cref="ObjectAsJObjectSerializer"/> -- the same mechanism, in the same order, for whichever
+    /// workflow-core stock type/member is passed in (currently <c>WorkflowInstance.Data</c> and
+    /// <c>Event.EventData</c>; see this class's remarks for why each needs it and why the amend-in-place
+    /// approach, not a fresh <c>RegisterClassMap</c> call, is required).
+    /// </summary>
+    private static void AmendObjectMemberToJObject<T>(string memberName)
+    {
         var classMap = BsonClassMap.GetRegisteredClassMaps()
-            .FirstOrDefault(cm => cm.ClassType == typeof(WorkflowInstance));
+            .FirstOrDefault(cm => cm.ClassType == typeof(T));
 
         if (classMap is null)
         {
             throw new InvalidOperationException(
-                "WALL: WorkflowCore.Persistence.MongoDB.Services.MongoPersistenceProvider's static " +
-                "constructor did not register a BsonClassMap<WorkflowInstance> as expected. The " +
+                $"WALL: WorkflowCore.Persistence.MongoDB.Services.MongoPersistenceProvider's static " +
+                $"constructor did not register a BsonClassMap<{typeof(T).Name}> as expected. The " +
                 "amend-in-place mechanism ScopedWorkflowDataSerialization relies on no longer matches " +
                 "this version of the package -- see ScopedWorkflowDataSerialization's remarks for the " +
                 "decompiled behavior this was built against.");
         }
 
-        var dataMemberMap = classMap.GetMemberMap(nameof(WorkflowInstance.Data));
+        var memberMap = classMap.GetMemberMap(memberName);
 
-        if (dataMemberMap is null)
+        if (memberMap is null)
         {
             throw new InvalidOperationException(
-                "WALL: WorkflowInstance's registered BsonClassMap has no member map for Data. The " +
-                "amend-in-place mechanism ScopedWorkflowDataSerialization relies on no longer matches " +
-                "this version of the package.");
+                $"WALL: {typeof(T).Name}'s registered BsonClassMap has no member map for {memberName}. " +
+                "The amend-in-place mechanism ScopedWorkflowDataSerialization relies on no longer " +
+                "matches this version of the package.");
         }
 
         if (classMap.IsFrozen)
         {
             throw new InvalidOperationException(
-                "WALL: WorkflowInstance's BsonClassMap was already frozen (something serialized a " +
-                "WorkflowInstance before ScopedWorkflowDataSerialization.EnsureRegistered() ran). " +
+                $"WALL: {typeof(T).Name}'s BsonClassMap was already frozen (something serialized a " +
+                $"{typeof(T).Name} before ScopedWorkflowDataSerialization.EnsureRegistered() ran). " +
                 "BsonMemberMap.SetSerializer throws once frozen -- call EnsureRegistered() before any " +
                 "workflow host touches Mongo in this process.");
         }
 
-        // Amend the EXISTING member map in place -- do NOT call RegisterClassMap<WorkflowInstance>
-        // ourselves; see this class's remarks for why that throws / poisons the provider type.
-        dataMemberMap.SetSerializer(new ObjectAsJObjectSerializer());
+        // Amend the EXISTING member map in place -- do NOT call RegisterClassMap<T> ourselves; see
+        // this class's remarks for why that throws / poisons the provider type.
+        memberMap.SetSerializer(new ObjectAsJObjectSerializer());
     }
 
     /// <summary>
-    /// Adapts <see cref="JObjectBsonSerializer"/> (ValueType == JObject) to
-    /// <see cref="WorkflowInstance.Data"/>'s declared CLR type (object) -- see this file's remarks
-    /// for why <c>BsonMemberMap.SetSerializer</c> requires the exact match.
+    /// Adapts <see cref="JObjectBsonSerializer"/> (ValueType == JObject) to an <c>object</c>-declared
+    /// member -- see this file's remarks for why <c>BsonMemberMap.SetSerializer</c> requires the exact
+    /// match. Shared by both amended members (<see cref="WorkflowInstance.Data"/> and
+    /// <see cref="Event.EventData"/>); this repo's convention (ADR-0003) is that workflow data AND
+    /// event payloads are always JObject, so both members reject anything else the same way.
     /// </summary>
     private sealed class ObjectAsJObjectSerializer : SerializerBase<object>
     {
@@ -198,8 +308,8 @@ public static class ScopedWorkflowDataSerialization
             if (value is not JObject jObject)
             {
                 throw new NotSupportedException(
-                    $"ScopedWorkflowDataSerialization only supports JObject-typed WorkflowInstance.Data; " +
-                    $"got {value.GetType()}.");
+                    $"ScopedWorkflowDataSerialization only supports JObject-typed values for the members " +
+                    $"it amends (WorkflowInstance.Data, Event.EventData); got {value.GetType()}.");
             }
 
             _inner.Serialize(context, args, jObject);
