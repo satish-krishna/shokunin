@@ -44,8 +44,8 @@ namespace Shokunin.IntegrationTests;
 ///    <see cref="InProcessKataLauncher"/> invokes it as <c>kata run &lt;run-spec-file&gt;</c> --
 ///    kata's real, frozen CLI contract (see <c>KataRunSpecWriter</c>) -- so no local adjustment
 ///    should be needed unless a future kata release changes that contract.
-/// 4. Start the "triage" workflow (see <c>StartInstanceEndpoint</c> or call
-///    <c>IWorkflowHost.StartWorkflow("triage", seed)</c> directly, as this file's own tests do)
+/// 4. Start the "triage" workflow by calling
+///    <c>IWorkflowHost.StartWorkflow("triage", seed)</c> directly, as this file's own tests do,
 ///    with a real alert payload and a real, writable <c>workdir</c>, and confirm a
 ///    <see cref="TriageDecision"/> lands in the "triage_decisions" collection whose
 ///    severity/recommendedAction reflect the real agent's actual verdict.

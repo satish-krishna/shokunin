@@ -27,7 +27,6 @@ internal sealed class WorkflowsInitializer(
 {
     public Task StartAsync(CancellationToken cancellationToken)
     {
-        registry.RegisterWorkflow(loader.Load(ReadEmbeddedDefinition("toy-workflow.json")));
         registry.RegisterWorkflow(loader.Load(ReadEmbeddedDefinition("triage-workflow.json")));
 
         host.OnStepError += enforcer.Handle;
