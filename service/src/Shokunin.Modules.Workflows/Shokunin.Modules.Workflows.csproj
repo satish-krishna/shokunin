@@ -12,5 +12,6 @@
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="toy-workflow.json" />
+    <EmbeddedResource Include="triage-workflow.json" />
   </ItemGroup>
 </Project>

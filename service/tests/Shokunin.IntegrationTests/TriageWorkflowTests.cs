@@ -1,0 +1,134 @@
+using System;
+using System.Net.Http.Json;
+using System.Threading.Tasks;
+using FluentAssertions;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using MongoDB.Driver;
+using Newtonsoft.Json.Linq;
+using Shokunin.IntegrationTests.Fakes;
+using Shokunin.Modules.Workflows.Domain;
+using Shokunin.Modules.Workflows.Infrastructure.Kata;
+using WorkflowCore.Interface;
+using Xunit;
+
+namespace Shokunin.IntegrationTests;
+
+/// <summary>
+/// End-to-end proof of the full slice-1 spine: <c>launch (kata-launch) -&gt; wait (parks on
+/// kata.done) -&gt; route (branch on severity) -&gt; record</c> (Task 9). Uses the real host, the real
+/// Mongo instance the factory spins up, and the publishing <see cref="FakeKataLauncher"/> (Task 7)
+/// in place of the DI-registered <c>NotYetImplementedKataLauncher</c> stopgap (which throws --
+/// the real launcher is Task 10). Both branches (severity "high" -&gt; escalate,
+/// anything else -&gt; remediate, per <c>triage-workflow.json</c>'s "default") are exercised, and the
+/// "high" case additionally asserts the OTHER branch's decision never landed -- the
+/// double-routing regression guard, mirroring <c>LoaderBranchingTests</c>.
+/// </summary>
+public class TriageWorkflowTests
+{
+    private sealed record StatusResponse(string InstanceId, string Status, string Data);
+
+    /// <summary>Extends <see cref="SkeletonAppFactory"/> to additionally replace
+    /// <see cref="IKataLauncher"/> with a <see cref="FakeKataLauncher"/> configured to publish this
+    /// test case's severity/recommendedAction on <c>kata.done</c>. The base factory's registration
+    /// order (production services registered first inside <c>Program.Main</c>, this override
+    /// appended via <c>ConfigureTestServices</c> afterward) means this registration is the LAST one
+    /// for <see cref="IKataLauncher"/>, so it is the one the container resolves -- last-registration-
+    /// wins is standard .NET DI behavior for a single (non-enumerable) dependency.</summary>
+    private sealed class TriageAppFactory : SkeletonAppFactory
+    {
+        public string Severity { get; init; } = "";
+        public string RecommendedAction { get; init; } = "";
+
+        protected override void ConfigureWebHost(IWebHostBuilder builder)
+        {
+            base.ConfigureWebHost(builder);
+            builder.ConfigureTestServices(services =>
+            {
+                services.AddSingleton<IKataLauncher>(sp =>
+                    new FakeKataLauncher(sp.GetRequiredService<IWorkflowHost>())
+                    {
+                        Verdict = new JObject
+                        {
+                            ["severity"] = Severity,
+                            ["recommendedAction"] = RecommendedAction,
+                        },
+                    });
+            });
+        }
+    }
+
+    [Theory]
+    [InlineData("high", "would-escalate")]
+    [InlineData("low", "would-remediate")]
+    public async Task Triage_branches_on_severity_and_records_the_decision(string severity, string expectedDecision)
+    {
+        var factory = new TriageAppFactory { Severity = severity, RecommendedAction = "check-logs" };
+        await ((IAsyncLifetime)factory).InitializeAsync();
+        try
+        {
+            // CreateClient() triggers Program.Main's host build, which is what actually resolves
+            // IWorkflowHost (and every other DI registration) -- must happen before Services is used,
+            // per SkeletonAppFactory's own remarks on env-var timing.
+            var client = factory.CreateClient();
+            var host = factory.Services.GetRequiredService<IWorkflowHost>();
+
+            var seed = new JObject
+            {
+                ["spec"] = new JObject
+                {
+                    ["task"] = "triage-alert",
+                    ["workdir"] = "/repo",
+                    ["skills"] = new JArray("triage-alert"),
+                    ["maxTurns"] = 8,
+                    ["timeoutSecs"] = 600,
+                },
+            };
+            var instanceId = await host.StartWorkflow("triage", seed);
+            instanceId.Should().NotBeNullOrEmpty();
+
+            // Poll status via the existing generic status endpoint (works for any workflow id --
+            // no triage-specific transport needed) until Complete, bounded so a stall fails loud.
+            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(20);
+            string? status = null;
+            while (DateTime.UtcNow < deadline)
+            {
+                var resp = await client.GetAsync($"/instances/{instanceId}");
+                if (resp.IsSuccessStatusCode)
+                {
+                    var body = await resp.Content.ReadFromJsonAsync<StatusResponse>();
+                    status = body!.Status;
+                    if (status == "Complete")
+                    {
+                        break;
+                    }
+                }
+                await Task.Delay(200);
+            }
+
+            status.Should().Be("Complete");
+
+            // The proof: the durable TriageDecision landed in Mongo, read straight from the store.
+            var collection = new MongoClient(factory.ConnectionString)
+                .GetDatabase(factory.DatabaseName)
+                .GetCollection<TriageDecision>("triage_decisions");
+            var records = await (await collection.FindAsync(FilterDefinition<TriageDecision>.Empty)).ToListAsync();
+
+            // Exactly one decision recorded -- proves the branch ran exactly once (not both).
+            records.Should().ContainSingle();
+            records[0].Decision.Should().Be(expectedDecision);
+            records[0].Severity.Should().Be(severity);
+            records[0].RecommendedAction.Should().Be("check-logs");
+
+            // Double-routing guard (mirrors LoaderBranchingTests): the OTHER branch's decision label
+            // must never appear, regardless of which branch this case took.
+            var otherDecision = expectedDecision == "would-escalate" ? "would-remediate" : "would-escalate";
+            records.Should().NotContain(r => r.Decision == otherDecision);
+        }
+        finally
+        {
+            await ((IAsyncLifetime)factory).DisposeAsync();
+        }
+    }
+}

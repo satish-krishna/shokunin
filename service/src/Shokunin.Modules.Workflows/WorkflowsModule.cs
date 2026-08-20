@@ -6,6 +6,7 @@ using MongoDB.Driver;
 using Shokunin.Modules.Workflows.Domain;
 using Shokunin.Modules.Workflows.Infrastructure;
 using Shokunin.Modules.Workflows.Infrastructure.Kata;
+using Shokunin.Modules.Workflows.Infrastructure.Triage;
 using Shokunin.SharedKernel;
 using Shokunin.Workflows.Binding;
 using Shokunin.Workflows.ErrorHandling;
@@ -41,6 +42,9 @@ internal sealed class WorkflowsModule : IModule
             ["call-api"] = typeof(CallApiStep),
             ["write-record"] = typeof(WriteRecordStep),
             ["kata-launch"] = typeof(KataLaunchStep),
+            ["noop-route"] = typeof(NoopRouteStep),
+            ["record-escalation"] = typeof(RecordEscalationStep),
+            ["record-remediation"] = typeof(RecordRemediationStep),
         }));
         services.AddSingleton<ShokuninDefinitionLoader>();       // DI-resolved: writes/reads share one store instance
         services.AddSingleton<StepErrorPolicyEnforcer>();
@@ -57,6 +61,9 @@ internal sealed class WorkflowsModule : IModule
         services.AddTransient<CallApiStep>();
         services.AddTransient<WriteRecordStep>();
         services.AddTransient<KataLaunchStep>();
+        services.AddTransient<NoopRouteStep>();
+        services.AddTransient<RecordEscalationStep>();
+        services.AddTransient<RecordRemediationStep>();
 
         // Stopgap so KataLaunchStep's constructor dependency resolves under DI's ValidateOnBuild
         // (Program.cs). No workflow loaded here reaches "kata-launch" at runtime yet (Task 9);
