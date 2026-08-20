@@ -15,6 +15,18 @@ The load-bearing decisions are recorded as ADRs in `docs/adr/` (0000-0009); the 
 - **Error handling** — native `onError` (retry / suspend / terminate / compensate) plus engine-enforced `maxRetries` (native retry is uncapped) via a host-attached `OnStepError` enforcer (ADR-0008, ADR-0009; Task 8).
 - **CVE-2024-51417** neutralized by an explicit `System.Linq.Dynamic.Core` 1.6.0 override; the coexisting DSL confirmed to run under it (ADR-0004; Task 1).
 
+## Dev-running the deployable host
+
+The deployable composition root, `service/src/Shokunin.Host`, selects Postgres explicitly
+(ADR-0021) and reads `Workflows:ConnectionString` eagerly at startup. For a local dev loop:
+`docker compose up -d` (repo-root `docker-compose.yml`) starts a `postgres:16-alpine` container
+that `service/src/Shokunin.Host/appsettings.Development.json` is already wired to, then
+`dotnet run --project service/src/Shokunin.Host`. See the root `README.md`'s "Running the
+deployable service (dev)" section for the full sequence. This does not affect the test suite: the
+integration tests' `SkeletonAppFactory` sets `Workflows__ConnectionString` via environment
+variables pointing at its own ephemeral Testcontainers Postgres, which overrides
+`appsettings.Development.json`.
+
 ## Host integration — what a consuming host MUST register and wire
 
 The library ships mechanisms; the host owns hosting (ADR-0001). A consuming host must:
