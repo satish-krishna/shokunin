@@ -40,11 +40,10 @@ namespace Shokunin.IntegrationTests;
 ///    real kata build expects) that investigates its <c>workdir</c> and writes
 ///    <c>result.json</c> shaped <c>{ "severity": "high|medium|low",
 ///    "recommendedAction": "escalate|auto-remediate|ignore" }</c> before exiting 0.
-/// 3. Run the service with <c>Kata__BinaryPath</c> set to the real kata binary's absolute path
-///    (and, if the real binary's CLI flags differ from the <c>--task/--workdir/--skills/
-///    --max-turns/--timeout</c> convention <c>InProcessKataLauncher.BuildStartInfo</c> documents,
-///    adjust that method to match -- kata's actual CLI surface lives in the sibling repo and was
-///    not vendored into this one).
+/// 3. Run the service with <c>Kata__BinaryPath</c> set to the real kata binary's absolute path.
+///    <see cref="InProcessKataLauncher"/> invokes it as <c>kata run &lt;run-spec-file&gt;</c> --
+///    kata's real, frozen CLI contract (see <c>KataRunSpecWriter</c>) -- so no local adjustment
+///    should be needed unless a future kata release changes that contract.
 /// 4. Start the "triage" workflow (see <c>StartInstanceEndpoint</c> or call
 ///    <c>IWorkflowHost.StartWorkflow("triage", seed)</c> directly, as this file's own tests do)
 ///    with a real alert payload and a real, writable <c>workdir</c>, and confirm a
@@ -125,6 +124,16 @@ public class InProcessKataLauncherTests
             // Mongo state, but on the actual filesystem side effect of the spawned process.
             File.Exists(Path.Combine(workdir, "result.json")).Should().BeTrue();
 
+            // The run-spec file InProcessKataLauncher wrote before spawning is still there too
+            // (fake-kata.cmd ignores it, but it proves the real kata run <spec-file> invocation
+            // shape actually happened, end to end -- not just in the unit-tested writer).
+            var runSpecPath = Path.Combine(workdir, ".shokunin-run-spec.json");
+            File.Exists(runSpecPath).Should().BeTrue();
+            var runSpec = JObject.Parse(File.ReadAllText(runSpecPath));
+            runSpec["schema"]!.Value<int>().Should().Be(1);
+            runSpec["task"]!.Value<string>().Should().Be("triage-alert");
+            runSpec["workdir"]!.Value<string>().Should().Be(workdir);
+
             var collection = new MongoClient(factory.ConnectionString)
                 .GetDatabase(factory.DatabaseName)
                 .GetCollection<TriageDecision>("triage_decisions");
@@ -142,6 +151,42 @@ public class InProcessKataLauncherTests
             Environment.SetEnvironmentVariable("Kata__BinaryPath", null);
             Directory.Delete(workdir, recursive: true);
         }
+    }
+
+    /// <summary>The direct fix-verification for the code-review finding: <see
+    /// cref="InProcessKataLauncher.BuildStartInfo"/> must invoke kata as <c>run &lt;spec-file&gt;</c>
+    /// -- a positional path -- and must never emit any of the old, nonexistent
+    /// <c>--task</c>/<c>--workdir</c>/<c>--skills</c>/<c>--max-turns</c>/<c>--timeout</c> flags.
+    /// Covers both invocation shapes: a plain binary (<c>kata.exe</c>-style, argv is exactly
+    /// <c>["run", specPath]</c>) and the <c>.cmd</c>/<c>.bat</c> fake-binary fixture's wrapped
+    /// shape (<c>cmd.exe /c &lt;binary&gt; run &lt;specPath&gt;</c>).</summary>
+    [Theory]
+    [InlineData(@"C:\tools\kata.exe")]
+    [InlineData(@"C:\fixtures\fake-kata.cmd")]
+    public void BuildStartInfo_invokes_kata_as_run_specfile_never_the_old_guessed_flags(string binaryPath)
+    {
+        const string workdir = @"C:\work\run-1";
+        const string specPath = @"C:\work\run-1\.shokunin-run-spec.json";
+        var isWrapped = binaryPath.EndsWith(".cmd", StringComparison.OrdinalIgnoreCase);
+
+        var psi = InProcessKataLauncher.BuildStartInfo(binaryPath, workdir, specPath);
+
+        // A plain binary is launched directly (FileName is the binary's own path); a .cmd/.bat
+        // fixture is wrapped through cmd.exe (Win32's CreateProcess cannot launch a batch file
+        // directly with UseShellExecute=false).
+        psi.FileName.Should().Be(isWrapped ? "cmd.exe" : binaryPath);
+        psi.WorkingDirectory.Should().Be(workdir);
+
+        var expectedArgs = isWrapped
+            ? new[] { "/c", binaryPath, "run", specPath }
+            : new[] { "run", specPath };
+        psi.ArgumentList.Should().Equal(expectedArgs);
+
+        // The load-bearing negative assertion: none of the old guessed flags anywhere in argv.
+        psi.ArgumentList.Should().NotContain(new[]
+        {
+            "--task", "--workdir", "--skills", "--max-turns", "--timeout",
+        });
     }
 
     /// <summary>The never-hang contract, proven directly: when the configured binary cannot be

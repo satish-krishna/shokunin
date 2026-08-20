@@ -1,6 +1,5 @@
 using System;
 using System.Diagnostics;
-using System.Globalization;
 using System.IO;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
@@ -76,7 +75,14 @@ public sealed class InProcessKataLauncher : IKataLauncher
             else
             {
                 var workdir = ResolveWorkdir(options, spec);
-                var psi = BuildStartInfo(options.BinaryPath, spec, workdir);
+
+                // kata's real, frozen CLI is `kata run <run-spec-file>` -- a positional path, not
+                // flags (see KataRunSpecWriter's remarks). The spec file lives alongside
+                // result.json in the run's own workdir, so it needs no separate temp-file cleanup.
+                var runSpecPath = KataRunSpecWriter.Write(
+                    spec, workdir, correlationKey, Path.Combine(workdir, ".shokunin-run-spec.json"));
+
+                var psi = BuildStartInfo(options.BinaryPath, workdir, runSpecPath);
 
                 using var process = new Process { StartInfo = psi };
                 var started = TryStart(process, options.BinaryPath, correlationKey);
@@ -160,15 +166,18 @@ public sealed class InProcessKataLauncher : IKataLauncher
         return Path.Combine(options.Workdir, spec.Workdir);
     }
 
-    /// <summary>Builds the child-process start info. kata's real CLI surface lives in the sibling
-    /// Rust repo and is not vendored here; these flags (<c>--task</c>/<c>--workdir</c>/
-    /// <c>--skills</c>/<c>--max-turns</c>/<c>--timeout</c>) are this service's best-effort,
-    /// documented invocation of KataRunSpec -- adjust to match the real binary's actual flags when
-    /// wiring a local run (see InProcessKataLauncherTests' header for the manual real-kata
-    /// procedure). A <c>.cmd</c>/<c>.bat</c> fixture (as used by the fake-binary test) cannot be
-    /// launched directly via Win32's CreateProcess with <c>UseShellExecute=false</c>, so those are
-    /// wrapped through <c>cmd.exe /c</c>.</summary>
-    private static ProcessStartInfo BuildStartInfo(string binaryPath, KataRunSpec spec, string workdir)
+    /// <summary>Builds the child-process start info against kata's real, frozen CLI contract:
+    /// <c>kata run &lt;run-spec-file&gt;</c> -- a single positional path, no flags at all (kata's
+    /// verbs are <c>run</c>/<c>validate</c>/<c>init</c>/<c>catalog</c>/<c>bundle</c>; there is no
+    /// <c>--task</c>/<c>--workdir</c>/<c>--skills</c>/<c>--max-turns</c>/<c>--timeout</c> surface).
+    /// <see cref="KataRunSpecWriter"/> already wrote <paramref name="runSpecPath"/> before this is
+    /// called. Public and testable: <c>InProcessKataLauncherTests</c> asserts the built
+    /// <c>ArgumentList</c> is exactly <c>["run", runSpecPath]</c> (or, for the <c>.cmd</c>/
+    /// <c>.bat</c> fake-binary fixture, <c>["/c", binaryPath, "run", runSpecPath]</c> -- Win32's
+    /// CreateProcess cannot launch a batch file directly with <c>UseShellExecute=false</c>, so
+    /// those are wrapped through <c>cmd.exe /c</c>) and never contains any of the old guessed
+    /// flags.</summary>
+    public static ProcessStartInfo BuildStartInfo(string binaryPath, string workdir, string runSpecPath)
     {
         var isWindowsScript = binaryPath.EndsWith(".cmd", StringComparison.OrdinalIgnoreCase)
             || binaryPath.EndsWith(".bat", StringComparison.OrdinalIgnoreCase);
@@ -189,16 +198,8 @@ public sealed class InProcessKataLauncher : IKataLauncher
             psi.ArgumentList.Add(binaryPath);
         }
 
-        psi.ArgumentList.Add("--task");
-        psi.ArgumentList.Add(spec.Task);
-        psi.ArgumentList.Add("--workdir");
-        psi.ArgumentList.Add(workdir);
-        psi.ArgumentList.Add("--skills");
-        psi.ArgumentList.Add(string.Join(",", spec.Skills));
-        psi.ArgumentList.Add("--max-turns");
-        psi.ArgumentList.Add(spec.MaxTurns.ToString(CultureInfo.InvariantCulture));
-        psi.ArgumentList.Add("--timeout");
-        psi.ArgumentList.Add(spec.TimeoutSecs.ToString(CultureInfo.InvariantCulture));
+        psi.ArgumentList.Add("run");
+        psi.ArgumentList.Add(runSpecPath);
 
         return psi;
     }
