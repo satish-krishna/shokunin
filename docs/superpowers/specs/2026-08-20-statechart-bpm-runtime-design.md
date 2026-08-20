@@ -1,0 +1,202 @@
+# Event-driven statechart runtime — the reusable BPM spine (slice 1)
+
+Status: draft for review
+Date: 2026-08-20
+Author: Satish (with Bob)
+
+## Context and thesis
+
+`Shokunin.Workflows` now has one real workload behind it — the kata orchestration spine (ADR-0014), which proved the engine can durably launch work, park on an external event, and branch on the result. This design is the next workload, and it is a different animal: a long-lived business entity that moves through a lifecycle driven by events, where a single transition may be a trivial bookkeeping flip or a full agent/API orchestration with a human in the loop.
+
+The thesis this slice must prove is not "a feature tracker works." It is that a **reusable, event-driven statechart runtime** works — one where a new domain ships as *data* (a statechart definition plus its activity workflow definitions) and new code is justified only by a genuinely new kind of activity step, never by the domain itself. The feature lifecycle (plan → build → test → deploy) is the *test fixture*. The acceptance test is the second domain: a policy lifecycle (draft → legal-review → published → retired) that ships as new JSON on the same runtime with no new C#. If the feature fixture runs and the policy domain is data-only, the machinery is real. If policy needs an engine or runtime edit, we built a bespoke feature tracker with extra steps and failed.
+
+The settled decisions this spec builds on are recorded permanently as ADR-0015 through ADR-0019; this spec is the slice-1 build plan that stands them up, and it is scaffolding — deleted once the implementation lands, leaving the ADRs behind.
+
+## Model in one paragraph (the load-bearing idea)
+
+Everything is an event, and a state's activity is an event-emitter that lives inside the state (ADR-0015). Entering a state runs its activity (possibly a no-op); the activity emits an event; the machine routes on that event, through a guard, to the next state. A human-gated transition and a fully automated one differ only in *who publishes the event* — a person through the intake edge, or an activity workflow finishing — so there is exactly one execution model, not two. The entity itself is a lean durable row (the source of truth); each event is applied by a short-lived, generic transition workflow that reads the row, evaluates the guard, writes the new state, launches the state's activity, and dies (ADR-0015, ADR-0018).
+
+## Slice 1 scope — the walking skeleton, and what "done" means
+
+Slice 1 is a walking skeleton of the runtime, not the whole platform. In scope:
+
+- **Flat entities only.** No parent-child. Epic → feature roll-up (a parent state that is a function of its children's states) is deferred — it is the sub-problem most likely to tempt computed-state config back into the definition, and it is not needed to prove reusability (ADR-0015).
+- **The generic transition workflow**, domain-agnostic, driving the feature fixture end to end.
+- **The statechart definition model** (DTOs, loader, JMESPath guards) per ADR-0016 and ADR-0017.
+- **The entity store, status projection, and append-only transition log** per ADR-0018.
+- **Thin HITL plus a deadline** (ADR-0019): a state parks on an external decision event, optionally raced by an escalation timer. Assignee is plain data; there is no task-management subsystem.
+- **The per-entity fenced lock** (ADR-0018) — on the critical path, because a statechart cannot survive concurrent transitions on one entity.
+- **A minimal intake edge** — external events correlated to an entity and dispatched. Programmatic and a single HTTP endpoint; real webhooks and watchers are later.
+- **The escalation-timer primitive** — the one net-new engine primitive (ADR-0019).
+
+Slice 1 is "done" when the feature fixture runs its full lifecycle against real persistence, HITL-with-deadline is exercised, concurrent events on one entity serialize correctly, and the policy domain runs as data only. It is explicitly *not* done-as-a-platform: no roll-up, no worklist, no group-claim, no real triggers.
+
+## Architecture: three layers, the engine stays ignorant
+
+The engine/service split of ADR-0001 holds, and the principle parallels the kata work exactly: **the engine never learns what a feature is.** It gains one generic capability — the escalation timer — and nothing domain-shaped. The statechart runtime proper is a new *domain-agnostic* layer above the engine; the deployable service supplies the infrastructure (store, intake, lock) and the per-domain activity definitions.
+
+```mermaid
+flowchart TB
+  subgraph engine["Shokunin.Workflows engine (agent- and domain-agnostic)"]
+    EW["EventWaitStep / waitFor<br/>existing (ADR-0014)"]
+    TM["timer primitives<br/>delay / recur / schedule (ADR-0012)"]
+    ET["escalation timer<br/>NEW: durable delay + epoch-gated emit"]
+  end
+  subgraph runtime["Statechart runtime (domain-agnostic, NEW)"]
+    DEF["definition DTOs + loader<br/>SCXML/XState semantics (ADR-0016)"]
+    TW["generic transition workflow<br/>one per event, short-lived"]
+    GD["JMESPath guard evaluation<br/>first-match-wins (ADR-0017)"]
+  end
+  subgraph service["Service (deployable)"]
+    IN["intake edge + dispatcher"]
+    STORE["entity store + append-only transition log (ADR-0018)"]
+    LOCK["per-entity fenced lock (ADR-0018)"]
+    ACT["per-domain activity workflow definitions<br/>+ any new step types"]
+  end
+  DEF --> TW
+  TW --> GD
+  TW --> ET
+  TW -. enters a human/terminal state .-> STORE
+  IN --> LOCK
+  IN --> TW
+  TW --> STORE
+  ACT -. HITL activity parks via .-> EW
+  ACT -. its completion is the next event .-> IN
+```
+
+The transition workflow is **generic and domain-agnostic**: there is one transition-workflow shape for every domain, and all domain behavior comes from the statechart definition *data* it reads. This is the crux of "a new domain is data" — the domain never authors a transition workflow, only its statechart and its activities.
+
+## The statechart definition (ADR-0016)
+
+The authored artifact per domain. SCXML semantics, XState-shaped JSON, our own serialization, validated from DTO-derived JSON schema like every Shokunin definition. The feature fixture:
+
+```json
+{
+  "entityType": "feature",
+  "version": "1.0",
+  "initial": "plan",
+  "states": {
+    "plan":   { "activity": "plan-wf",
+                "on": { "prd.approved": [ { "to": "build" } ] } },
+    "build":  { "activity": "build-wf",
+                "on": {
+                  "build.succeeded": [
+                    { "when": "data.riskLevel == 'high'", "to": "test" },
+                    { "to": "deploy" }
+                  ],
+                  "build.failed": [ { "to": "build" } ]
+                } },
+    "test":   { "activity": "test-wf",
+                "on": { "test.passed": [ { "to": "deploy" } ],
+                        "test.failed": [ { "to": "build" } ] } },
+    "deploy": { "activity": "deploy-wf",
+                "deadline": { "after": "PT2H", "emit": "deploy.timed-out" },
+                "on": { "deploy.succeeded": [ { "to": "done" } ],
+                        "deploy.timed-out": [ { "to": "build" } ] } },
+    "done":   { "terminal": true }
+  }
+}
+```
+
+The DTOs are immutable records: `StatechartDefinition` (entityType, version, initial, states), `StateDefinition` (activity?, deadline?, on, terminal), `TransitionDefinition` (when?, to), `DeadlineDefinition` (after, emit). The runtime status enum is deliberately absent from the definition — it is a projection, not authored (ADR-0018).
+
+```mermaid
+stateDiagram-v2
+  [*] --> plan
+  plan --> build: prd.approved
+  build --> test: build.succeeded (riskLevel=high)
+  build --> deploy: build.succeeded (default)
+  build --> build: build.failed
+  test --> deploy: test.passed
+  test --> build: test.failed
+  deploy --> done: deploy.succeeded
+  deploy --> build: deploy.timed-out
+  done --> [*]
+```
+
+## The runtime data model (ADR-0018)
+
+`EntityInstance` is a lean row — `id`, `entityType`, `state`, `status` (the `EntityStatus` projection: in-progress, waiting-on-human, failed, timed-out, completed), `data` (a `JObject` of facts and *references*, never activity blobs), `seq` (the concurrency fence), `closedAt?`. `TransitionRecord` is the append-only audit log — `entityId`, `seq`, `from`, `event`, `guard?`, `to`, `by?`, `at`. `StateEvent` is the inbound shape — `entityId`, `type`, `payload?`, `by?`, `id` (a dedupe key). Bulk outputs and full history live in the activity workflows and the log; the entity row stays cheap to load on every event across a months-long life.
+
+## The transition lifecycle (ADR-0015)
+
+One event is one short-lived, generic transition-workflow instance. The activity's *completion* is a fresh event that starts the *next* transition — the transition workflow does not wait for its own activity, it launches and dies, which is what keeps instances bounded.
+
+```mermaid
+sequenceDiagram
+  participant EX as External / Activity
+  participant IN as Intake + dispatcher
+  participant LK as Per-entity lock
+  participant TW as Transition workflow (generic, short)
+  participant ST as Store + log
+  participant AC as Activity workflow
+  EX->>IN: event {entityId, type, payload}
+  IN->>LK: acquire(entityId)
+  IN->>TW: start transition (entityId, event)
+  TW->>ST: load entity (state S, data, seq)
+  TW->>TW: resolve (S, event) -> guards first-match -> target T
+  TW->>ST: write {state:T, status}, append log (seq-fenced)
+  alt T has an activity
+    TW->>AC: launch activity workflow
+  else T is human-gated or terminal
+    TW->>TW: none to launch (status waiting-on-human / completed)
+  end
+  opt T has a deadline
+    TW->>TW: arm escalation timer (epoch = new seq)
+  end
+  TW->>LK: release
+  TW-->>IN: complete (die)
+  AC->>AC: run (agent / API / HITL park via waitFor)
+  AC->>IN: PublishEvent(outcome, entityId)
+  Note over AC,IN: this outcome is the next event, starting a fresh transition
+```
+
+Crash-safety reuses the ADR-0014 split-step trick: the state write plus activity launch is the side-effecting pass and must complete as its own pointer, so recovery never double-applies. The activity's at-least-once launch and its own side-effect idempotency are the activity's concern, not the machine's (ADR-0018).
+
+## Guards (ADR-0017)
+
+`when` is a JMESPath boolean over the entity plus the activity outcome; transitions for an event are ordered, first true wins, an entry without `when` is the default. JMESPath is bounded by construction and already the engine's sanctioned binding language (ADR-0005), so conditional routing is data with zero new grammar. A guard that needs information not already in the document is not a guard — it is an activity step (code) that emits its result as an event.
+
+## HITL and the escalation timer (ADR-0019)
+
+A human-gated state has no automated activity; entering it sets `status = waiting-on-human` and the machine waits for an external decision event through intake. A `deadline` arms the **escalation timer** — the one net-new engine primitive. It composes the durable `delay` (ADR-0012) with an *epoch-gated emit*: when a state with a deadline is entered at `seq = N`, a durable timer is scheduled for `+after`; on fire it reloads the entity and emits the timeout event **only if the entity is still in that state at the same entry epoch** (`seq` unchanged), otherwise it is a no-op. A real event that transitions the entity out increments `seq`, so a late timer no-ops. That epoch check is what makes timeout-races-event produce a single deterministic winner — never a double transition. Assignee, worklist membership, and reassignment are plain data and ordinary events; reassignment changes who without moving state, which is why it is not a transition.
+
+## Per-entity serialization — the tallest pole (ADR-0018)
+
+A statechart cannot survive two events transitioning one entity at once. The dispatcher acquires the **fenced, renewing per-entity lock** before starting a transition workflow, and every write to the entity row goes through the `seq` fence. This is the lock already designed for the service (a spike and a written plan in the planning repo), now a requirement. Fencing buys state safety, renewal buys throughput, and neither buys side-effect exactly-once for the activities a transition launches — that stays the activity's own idempotency concern.
+
+## Components to build
+
+- Engine: the escalation-timer primitive (durable delay + epoch-gated conditional emit).
+- Runtime: definition DTOs and loader; JMESPath guard evaluation; the generic transition workflow (apply-transition and enter-state, as ADR-0014-style composed steps).
+- Service: the entity store and append-only transition log; the intake edge and dispatcher; the per-entity fenced lock; the feature and policy statechart definitions and their activity workflow definitions (the agent activities reuse the kata `waitFor` composition).
+
+## Deliberate gaps and deferrals (recorded, not surprises)
+
+- **No roll-up / hierarchy** — flat entities only; parent states as functions of children are slice 2 (ADR-0015).
+- **No task-management subsystem** — no worklist UI, escalation hierarchy, or group-claim/contention; those reuse the same lock if ever built (ADR-0019).
+- **Activity side-effect exactly-once is not solved here** — the lock does not buy it; a mutating activity owns its idempotency key, exactly as the kata acting-slice defers (ADR-0014, ADR-0018).
+- **Real triggers** — alert webhooks, file-upload watchers, message-queue intake — are later; slice 1 uses programmatic start and one HTTP endpoint.
+- **Definition versioning of in-flight entities** — the store-as-truth model makes it *possible* (entities are not pinned to a running instance), but the migration policy (does a live entity adopt v2 mid-life?) is deferred until a real version change forces the choice.
+
+## Testing strategy
+
+Behavior tests only — assert observable state (persisted entity row, store and log contents, published events), never internal counters; a green suite here has shipped fake-green before, and the safety-critical claims are guarded by behavior.
+
+1. **Feature fixture, full lifecycle** — programmatic start through plan → build → test → deploy → done, including the `build.failed` loop, against real Mongo.
+2. **Guarded routing** — `build.succeeded` with `riskLevel=high` reaches `test`; with the default reaches `deploy`; the guard is also unit-tested in isolation against fixture `JObject`s.
+3. **HITL resume** — a human-gated state parks `waiting-on-human` and resumes on the external decision event, recording the actor in the log.
+4. **Escalation race (the one that keeps the deadline honest)** — the timer and the decision event racing produce a single winner: a decision before the deadline transitions and the late timer no-ops; no decision fires the timeout and transitions; asserted against real persistence, mirroring the kata publish-before-subscribe race.
+5. **Per-entity serialization** — two events for one entity applied concurrently serialize with no lost update and no torn read.
+6. **Lean record and audit** — the entity row stays bounded (references, not blobs) across a many-event run, and the transition log alone reconstructs the full history.
+7. **The acceptance test** — the policy domain runs its lifecycle as data only, with no new engine or runtime code, only its statechart and activity definitions (and a new step type only if an activity genuinely needs one).
+
+## Kill switches
+
+- If the generic transition workflow cannot stay domain-agnostic — if the feature fixture forces feature-specific branches into it — the "new domain is data" thesis is broken; stop and reconsider before adding domains, do not special-case.
+- If per-entity serialization cannot be made correct through the public lock and `seq` fence against real concurrency, that is a wall (ADR-0002's no-fork rule) — redesign the write path, do not weaken the test.
+- If the policy acceptance test needs engine or runtime edits rather than data, slice 1 has not met its bar — the machinery is not yet reusable, and that is the signal to fix the abstraction, not to ship.
+
+## ADR follow-up
+
+The settled decisions are recorded now as **ADR-0015** (statechart runtime over the engine), **ADR-0016** (SCXML/XState semantics, our serialization), **ADR-0017** (JMESPath guards, first-match), **ADR-0018** (lean projection, serialized writes), and **ADR-0019** (thin HITL plus escalation timer) — all **Status: proposed**, because the code is not yet written. Each carries an "Enforcement (planned)" section that flips to a real "Enforced by" gate with test and file references once the implementation confirms the design held, exactly as ADR-0014 was written after its build. This spec and the implementation plan that follows are deleted once the work lands; the ADRs outlive the branch.
