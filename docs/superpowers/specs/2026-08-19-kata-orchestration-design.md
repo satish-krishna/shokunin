@@ -41,7 +41,7 @@ flowchart LR
     WFS --> WFP
   end
   subgraph service["Shokunin service subtree (knows about kata)"]
-    LB["KataLaunchBody<br/>a SchemaStep body"]
+    LB["KataLaunchStep<br/>a SchemaStep"]
     IL["IKataLauncher"]
     RUN["in-process kata runner<br/>IKataLauncher impl"]
     PUB["reads result.json and exit code<br/>calls host PublishEvent"]
@@ -65,18 +65,18 @@ A new **`WaitForStrategy : IStepShapeStrategy`** for a generic `waitFor` step sh
 
 Crucially, `waitFor` is a **leaf, not a branch point.** Stock `WaitFor` resumes with `ExecutionResult.Next()` — `OutcomeValue` is null — so there is nothing for this engine's branch machinery (which routes on the body's emitted `OutcomeValue`) to match. Instead, `EventWaitStep` writes the resumed `EventData` into workflow `Data` at an `outputPath` (reusing the same simple-location writer `SchemaStep.WriteOutput` uses — extracted to a shared helper so the proven write path is not duplicated), then continues via `next`. **Branching on the verdict is therefore a downstream step** — an existing `SchemaStep` with `outcomes`/`outcomeFrom` (or an `if`) that reads the landed payload. This keeps the shape agent-agnostic and reusable for *any* external await, and reuses branch machinery that already exists and is already tested. `waitFor` rejects `do`/`outcomes` (it is a leaf pause with a payload write, not a container or branch point), mirroring `DelayStrategy`'s shape validation.
 
-The **launch** needs **no new engine code**: it is a plain `SchemaStep` whose body is service-provided (below), registered through the existing DI-constructed step model. `ErrorBehavior = Terminate` on that step (a launch that throws ends the instance Terminated, never workflow-core's uncapped-Retry default — the ADR-0009 discipline).
+The **launch** needs **no new engine code**: it is a plain `SchemaStep` whose body is service-provided (below), registered through the existing DI-constructed step model. `ErrorBehavior = Terminate` is available on it the same way it is on any plain `SchemaStep` — an explicit `onError` block in JSON (`OnErrorApplier`) — it is not forced automatically the way the container shape strategies (`if`/`while`/`delay`/`schedule`/`recur`/`waitFor`) force it on themselves. **As shipped, `triage-workflow.json`'s `launch` step declares no `onError`**, so a throw from `KataLaunchStep` currently falls through to workflow-core's own native default (uncapped `Retry` — the ADR-0009 trap), not `Terminate`. This is a known gap in slice 1, not a claim this design closes for free; closing it is one JSON line (`"onError": { "behavior": "terminate" }`) away whenever it is prioritized.
 
 ### Service subtree (`Shokunin` service) — everything that knows about kata
 
-- **`KataLaunchBody`** — a `SchemaStep` body (DI-registered). Binds the run-spec input DTO (`task`, `workdir`, `skills`, `leash`), computes the correlation key, calls `IKataLauncher.Launch(spec, key)`, writes the key into `Data` (so the following `waitFor` binds `EventKey` from it), and returns. Input DTO is templated from workflow `Data` so a triage step injects the alert into the task.
+- **`KataLaunchStep`** — a `SchemaStep` (DI-registered). Binds the run-spec input DTO (`task`, `workdir`, `skills`, `maxTurns`, `timeoutSecs`), computes the correlation key, calls `IKataLauncher.Launch(spec, key)`, writes the key into `Data` (so the following `waitFor` binds `EventKey` from it), and returns. Input DTO is templated from workflow `Data` so a triage step injects the alert into the task. (The nested `leash` object is kata's own run-spec-file shape, assembled by `KataRunSpecWriter` from these flat fields when writing the file kata reads — the C# input DTO itself is flat, not nested.)
 - **`IKataLauncher`** and its **in-process runner** implementation — spawns the `kata` binary, drives it to its terminal event, reads `result.json` from the run's `workdir` plus the process exit code, assembles the **outcome DTO** — both halves: the exit-code outcome (`completed`/`budget`/`timeout`/`turnCap`/`cancelled`/`error`) and the `result.json` verdict (`severity`/`recommendedAction`) — and calls `host.PublishEvent("kata.done", key, outcome)`. For slice 1 the runner lives and dies with the host process (no durable queue).
 
 So the branch reads the outcome DTO the `waitFor` resumed into `Data`: "it finished and decided X" or "it blew the budget." The `result.json` schema is a service-owned contract; the engine never sees it.
 
 ## The correlation key
 
-The key must be unique per instance-plus-step so two concurrent kata launch/wait pairs never cross wires, and it must be identical on both sides (the `waitFor` subscription and the `PublishEvent`). It is derived deterministically from the workflow instance id and the launch step id, computed in `KataLaunchBody`, and stored in `Data` so the following `waitFor` step binds its `EventKey` from it and the runner publishes to the same value. Because the launch is its own step, once it *completes* workflow-core never re-runs it — so the common recovery case (crash while parked on the `waitFor`) does not re-launch. The residual window is narrow and inherent: a crash *after* the spawn side effect but *before* the launch pointer is persisted complete re-runs the launch and double-spawns. That is workflow-core's at-least-once step property — the same exactly-once-side-effect wall as the lock memo — and slice 1's read-only-kata constraint is what makes it tolerable. In slice 1, without a durable queue, a crash before `PublishEvent` still orphans the run (see deliberate gaps).
+The key must be unique per instance-plus-step so two concurrent kata launch/wait pairs never cross wires, and it must be identical on both sides (the `waitFor` subscription and the `PublishEvent`). It is derived deterministically from the workflow instance id and the launch step id, computed in `KataLaunchStep`, and stored in `Data` so the following `waitFor` step binds its `EventKey` from it and the runner publishes to the same value. Because the launch is its own step, once it *completes* workflow-core never re-runs it — so the common recovery case (crash while parked on the `waitFor`) does not re-launch. The residual window is narrow and inherent: a crash *after* the spawn side effect but *before* the launch pointer is persisted complete re-runs the launch and double-spawns. That is workflow-core's at-least-once step property — the same exactly-once-side-effect wall as the lock memo — and slice 1's read-only-kata constraint is what makes it tolerable. In slice 1, without a durable queue, a crash before `PublishEvent` still orphans the run (see deliberate gaps).
 
 ## Data flow
 
@@ -84,7 +84,7 @@ The key must be unique per instance-plus-step so two concurrent kata launch/wait
 sequenceDiagram
   participant T as Test/host (programmatic start)
   participant WF as Shokunin workflow instance
-  participant L as KataLaunchBody
+  participant L as KataLaunchStep
   participant R as In-process runner (IKataLauncher)
   participant K as kata binary
   T->>WF: StartWorkflow(triage, {alert})
@@ -151,4 +151,4 @@ Behavior tests only — assert observable outcomes, never internal counters (the
 
 ## ADR follow-up
 
-Once the design settles in implementation, distill the load-bearing decisions into **ADR-0014** (a generic `waitFor` shape on the stock `WaitFor` primitive — the engine stays agent-agnostic; kata orchestration composed as `SchemaStep` launch plus `waitFor` rather than a bespoke engine shape; verdict via a service-owned `result.json`; park-on-event over blocking; slice-1 deliberate gaps). ADRs record settled decisions; this spec drives the implementation plan.
+Done: **`docs/adr/0014-kata-orchestration-waitfor-shape.md`** distills the load-bearing decisions as implemented (a generic `waitFor` shape on the stock `WaitFor` primitive — the engine stays agent-agnostic; kata orchestration composed as `SchemaStep` launch plus `waitFor` rather than a bespoke engine shape; verdict via a service-owned `result.json`; park-on-event over blocking; slice-1 deliberate gaps). ADRs record settled decisions; this spec drove the implementation plan.

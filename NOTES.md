@@ -70,7 +70,7 @@ Bodies are **leaf-only and side-effect-only in v1**: no `outputPath` (the loader
 
 Resolved in the final pre-merge review's fix pass (see the task-9b report's "Final-review fixes" section for full detail):
 
-- ~~EphemeralMongo test-concurrency flake~~ — fixed: `Shokunin.Workflows.Tests` ships an `xunit.runner.json` (`parallelizeAssembly`/`parallelizeTestCollections`: `false`) so its Mongo-backed test classes run one `mongod` at a time instead of contending under xunit's default cross-collection parallelism. Verified with several consecutive clean `dotnet test Shokunin.sln` runs.
+- ~~EphemeralMongo test-concurrency flake~~ — fixed: `Shokunin.Workflows.Tests` ships an `xunit.runner.json` (`parallelizeAssembly`/`parallelizeTestCollections`: `false`) so its Mongo-backed test classes run one `mongod` at a time instead of contending under xunit's default cross-collection parallelism. Verified with several consecutive clean `dotnet test Shokunin.sln -maxcpucount:1` runs.
 - ~~Policy-store instance-identity footgun~~ — fixed structurally: `ShokuninDefinitionLoader` is now DI-resolved (see "Host integration" above) rather than hand-constructed with a separately-constructed `IStepErrorPolicyStore`, so the loader's writes and the enforcer's reads share one instance by construction, not by a caller remembering to pass "the same one."
 - ~~Triplicated simple-location-path parser~~ — fixed: `SchemaStep`, `StepSchema`, and `ShokuninDefinitionLoader` now all call one shared `Shokunin.Workflows.Paths.SimpleLocationPathGrammar.TryParse` for the accept/reject grammar decision (each site keeps its own diagnostic wording — see that type's remarks for why unifying the wording itself would be wrong, not just unnecessary).
 
