@@ -1,4 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
+using MongoDB.Driver;
+using Shokunin.Statecharts.Runtime;
 using WorkflowCore.Interface; // AddWorkflow / UseMongoDB extension methods
 
 namespace Shokunin.Persistence.Mongo;
@@ -13,10 +15,16 @@ namespace Shokunin.Persistence.Mongo;
 /// itself (<c>Shokunin.Workflows</c>) stays provider-agnostic.
 /// </summary>
 /// <remarks>
-/// A future task (Task 4 of the persistence-provider-rework plan) extends this method to also
-/// register a <c>MongoEntityStore</c> -- the Mongo-backed <c>IEntityStore</c> implementation used
-/// by domain modules (mirroring the EF/Postgres adapter's <c>EfEntityStore</c>). That registration
-/// is deliberately NOT added yet; this method covers workflow-core persistence only.
+/// Also registers a shared <see cref="IMongoClient"/>/<see cref="IMongoDatabase"/> singleton pair
+/// (Task 4 of the persistence-provider-rework plan) and binds <see cref="IEntityStore"/> to
+/// <see cref="MongoEntityStore"/> against that shared database -- the Mongo-backed counterpart of the
+/// EF/Postgres adapter's <c>EfEntityStore</c>. That <see cref="IMongoDatabase"/> singleton is the one
+/// physical store resource later Mongo module persistence assemblies (Task 5) bind to rather than
+/// opening their own connection. This client is separate from whatever <see cref="IMongoClient"/>
+/// workflow-core's own <c>UseMongoDB(...)</c> call constructs internally for its persistence
+/// provider -- both point at the same connection string/database name, but workflow-core does not
+/// expose its internal client via this method's public API, and reaching into it would cross the
+/// "public API only" line ADR-0002 draws.
 /// </remarks>
 public static class MongoPersistenceRegistration
 {
@@ -24,7 +32,9 @@ public static class MongoPersistenceRegistration
     /// Registers workflow-core against Mongo (<c>options.UseMongoDB(connectionString,
     /// databaseName)</c>) and ensures <see cref="ScopedWorkflowDataSerialization.EnsureRegistered"/>
     /// has run, so the scoped JObject Bson serializer (ADR-0006) is in place before any workflow
-    /// host touches Mongo.
+    /// host touches Mongo. Also registers a shared <see cref="IMongoClient"/>/<see cref="IMongoDatabase"/>
+    /// singleton pair and binds <see cref="IEntityStore"/> to <see cref="MongoEntityStore"/> against
+    /// that shared database (see this class's remarks).
     /// </summary>
     public static IServiceCollection AddMongoPersistence(
         this IServiceCollection services,
@@ -39,6 +49,10 @@ public static class MongoPersistenceRegistration
         {
             options.UseMongoDB(connectionString, databaseName);
         });
+
+        services.AddSingleton<IMongoClient>(_ => new MongoClient(connectionString));
+        services.AddSingleton(sp => sp.GetRequiredService<IMongoClient>().GetDatabase(databaseName));
+        services.AddSingleton<IEntityStore>(sp => new MongoEntityStore(sp.GetRequiredService<IMongoDatabase>()));
 
         return services;
     }
