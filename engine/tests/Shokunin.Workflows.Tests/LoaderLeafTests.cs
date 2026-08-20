@@ -10,7 +10,7 @@ using Newtonsoft.Json.Linq;
 using Shokunin.Workflows.Binding;
 using Shokunin.Workflows.ErrorHandling;
 using Shokunin.Workflows.Loading;
-using Shokunin.Workflows.Persistence;
+using Shokunin.Persistence.Mongo;
 using Shokunin.Workflows.Schemas;
 using Shokunin.Workflows.Steps;
 using WorkflowCore.Interface;

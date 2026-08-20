@@ -9,6 +9,7 @@
     <ProjectReference Include="..\Shokunin.SharedKernel\Shokunin.SharedKernel.csproj" />
     <ProjectReference Include="..\Shokunin.Web\Shokunin.Web.csproj" />
     <ProjectReference Include="..\..\..\engine\src\Shokunin.Workflows\Shokunin.Workflows.csproj" />
+    <ProjectReference Include="..\..\..\engine\src\Shokunin.Persistence.Mongo\Shokunin.Persistence.Mongo.csproj" />
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="toy-workflow.json" />

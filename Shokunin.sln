@@ -45,6 +45,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Shokunin.Persistence.Postgr
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Shokunin.Persistence.Contract.Tests", "engine\tests\Shokunin.Persistence.Contract.Tests\Shokunin.Persistence.Contract.Tests.csproj", "{1C3BF07D-BE2B-4DEE-BFB0-54A0A6E1225C}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Shokunin.Persistence.Mongo", "engine\src\Shokunin.Persistence.Mongo\Shokunin.Persistence.Mongo.csproj", "{096CC7FA-6A56-4E22-B43D-9B29E8E42959}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -223,6 +225,18 @@ Global
 		{1C3BF07D-BE2B-4DEE-BFB0-54A0A6E1225C}.Release|x64.Build.0 = Release|Any CPU
 		{1C3BF07D-BE2B-4DEE-BFB0-54A0A6E1225C}.Release|x86.ActiveCfg = Release|Any CPU
 		{1C3BF07D-BE2B-4DEE-BFB0-54A0A6E1225C}.Release|x86.Build.0 = Release|Any CPU
+		{096CC7FA-6A56-4E22-B43D-9B29E8E42959}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{096CC7FA-6A56-4E22-B43D-9B29E8E42959}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{096CC7FA-6A56-4E22-B43D-9B29E8E42959}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{096CC7FA-6A56-4E22-B43D-9B29E8E42959}.Debug|x64.Build.0 = Debug|Any CPU
+		{096CC7FA-6A56-4E22-B43D-9B29E8E42959}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{096CC7FA-6A56-4E22-B43D-9B29E8E42959}.Debug|x86.Build.0 = Debug|Any CPU
+		{096CC7FA-6A56-4E22-B43D-9B29E8E42959}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{096CC7FA-6A56-4E22-B43D-9B29E8E42959}.Release|Any CPU.Build.0 = Release|Any CPU
+		{096CC7FA-6A56-4E22-B43D-9B29E8E42959}.Release|x64.ActiveCfg = Release|Any CPU
+		{096CC7FA-6A56-4E22-B43D-9B29E8E42959}.Release|x64.Build.0 = Release|Any CPU
+		{096CC7FA-6A56-4E22-B43D-9B29E8E42959}.Release|x86.ActiveCfg = Release|Any CPU
+		{096CC7FA-6A56-4E22-B43D-9B29E8E42959}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -246,5 +260,6 @@ Global
 		{524E09CB-AA81-4BBF-BA43-89D53E12AAE3} = {F4A69A46-AF86-AB4E-7D23-4CCCB7B9A519}
 		{9E157552-70EC-473C-9790-820291037BE0} = {CD3B5CE5-C23F-38B4-04AA-A303F94731A5}
 		{1C3BF07D-BE2B-4DEE-BFB0-54A0A6E1225C} = {CD3B5CE5-C23F-38B4-04AA-A303F94731A5}
+		{096CC7FA-6A56-4E22-B43D-9B29E8E42959} = {F4A69A46-AF86-AB4E-7D23-4CCCB7B9A519}
 	EndGlobalSection
 EndGlobal

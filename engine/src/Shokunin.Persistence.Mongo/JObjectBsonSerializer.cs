@@ -5,7 +5,7 @@ using MongoDB.Bson.Serialization.Serializers;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
-namespace Shokunin.Workflows.Persistence;
+namespace Shokunin.Persistence.Mongo;
 
 /// <summary>
 /// Round-trips a Newtonsoft <see cref="JObject"/> through BSON. MongoDB.Driver has no built-in

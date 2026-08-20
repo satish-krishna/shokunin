@@ -8,7 +8,7 @@ using Newtonsoft.Json.Linq;
 using WorkflowCore.Models;
 using WorkflowCore.Persistence.MongoDB.Services;
 
-namespace Shokunin.Workflows.Persistence;
+namespace Shokunin.Persistence.Mongo;
 
 /// <summary>
 /// Scopes <see cref="JObjectBsonSerializer"/> to THREE members ONLY -- <see cref="WorkflowInstance.Data"/>,

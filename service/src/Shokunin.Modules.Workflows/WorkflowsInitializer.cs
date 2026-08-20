@@ -5,7 +5,7 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Hosting;
 using Shokunin.Workflows.ErrorHandling;
 using Shokunin.Workflows.Loading;
-using Shokunin.Workflows.Persistence;
+using Shokunin.Persistence.Mongo;
 using WorkflowCore.Interface;
 
 namespace Shokunin.Modules.Workflows;
