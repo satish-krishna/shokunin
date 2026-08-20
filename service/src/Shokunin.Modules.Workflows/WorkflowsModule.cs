@@ -47,6 +47,7 @@ internal sealed class WorkflowsModule : IModule
         // is a thread-safe, long-lived handle (the driver's guidance), so it is a singleton.
         services.AddSingleton<IMongoClient>(new MongoClient(connectionString));
         services.AddSingleton<IToyRecordStore, MongoToyRecordStore>();
+        services.AddSingleton<ITriageDecisionStore, MongoTriageDecisionStore>();
 
         services.AddHttpClient("toy-api");
 
