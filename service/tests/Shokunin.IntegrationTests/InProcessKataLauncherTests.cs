@@ -100,8 +100,13 @@ public class InProcessKataLauncherTests
 
             // Bounded poll: a real process spawn plus a real park/resume round trip is slower
             // than the in-memory FakeKataLauncher path, so this gets a longer deadline than
-            // TriageWorkflowTests' 20s -- still bounded, so a genuine hang fails loud, not silent.
-            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(30);
+            // TriageWorkflowTests' -- still bounded, so a genuine hang fails loud, not silent.
+            // 60s (not the original 30s): matching the generous headroom given to
+            // WalkingSkeletonTests/TriageWorkflowTests after the cross-assembly Mongo/CPU
+            // contention flake (the actual fix is `dotnet test Shokunin.sln -maxcpucount:1`,
+            // see CLAUDE.md; this is defense in depth) -- this test shares the same HTTP+Mongo
+            // shape plus a real child-process spawn on top, so it's at least as exposed.
+            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(60);
             string? status = null;
             while (DateTime.UtcNow < deadline)
             {

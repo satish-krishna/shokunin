@@ -30,8 +30,11 @@ public class WalkingSkeletonTests : IAsyncLifetime
         var started = await start.Content.ReadFromJsonAsync<StartResponse>();
         started!.InstanceId.Should().NotBeNullOrEmpty();
 
-        // Poll status until Complete (bounded, so a stall fails loud).
-        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(20);
+        // Poll status until Complete (bounded, so a stall fails loud). 60s, not 20s: generous
+        // headroom under load. The actual fix for cross-assembly Mongo/CPU contention is
+        // running `dotnet test Shokunin.sln -maxcpucount:1` (see CLAUDE.md); this wider
+        // deadline is defense in depth, not a substitute for that flag.
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(60);
         StatusResponse? status = null;
         while (DateTime.UtcNow < deadline)
         {

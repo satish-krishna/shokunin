@@ -90,7 +90,12 @@ public class TriageWorkflowTests
 
             // Poll status via the existing generic status endpoint (works for any workflow id --
             // no triage-specific transport needed) until Complete, bounded so a stall fails loud.
-            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(20);
+            // 60s, not 20s: generous headroom under load. The actual fix for cross-assembly
+            // Mongo/CPU contention is running `dotnet test Shokunin.sln -maxcpucount:1` (see
+            // CLAUDE.md); this wider deadline is defense in depth, not a substitute for that
+            // flag. This exact test (severity: "high") is the one that timed out here when the
+            // solution-level test run raced against the other two projects' Mongo instances.
+            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(60);
             string? status = null;
             while (DateTime.UtcNow < deadline)
             {

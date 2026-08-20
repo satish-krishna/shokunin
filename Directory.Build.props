@@ -11,4 +11,21 @@
          Configuration/TFM layering correctly). Replaces a hand-rolled OutputPath override. -->
     <UseArtifactsOutput>true</UseArtifactsOutput>
   </PropertyGroup>
+
+  <PropertyGroup>
+    <!-- Applies test.runsettings (RunConfiguration.MaxCpuCount=1) to every vstest invocation.
+         NOTE this alone does NOT serialize `dotnet test Shokunin.sln`'s three test PROJECTS
+         against each other: RunConfiguration.MaxCpuCount governs parallelism WITHIN one vstest
+         invocation (multiple test sources given to a single vstest.console), and `dotnet test`
+         on a solution instead launches one vstest invocation per project via MSBuild's own
+         project-level parallelism: verified empirically (timing an unmodified run against one
+         with only this property set showed no wall-clock difference; a run with the MSBuild
+         flag `-maxcpucount:1` added on the command line did serialize, confirmed by wall time
+         roughly matching the sum of the three projects' durations instead of their max). The
+         cross-project fix is therefore the documented invocation in CLAUDE.md
+         (`dotnet test Shokunin.sln -maxcpucount:1`), not this property. Kept anyway as cheap
+         defense in depth for any future scenario where multiple sources DO land in one vstest
+         invocation. See test.runsettings for the full contention writeup. -->
+    <RunSettingsFilePath>$(MSBuildThisFileDirectory)test.runsettings</RunSettingsFilePath>
+  </PropertyGroup>
 </Project>

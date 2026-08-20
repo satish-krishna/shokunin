@@ -16,7 +16,16 @@ public class BootSmokeTests
         // fast without Workflows:ConnectionString, so a bare WebApplicationFactory<Program> (no
         // config) can no longer build the host -- every boot needs a real Mongo, even for the
         // plain liveness check. SkeletonAppFactory supplies that against an ephemeral instance.
-        await using var factory = new SkeletonAppFactory();
+        //
+        // Deliberately NOT `await using`: SkeletonAppFactory's IAsyncLifetime.DisposeAsync()
+        // (called explicitly below) already calls the base WebApplicationFactory's own
+        // IAsyncDisposable.DisposeAsync() internally -- pairing that with `await using` on top
+        // disposes the factory TWICE. That double dispose is a real, reproduced flake: the
+        // second WorkflowHost.Stop() call can race the first and throw ObjectDisposedException
+        // on an already-completed LifeCycleEventPublisher BlockingCollection. One explicit
+        // dispose, in `finally`, is both correct and sufficient (mirrors TriageWorkflowTests and
+        // InProcessKataLauncherTests, neither of which uses `await using` on this factory type).
+        var factory = new SkeletonAppFactory();
         await ((Xunit.IAsyncLifetime)factory).InitializeAsync();
         try
         {
@@ -35,7 +44,8 @@ public class BootSmokeTests
     [Fact]
     public async Task Host_boots_with_workflows_module_and_starts_the_workflow_host()
     {
-        await using var factory = new SkeletonAppFactory();
+        // See the sibling test's remarks on why this is NOT `await using`.
+        var factory = new SkeletonAppFactory();
         await ((Xunit.IAsyncLifetime)factory).InitializeAsync();
         try
         {
