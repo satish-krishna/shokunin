@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <PackageReference Include="WorkflowCore.Persistence.EntityFramework" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Shokunin.Workflows\Shokunin.Workflows.csproj" />
+    <ProjectReference Include="..\Shokunin.Statecharts\Shokunin.Statecharts.csproj" />
+  </ItemGroup>
+
+</Project>

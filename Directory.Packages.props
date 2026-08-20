@@ -11,6 +11,8 @@
     <PackageVersion Include="NJsonSchema.NewtonsoftJson" Version="11.6.1" />
     <PackageVersion Include="WorkflowCore" Version="3.14.0" />
     <PackageVersion Include="WorkflowCore.Persistence.MongoDB" Version="3.14.0" />
+    <PackageVersion Include="WorkflowCore.Persistence.EntityFramework" Version="3.14.0" />
+    <PackageVersion Include="WorkflowCore.Persistence.PostgreSQL" Version="3.14.0" />
     <PackageVersion Include="MongoDB.Driver" Version="3.4.0" />
     <PackageVersion Include="Newtonsoft.Json" Version="13.0.3" />
     <!-- Service -->
@@ -22,6 +24,7 @@
     <PackageVersion Include="xunit.runner.visualstudio" Version="2.5.4" />
     <PackageVersion Include="FluentAssertions" Version="6.12.0" />
     <PackageVersion Include="EphemeralMongo" Version="3.0.0" />
+    <PackageVersion Include="Testcontainers.PostgreSql" Version="4.0.0" />
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="9.0.0" />
     <PackageVersion Include="Microsoft.Extensions.Logging" Version="9.0.0" />
     <PackageVersion Include="Microsoft.Extensions.DependencyModel" Version="10.0.10" />
