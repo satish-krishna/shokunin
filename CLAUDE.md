@@ -14,7 +14,7 @@ Load the deeper doc only when the task calls for it — do not front-load them a
 - **Before wiring a host, or answering "how do I consume this"** → `NOTES.md`. The registration and wiring contract, the DI-primary step-construction model, and the footguns it closes.
 - **Before planning new capabilities or asking "what's next"** → `ROADMAP.md`. The committed follow-ons and the (not-yet-built) service phase.
 - **Before touching branching, routing, or `maxRetries`** → this code rides on decompiled workflow-core internals with silent-failure traps: string→int `NextStep` (the string next-id is ignored at runtime), `Id==0` genesis, null-matching outcomes, and native retry being uncapped. ADR-0007 and ADR-0009 document them. Change it without reading them and you reintroduce silent stalls or unbounded retries.
-- **Before touching persistence or serialization** → the `JObject` Bson serializer is Mongo-specific and scoped to `WorkflowInstance.Data` only (ADR-0006). Only Mongo and in-memory are verified. Never call `ScopedWorkflowDataSerialization.EnsureRegistered()` on a non-Mongo host — its guards will throw.
+- **Before touching persistence or serialization** → the `JObject` Bson serializer is Mongo-specific and scoped to exactly three members — `WorkflowInstance.Data`, `Event.EventData`, and `ExecutionPointer.EventData` (ADR-0006). Only Mongo and in-memory are verified. Never call `ScopedWorkflowDataSerialization.EnsureRegistered()` on a non-Mongo host — its guards will throw.
 
 ## Working here
 

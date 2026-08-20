@@ -11,12 +11,12 @@ using WorkflowCore.Persistence.MongoDB.Services;
 namespace Shokunin.Workflows.Persistence;
 
 /// <summary>
-/// Scopes <see cref="JObjectBsonSerializer"/> to <see cref="WorkflowInstance.Data"/> and
-/// <see cref="Event.EventData"/> ONLY (two explicit member amendments, see the "Also amends" remarks
-/// below for why the latter was added), via a <c>BsonClassMap</c> member serializer per member. This
-/// class never touches the process-wide <c>MongoDB.Bson.BsonDefaults.DynamicDocumentSerializer</c>
-/// default, so other Mongo document shapes in this same process keep the driver's stock decoding
-/// behavior -- proved by
+/// Scopes <see cref="JObjectBsonSerializer"/> to THREE members ONLY -- <see cref="WorkflowInstance.Data"/>,
+/// <see cref="Event.EventData"/>, and <see cref="ExecutionPointer.EventData"/> (three explicit member
+/// amendments; see the "Also amends" and "A THIRD member" remarks below for why the latter two were
+/// added), via a <c>BsonClassMap</c> member serializer per member. This class never touches the
+/// process-wide <c>MongoDB.Bson.BsonDefaults.DynamicDocumentSerializer</c> default, so other Mongo
+/// document shapes in this same process keep the driver's stock decoding behavior -- proved by
 /// <c>Shokunin.Workflows.SerializationTests.ScopedSerializationTests.Other_mongo_documents_are_unaffected_by_the_scope</c>.
 ///
 /// <para>
@@ -289,9 +289,10 @@ public static class ScopedWorkflowDataSerialization
     /// <summary>
     /// Adapts <see cref="JObjectBsonSerializer"/> (ValueType == JObject) to an <c>object</c>-declared
     /// member -- see this file's remarks for why <c>BsonMemberMap.SetSerializer</c> requires the exact
-    /// match. Shared by both amended members (<see cref="WorkflowInstance.Data"/> and
-    /// <see cref="Event.EventData"/>); this repo's convention (ADR-0003) is that workflow data AND
-    /// event payloads are always JObject, so both members reject anything else the same way.
+    /// match. Shared by all THREE amended members (<see cref="WorkflowInstance.Data"/>,
+    /// <see cref="Event.EventData"/>, and <see cref="ExecutionPointer.EventData"/>); this repo's
+    /// convention (ADR-0003) is that workflow data AND event payloads are always JObject, so all three
+    /// members reject anything else the same way.
     /// </summary>
     private sealed class ObjectAsJObjectSerializer : SerializerBase<object>
     {
@@ -309,7 +310,8 @@ public static class ScopedWorkflowDataSerialization
             {
                 throw new NotSupportedException(
                     $"ScopedWorkflowDataSerialization only supports JObject-typed values for the members " +
-                    $"it amends (WorkflowInstance.Data, Event.EventData); got {value.GetType()}.");
+                    $"it amends (WorkflowInstance.Data, Event.EventData, ExecutionPointer.EventData); " +
+                    $"got {value.GetType()}.");
             }
 
             _inner.Serialize(context, args, jObject);
