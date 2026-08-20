@@ -14,10 +14,14 @@ namespace Shokunin.Modules.Workflows;
 
 /// <summary>
 /// This module's OWN registrations only -- steps and the loader/binder/schema-provider singletons.
-/// Mongo persistence -- workflow-core's Mongo provider, the shared <c>IMongoClient</c>/<c>IMongoDatabase</c>,
-/// and this module's <see cref="ITriageDecisionStore"/> -- is wired by a SEPARATE module,
-/// <c>Shokunin.Modules.Workflows.Persistence.Mongo.MongoTriagePersistenceModule</c> (see that type's
-/// remarks for why it cannot live here: a circular project reference). This module keeps only the
+/// Provider persistence -- workflow-core's persistence provider, the shared store resource
+/// (<c>IMongoDatabase</c> or <c>StatechartDbContext</c>), and this module's
+/// <see cref="ITriageDecisionStore"/> implementation -- is wired EXPLICITLY at the composition root
+/// (<c>Shokunin.Host</c>'s <c>Program.cs</c>), never here and never via an auto-discovered
+/// <c>IModule</c> (ADR-0021 / persistence-provider-rework Task 8): a process that references more
+/// than one provider's persistence assembly (as the integration test project does, for the direct-
+/// instantiation contract tests) would otherwise have every discovered provider module register
+/// itself, wiring two backends into one host. This module keeps only the
 /// <see cref="ITriageDecisionStore"/> *port* (in <c>Domain/</c>), never a provider implementation
 /// (ADR-0021's day-one module-store split).
 /// </summary>

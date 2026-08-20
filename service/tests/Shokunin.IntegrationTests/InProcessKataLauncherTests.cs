@@ -2,15 +2,18 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Net.Http.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using MongoDB.Driver;
 using Newtonsoft.Json.Linq;
 using Shokunin.Modules.Workflows.Domain;
 using Shokunin.Modules.Workflows.Infrastructure.Kata;
+using Shokunin.Modules.Workflows.Persistence.Postgres;
+using Shokunin.Persistence.EntityFramework;
 using Shokunin.Workflows.Binding;
 using Shokunin.Workflows.ErrorHandling;
 using Shokunin.Workflows.Loading;
@@ -139,10 +142,9 @@ public class InProcessKataLauncherTests
             runSpec["task"]!.Value<string>().Should().Be("triage-alert");
             runSpec["workdir"]!.Value<string>().Should().Be(workdir);
 
-            var collection = new MongoClient(factory.ConnectionString)
-                .GetDatabase(factory.DatabaseName)
-                .GetCollection<TriageDecision>("triage_decisions");
-            var records = await (await collection.FindAsync(FilterDefinition<TriageDecision>.Empty)).ToListAsync();
+            using var db = new StatechartDbContext(
+                new DbContextOptionsBuilder<StatechartDbContext>().UseNpgsql(factory.ConnectionString).Options);
+            var records = await new PgTriageDecisionStore(db).All(CancellationToken.None);
 
             // fake-kata.cmd unconditionally writes severity=high, recommendedAction=escalate.
             records.Should().ContainSingle();

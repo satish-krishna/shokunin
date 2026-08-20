@@ -11,14 +11,13 @@ namespace Shokunin.Modules.Workflows;
 
 /// <summary>Owns the workflow-core host lifecycle inside the chassis. workflow-core's AddWorkflow
 /// registers IWorkflowHost but starts nothing; the host must be started by hand, so this hosted
-/// service does it — attaching the library's maxRetries enforcer and starting the host. The scoped
-/// JObject Bson serializer the Mongo provider needs (ADR-0006) is registered by the Mongo adapter
-/// itself now (Shokunin.Persistence.Mongo.MongoPersistenceRegistration.AddMongoPersistence, called
-/// from MongoTriagePersistenceModule's Register -- which, like every module's Register, runs before
-/// WebApplicationBuilder.Build(), well before this hosted service's StartAsync), so this type no
-/// longer calls ScopedWorkflowDataSerialization.EnsureRegistered() directly (ADR-0021's
-/// persistence-provider-rework Task 5: removing the now-redundant direct call is cleanup, not a
-/// behavior change -- EnsureRegistered is idempotent).</summary>
+/// service does it — attaching the library's maxRetries enforcer and starting the host. Whatever
+/// provider-specific setup persistence needs (for Mongo: the scoped JObject Bson serializer,
+/// ADR-0006) is owned by the selected provider's adapter, called explicitly at the composition
+/// root (Shokunin.Host's Program.cs, ADR-0021 / persistence-provider-rework Task 8) before
+/// WebApplicationBuilder.Build() -- well before this hosted service's StartAsync -- so this type
+/// does not call ScopedWorkflowDataSerialization.EnsureRegistered() or any other provider-specific
+/// setup directly.</summary>
 internal sealed class WorkflowsInitializer(
     IWorkflowHost host,
     IWorkflowRegistry registry,

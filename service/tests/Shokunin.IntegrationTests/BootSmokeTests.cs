@@ -12,10 +12,10 @@ public class BootSmokeTests
     [Fact]
     public async Task Host_boots_and_answers_liveness()
     {
-        // The Workflows module (Task 2) now registers unconditionally at chassis boot and fails
-        // fast without Workflows:ConnectionString, so a bare WebApplicationFactory<Program> (no
-        // config) can no longer build the host -- every boot needs a real Mongo, even for the
-        // plain liveness check. SkeletonAppFactory supplies that against an ephemeral instance.
+        // The composition root (Program.cs) reads Workflows:ConnectionString eagerly and fails
+        // fast without it, so a bare WebApplicationFactory<Program> (no config) can no longer
+        // build the host -- every boot needs a real Postgres, even for the plain liveness check.
+        // SkeletonAppFactory supplies that against a Testcontainers instance.
         //
         // Deliberately NOT `await using`: SkeletonAppFactory's IAsyncLifetime.DisposeAsync()
         // (called explicitly below) already calls the base WebApplicationFactory's own
