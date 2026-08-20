@@ -1,4 +1,7 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Shokunin.Persistence.EntityFramework;
+using Shokunin.Statecharts.Runtime;
 using System;
 using WorkflowCore.Interface;
 
@@ -32,7 +35,12 @@ public static class PostgresPersistenceRegistration
             }
         });
 
-        // Task 2 extends this: register the shared DbContext + EfEntityStore here.
+        // The shared EF store resource (ADR-0021) for the statechart runtime's IEntityStore, and
+        // the EfEntityStore itself. Module persistence assemblies (Task 5) bind to this same
+        // StatechartDbContext rather than opening their own connection.
+        services.AddDbContext<StatechartDbContext>(o => o.UseNpgsql(connectionString));
+        services.AddScoped<IEntityStore, EfEntityStore>();
+
         return services;
     }
 }

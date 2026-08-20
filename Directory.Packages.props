@@ -13,6 +13,14 @@
     <PackageVersion Include="WorkflowCore.Persistence.MongoDB" Version="3.14.0" />
     <PackageVersion Include="WorkflowCore.Persistence.EntityFramework" Version="3.14.0" />
     <PackageVersion Include="WorkflowCore.Persistence.PostgreSQL" Version="3.14.0" />
+    <!-- Pinned to the exact versions WorkflowCore.Persistence.PostgreSQL 3.14.0 already brings in
+         transitively (verified via "dotnet list package include transitive" on
+         Shokunin.Persistence.Postgres, see task-2-report.md), so Shokunin.Persistence.EntityFramework's
+         own DbContext resolves to the SAME EF Core/Npgsql graph the provider uses instead of pulling
+         a newer, conflicting one. -->
+    <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="8.0.17" />
+    <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="8.0.11" />
+    <PackageVersion Include="Npgsql" Version="8.0.7" />
     <PackageVersion Include="MongoDB.Driver" Version="3.4.0" />
     <PackageVersion Include="Newtonsoft.Json" Version="13.0.3" />
     <!-- Service -->

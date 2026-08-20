@@ -11,6 +11,8 @@
     <PackageReference Include="xunit.runner.visualstudio" />
     <PackageReference Include="FluentAssertions" />
     <PackageReference Include="Testcontainers.PostgreSql" />
+    <PackageReference Include="Npgsql" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore" />
     <PackageReference Include="Newtonsoft.Json" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
     <PackageReference Include="Microsoft.Extensions.Logging" />
@@ -18,6 +20,20 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Shokunin.Persistence.Postgres\Shokunin.Persistence.Postgres.csproj" />
+    <ProjectReference Include="..\Shokunin.Persistence.Contract.Tests\Shokunin.Persistence.Contract.Tests.csproj" />
+  </ItemGroup>
+
+  <!--
+    Task 2 (persistence-provider-rework): this project now also carries EF/Postgres-backed
+    IEntityStore contract tests (PostgresEntityStoreTests), each spinning up its own isolated
+    database (via TestDb) against the shared PostgresFixture container. Serialize collections/assembly
+    the same way Shokunin.Workflows.Tests does for its Mongo fixtures, so contending Postgres-backed
+    test classes in this project don't race the same container.
+  -->
+  <ItemGroup>
+    <None Update="xunit.runner.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
   </ItemGroup>
 
 </Project>
