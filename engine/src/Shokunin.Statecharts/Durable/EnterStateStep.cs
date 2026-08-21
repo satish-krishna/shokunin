@@ -77,11 +77,16 @@ public sealed class EnterStateStep : StepBodyAsync
             // own bridge.
             var correlationKey = EscalationTimerWorkflow.CorrelationKey(input.EntityId, armedSeq);
 
+            // Task 8 (ADR-0022 (d)): both instances are stamped with reference = correlationKey --
+            // proven by TerminateByReferenceSpikeTests to round-trip onto WorkflowInstance.Reference
+            // and be queryable back out through IPersistenceProvider -- so ApplyTransitionStep can
+            // find and terminate this exact pair later if the entity leaves this state before the
+            // deadline fires (EscalationCancellation.CancelArmedPair).
             await _host.StartWorkflow(EscalationBridgeWorkflow.Id, new JObject
             {
                 ["entityId"] = input.EntityId,
                 ["correlationKey"] = correlationKey,
-            }).ConfigureAwait(false);
+            }, reference: correlationKey).ConfigureAwait(false);
 
             await _host.StartWorkflow(EscalationTimerWorkflow.Id, new JObject
             {
@@ -92,7 +97,7 @@ public sealed class EnterStateStep : StepBodyAsync
                     ["type"] = target.Deadline.Emit,
                     ["armedSeq"] = armedSeq,
                 },
-            }).ConfigureAwait(false);
+            }, reference: correlationKey).ConfigureAwait(false);
         }
 
         return ExecutionResult.Next();

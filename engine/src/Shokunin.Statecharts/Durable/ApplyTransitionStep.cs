@@ -35,19 +35,22 @@ public sealed class ApplyTransitionStep : StepBodyAsync
     private readonly TransitionResolver _resolver;
     private readonly DataSchemaValidator _validator;
     private readonly Func<DateTimeOffset> _clock;
+    private readonly IWorkflowHost _host;
 
     public ApplyTransitionStep(
         IServiceScopeFactory scopeFactory, StatechartDefinition def,
-        TransitionResolver resolver, DataSchemaValidator validator, Func<DateTimeOffset> clock)
+        TransitionResolver resolver, DataSchemaValidator validator, Func<DateTimeOffset> clock,
+        IWorkflowHost host)
     {
         _scopeFactory = scopeFactory;
         _def = def;
         _resolver = resolver;
         _validator = validator;
         _clock = clock;
+        _host = host;
     }
 
-    public override Task<ExecutionResult> RunAsync(IStepExecutionContext ctx)
+    public override async Task<ExecutionResult> RunAsync(IStepExecutionContext ctx)
     {
         var input = (StateEventInput)ctx.Workflow.Data;
 
@@ -73,7 +76,7 @@ public sealed class ApplyTransitionStep : StepBodyAsync
             // Unhandled event: no-op, no write -- mirrors StatechartRuntime.Drain's `continue`.
             // Leave PostWriteSeq unset so EnterStateStep also no-ops (nothing was entered).
             input.PostWriteSeq = null;
-            return Task.FromResult(ExecutionResult.Next());
+            return ExecutionResult.Next();
         }
 
         _validator.Validate(merged);   // reject a malformed write before it persists
@@ -91,9 +94,13 @@ public sealed class ApplyTransitionStep : StepBodyAsync
 
         // The record captures entity.Seq BEFORE SaveWithLog runs -- SaveWithLog is non-mutating on
         // the passed entity (same contract as Save), so entity.Seq here is still the pre-advance seq
-        // the write is fenced at, exactly like StatechartRuntime.Drain.
+        // the write is fenced at, exactly like StatechartRuntime.Drain. This is ALSO exactly the
+        // armedSeq EnterStateStep stamped when the entity entered `from` (Task 8, ADR-0022 (d)) --
+        // seq only ever advances by exactly one per transition, so the pre-write seq we captured
+        // when ENTERING `from` is the same value the entity still holds right before LEAVING it now.
+        var preWriteSeq = entity.Seq;
         var record = new TransitionRecord(
-            input.EntityId, entity.Seq, from, input.Type, transition.When, transition.To, input.By, _clock());
+            input.EntityId, preWriteSeq, from, input.Type, transition.When, transition.To, input.By, _clock());
 
         // ONE atomic commit: the seq-fenced entity write AND its transition-log append together --
         // a crash between them (the original two-call Save()+AppendLog() defect) is now structurally
@@ -104,6 +111,20 @@ public sealed class ApplyTransitionStep : StepBodyAsync
         // on a successful SaveWithLog (IEntityStore.SaveWithLog's documented contract, same as Save's).
         input.PostWriteSeq = entity.Seq + 1;
 
-        return Task.FromResult(ExecutionResult.Next());
+        // Task 8 (ADR-0022 (d)): the state we just LEFT (`state`, resolved above BEFORE entity.State
+        // was mutated to transition.To) may still have an armed escalation timer/bridge racing this
+        // very decision -- now that the decision has won and committed, cancel that pair so it does
+        // not sit parked for its (possibly hours-long) delay. Guarded ONLY on "the leaving state
+        // declared a deadline" -- NOT on transition.To != from: a self-loop re-enters the SAME state
+        // definition, but EnterStateStep is about to arm a BRAND NEW pair keyed on the NEW post-write
+        // seq (a distinct correlationKey from this one), so cancelling the OLD arming here can never
+        // race or collide with the pair about to be created.
+        if (state.Deadline is not null)
+        {
+            var leavingCorrelationKey = EscalationTimerWorkflow.CorrelationKey(input.EntityId, preWriteSeq);
+            await EscalationCancellation.CancelArmedPair(_host, leavingCorrelationKey).ConfigureAwait(false);
+        }
+
+        return ExecutionResult.Next();
     }
 }

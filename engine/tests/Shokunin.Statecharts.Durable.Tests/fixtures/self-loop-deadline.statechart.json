@@ -1,0 +1,19 @@
+{
+  "entityType": "loopWidget",
+  "version": 1,
+  "dataSchema": {
+    "type": "object",
+    "properties": { "name": { "type": "string" } },
+    "required": ["name"]
+  },
+  "initial": "start",
+  "states": {
+    "start": { "on": { "go": [ { "to": "loop" } ] } },
+    "loop":  { "deadline": { "after": "00:00:20", "emit": "loop.timeout" },
+               "on": {
+                 "loop.retry":   [ { "to": "loop" } ],
+                 "loop.timeout": [ { "to": "escalated" } ]
+               } },
+    "escalated": { "terminal": true }
+  }
+}
