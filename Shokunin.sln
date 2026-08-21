@@ -53,6 +53,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Shokunin.Modules.Workflows.
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Shokunin.Modules.Workflows.Persistence.Mongo", "service\src\Shokunin.Modules.Workflows.Persistence.Mongo\Shokunin.Modules.Workflows.Persistence.Mongo.csproj", "{247340B4-2DCC-4FD0-A74E-D6903D39CBCC}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Shokunin.Statecharts.Durable.Tests", "engine\tests\Shokunin.Statecharts.Durable.Tests\Shokunin.Statecharts.Durable.Tests.csproj", "{2A7B09AE-67E7-493F-B511-3DC871567256}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -279,6 +281,18 @@ Global
 		{247340B4-2DCC-4FD0-A74E-D6903D39CBCC}.Release|x64.Build.0 = Release|Any CPU
 		{247340B4-2DCC-4FD0-A74E-D6903D39CBCC}.Release|x86.ActiveCfg = Release|Any CPU
 		{247340B4-2DCC-4FD0-A74E-D6903D39CBCC}.Release|x86.Build.0 = Release|Any CPU
+		{2A7B09AE-67E7-493F-B511-3DC871567256}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{2A7B09AE-67E7-493F-B511-3DC871567256}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{2A7B09AE-67E7-493F-B511-3DC871567256}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{2A7B09AE-67E7-493F-B511-3DC871567256}.Debug|x64.Build.0 = Debug|Any CPU
+		{2A7B09AE-67E7-493F-B511-3DC871567256}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{2A7B09AE-67E7-493F-B511-3DC871567256}.Debug|x86.Build.0 = Debug|Any CPU
+		{2A7B09AE-67E7-493F-B511-3DC871567256}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{2A7B09AE-67E7-493F-B511-3DC871567256}.Release|Any CPU.Build.0 = Release|Any CPU
+		{2A7B09AE-67E7-493F-B511-3DC871567256}.Release|x64.ActiveCfg = Release|Any CPU
+		{2A7B09AE-67E7-493F-B511-3DC871567256}.Release|x64.Build.0 = Release|Any CPU
+		{2A7B09AE-67E7-493F-B511-3DC871567256}.Release|x86.ActiveCfg = Release|Any CPU
+		{2A7B09AE-67E7-493F-B511-3DC871567256}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -306,5 +320,6 @@ Global
 		{42349840-53DB-489C-8A50-520FC2452E74} = {CD3B5CE5-C23F-38B4-04AA-A303F94731A5}
 		{0ED59B3C-AE7F-4930-B8B0-6C7170D48BDD} = {06FA278B-6512-19AD-3E11-13C005693F38}
 		{247340B4-2DCC-4FD0-A74E-D6903D39CBCC} = {06FA278B-6512-19AD-3E11-13C005693F38}
+		{2A7B09AE-67E7-493F-B511-3DC871567256} = {CD3B5CE5-C23F-38B4-04AA-A303F94731A5}
 	EndGlobalSection
 EndGlobal
