@@ -33,6 +33,18 @@ public class InMemoryEntityStoreTests
     }
 
     [Fact]
+    public void Save_does_not_mutate_the_passed_entity()
+    {
+        var store = new InMemoryEntityStore();
+        store.Create(New("e1"));
+        var e = store.Load("e1")!;
+        e.State = "b";
+        store.Save(e);
+        e.Seq.Should().Be(0);                     // the caller's copy is NOT advanced by Save
+        store.Load("e1")!.Seq.Should().Be(1);      // the store advanced
+    }
+
+    [Fact]
     public void Save_with_stale_seq_throws()
     {
         var store = new InMemoryEntityStore();
@@ -43,6 +55,37 @@ public class InMemoryEntityStoreTests
         stale.State = "c";
         var act = () => store.Save(stale);              // stale.Seq == 0
         act.Should().Throw<ConcurrencyException>();
+    }
+
+    [Fact]
+    public void SaveWithLog_writes_the_entity_and_appends_the_log_together()
+    {
+        var store = new InMemoryEntityStore();
+        store.Create(New("e1"));
+        var e = store.Load("e1")!;
+        e.State = "b";
+        store.SaveWithLog(e, new TransitionRecord("e1", 0, "a", "go", null, "b", null, DateTimeOffset.UnixEpoch));
+
+        store.Load("e1")!.State.Should().Be("b");
+        store.Load("e1")!.Seq.Should().Be(1);
+        store.Log("e1").Should().ContainSingle(r => r.From == "a" && r.To == "b");
+    }
+
+    [Fact]
+    public void SaveWithLog_with_stale_seq_throws_and_writes_neither_entity_nor_log()
+    {
+        var store = new InMemoryEntityStore();
+        store.Create(New("e1"));
+        var stale = store.Load("e1")!;
+        var fresh = store.Load("e1")!;
+        fresh.State = "b"; store.Save(fresh);           // advances stored seq to 1, no log entry
+        stale.State = "c";
+        var act = () => store.SaveWithLog(
+            stale, new TransitionRecord("e1", 0, "a", "go", null, "c", null, DateTimeOffset.UnixEpoch));  // stale.Seq == 0
+
+        act.Should().Throw<ConcurrencyException>();
+        store.Load("e1")!.State.Should().Be("b");   // unchanged from the winner's Save
+        store.Log("e1").Should().BeEmpty();          // no log entry from the loser -- all-or-nothing
     }
 
     [Fact]

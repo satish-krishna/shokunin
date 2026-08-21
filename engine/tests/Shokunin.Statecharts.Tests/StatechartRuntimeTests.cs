@@ -72,6 +72,13 @@ public class StatechartRuntimeTests
         store.Load("e1")!.State.Should().Be("done");
         store.Load("e1")!.Status.Should().Be(EntityStatus.Completed);
         store.Log("e1")[^1].By.Should().Be("user:jane");
+
+        // Task-1 fast-follow: TransitionRecord.Seq records the PRE-advance seq (the fence the write
+        // was made at -- 0 for this entity's first-ever transition), not the post-advance seq (1)
+        // the entity itself ends up at. Pins StatechartRuntime.Drain's `entity.Seq` capture ordering
+        // (captured before SaveWithLog runs -- see its own comment) against a future regression that
+        // moved the capture to after the write.
+        store.Log("e1")[0].Seq.Should().Be(0);
     }
 
     [Fact]

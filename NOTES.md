@@ -81,3 +81,11 @@ Resolved in the final pre-merge review's fix pass (see the task-9b report's "Fin
 Still open (see "Committed follow-ons" above):
 
 - **Partial path-vs-schema compatibility** — `outputPath` is validated syntax-only; `inputPath` is not validated at all. No tractable path-into-schema API exists yet (see `ShokuninDefinitionLoader.ValidateOutputPathSyntax`'s remarks for the full accounting of why). Correctly scoped and documented as partial for v1.
+
+## Test-authoring footgun: `IWorkflowHost.Stop()` deadlocks on a genuinely in-flight step
+
+Found during the statechart-durability plan's Task 8 crash-recovery test (`TransitionCrashRecoveryTests`, 2026-08-20/21). `IWorkflowHost.Stop()` (and, transitively, disposing its `ServiceProvider`) **blocks forever** when a step's `Task` is genuinely still in flight and never completes — e.g. an activity launcher whose `Launch()` call is deliberately parked on a gate that never releases, to pin a crash point mid-step for a recovery test. The executor's worker thread is parked awaiting that never-completing `Task` and can never reach the point where it would notice a stop signal, so `Stop()` hangs the test process rather than returning.
+
+This is not a bug to route around with a timeout or a different stop API — it is the faithful shape of what a crash-simulation test is modeling: a real process crash does not wait for a graceful shutdown either. **The fix is to simply abandon the host** — no `Stop()`, no `Dispose()`, no `using` — once the test has pinned its crash point (e.g. awaited a signal proving the step it wants stuck has actually started). Leaving the abandoned host's background poll loop running for the rest of the test process is harmless as long as the crash-forcing test double touches no shared store/host state (only an in-memory gate) and the test uses its own isolated database, so the abandoned host cannot race any other test. See `TransitionCrashRecoveryTests`' own remarks for the fully worked example (`BlockingActivityLauncher` + the "DELIBERATELY NOT wrapped in `using`" comment).
+
+**Future crash-simulation tests: abandon the host at the pinned crash point, never call `Stop()`/`Dispose()` on a host you have deliberately left with an in-flight, never-completing step.**

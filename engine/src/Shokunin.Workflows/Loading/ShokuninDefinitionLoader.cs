@@ -132,6 +132,7 @@ public class ShokuninDefinitionLoader
     private readonly IStepShapeStrategy _recurStrategy;
     private readonly IStepShapeStrategy _scheduleStrategy;
     private readonly IStepShapeStrategy _waitForStrategy;
+    private readonly IStepShapeStrategy _publishEventStrategy;
     private readonly IStepShapeStrategy _schemaStrategy;
     private readonly IReadOnlyList<IStepShapeStrategy> _strategies;
 
@@ -213,14 +214,15 @@ public class ShokuninDefinitionLoader
         _recurStrategy = new RecurStrategy(_stepTypes, _stepErrorPolicyStore, _schemaProvider, _serviceProviderIsService);
         _scheduleStrategy = new ScheduleStrategy(_stepTypes, _stepErrorPolicyStore, _schemaProvider, _serviceProviderIsService);
         _waitForStrategy = new WaitForStrategy();
+        _publishEventStrategy = new PublishEventStrategy();
         _schemaStrategy = new SchemaStepStrategy(_stepTypes, _stepErrorPolicyStore, _schemaProvider, _serviceProviderIsService);
-        // Foreach/If/While/Parallel/Delay/Recur/Schedule/WaitFor FIRST -- order is the precedence;
-        // SchemaStepStrategy.Handles is always true, so it is the fallback for every step shape no
-        // other strategy claims.
+        // Foreach/If/While/Parallel/Delay/Recur/Schedule/WaitFor/PublishEvent FIRST -- order is the
+        // precedence; SchemaStepStrategy.Handles is always true, so it is the fallback for every step
+        // shape no other strategy claims.
         _strategies = new IStepShapeStrategy[]
         {
             _foreachStrategy, _ifStrategy, _whileStrategy, _parallelStrategy, _delayStrategy, _recurStrategy,
-            _scheduleStrategy, _waitForStrategy, _schemaStrategy,
+            _scheduleStrategy, _waitForStrategy, _publishEventStrategy, _schemaStrategy,
         };
     }
 

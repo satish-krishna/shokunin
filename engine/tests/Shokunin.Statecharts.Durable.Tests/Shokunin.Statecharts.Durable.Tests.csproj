@@ -1,0 +1,48 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+    <PackageReference Include="FluentAssertions" />
+    <PackageReference Include="Testcontainers.PostgreSql" />
+    <PackageReference Include="Npgsql" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore" />
+    <PackageReference Include="Newtonsoft.Json" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
+    <PackageReference Include="Microsoft.Extensions.Logging" />
+  </ItemGroup>
+
+  <!--
+    Task 5 (statechart-durability): this project owns the statechart-DURABLE test suite (Tasks
+    5 to 10): the transition workflow, dispatcher, escalation timer, and recovery scenarios all run
+    on real Postgres. It is deliberately separate from Shokunin.Persistence.Postgres.Tests, which
+    tests the EF adapter itself, not statechart domain behavior (pre-flight ruling, see
+    .superpowers/sdd/2026-08-20-statechart-durability/progress.md).
+  -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Shokunin.Statecharts\Shokunin.Statecharts.csproj" />
+    <ProjectReference Include="..\..\src\Shokunin.Persistence.Postgres\Shokunin.Persistence.Postgres.csproj" />
+    <ProjectReference Include="..\..\src\Shokunin.Workflows\Shokunin.Workflows.csproj" />
+  </ItemGroup>
+
+  <!--
+    Each test isolates itself on a fresh, uniquely named Postgres DATABASE (mirroring
+    Shokunin.Persistence.Postgres.Tests' TestDb pattern) against the one shared PostgresFixture
+    container, so serialize collections/assembly the same way that sibling project does.
+  -->
+  <ItemGroup>
+    <None Update="xunit.runner.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Update="fixtures\**\*.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
+
+</Project>

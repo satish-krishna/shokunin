@@ -1,0 +1,109 @@
+using System;
+using System.Threading.Tasks;
+using Microsoft.Extensions.DependencyInjection;
+using Newtonsoft.Json.Linq;
+using Shokunin.Statecharts.Definition;
+using Shokunin.Statecharts.Runtime;
+using WorkflowCore.Interface;
+using WorkflowCore.Models;
+
+namespace Shokunin.Statecharts.Durable;
+
+/// <summary>
+/// The durable half of one transition (ADR-0014 split-step, ADR-0015): load the entity through a DI
+/// scope, resolve the guarded transition, and perform exactly ONE <c>seq</c>-fenced write plus its
+/// audit-log append. This is Task 1's single-write logic (<see cref="StatechartRuntime.Drain"/>'s
+/// per-transition body) reused verbatim -- same load order, same merge, same status-before-write
+/// computation, same one <c>Save</c> -- just resolved against durable step input instead of an
+/// in-process queue, and with its own DI-scoped <see cref="IEntityStore"/> instead of a captured
+/// singleton (<see cref="EfEntityStore"/> is registered Scoped; a captured singleton would throw
+/// under <c>ValidateScopes</c>).
+/// </summary>
+/// <remarks>
+/// The <c>seq</c> fence on the single <c>Save</c> call is the ONLY concurrency backstop here. This
+/// step deliberately does NOT re-check <see cref="StateEventInput.PostWriteSeq"/> against anything --
+/// the epoch gate that decides whether a transition should even be attempted lives in Task 6's
+/// dispatcher (single home for that check, per the plan). If the entity moved between the
+/// dispatcher's gate check and this write, the fenced <c>Save</c> throws
+/// <see cref="ConcurrencyException"/> and this step fails -- workflow-core's own retry/error policy
+/// governs what happens next (Task 10), not this step.
+/// </remarks>
+public sealed class ApplyTransitionStep : StepBodyAsync
+{
+    private readonly IServiceScopeFactory _scopeFactory;
+    private readonly StatechartDefinition _def;
+    private readonly TransitionResolver _resolver;
+    private readonly DataSchemaValidator _validator;
+    private readonly Func<DateTimeOffset> _clock;
+
+    public ApplyTransitionStep(
+        IServiceScopeFactory scopeFactory, StatechartDefinition def,
+        TransitionResolver resolver, DataSchemaValidator validator, Func<DateTimeOffset> clock)
+    {
+        _scopeFactory = scopeFactory;
+        _def = def;
+        _resolver = resolver;
+        _validator = validator;
+        _clock = clock;
+    }
+
+    public override Task<ExecutionResult> RunAsync(IStepExecutionContext ctx)
+    {
+        var input = (StateEventInput)ctx.Workflow.Data;
+
+        // Resolve IEntityStore through a fresh scope, never a captured singleton -- EfEntityStore
+        // (and its StatechartDbContext) are registered Scoped; a step field captured once at DI
+        // construction time would be a singleton-captures-scoped bug that ValidateScopes catches.
+        using var scope = _scopeFactory.CreateScope();
+        var store = scope.ServiceProvider.GetRequiredService<IEntityStore>();
+
+        var entity = store.Load(input.EntityId)
+            ?? throw new InvalidOperationException($"Entity '{input.EntityId}' not found.");
+        var state = _def.States[entity.State];
+
+        var merged = (JObject)entity.Data.DeepClone();
+        if (input.Payload is not null)
+            merged.Merge(input.Payload, new JsonMergeSettings { MergeArrayHandling = MergeArrayHandling.Replace });
+
+        // Both calls take `merged` RAW (unwrapped) -- Resolve wraps it internally as {"data": merged}
+        // for guard evaluation (ADR-0017); do not wrap it here too. Mirrors StatechartRuntime.Drain.
+        var transition = _resolver.Resolve(state, input.Type, merged);
+        if (transition is null)
+        {
+            // Unhandled event: no-op, no write -- mirrors StatechartRuntime.Drain's `continue`.
+            // Leave PostWriteSeq unset so EnterStateStep also no-ops (nothing was entered).
+            input.PostWriteSeq = null;
+            return Task.FromResult(ExecutionResult.Next());
+        }
+
+        _validator.Validate(merged);   // reject a malformed write before it persists
+
+        var from = entity.State;
+        var target = _def.States[transition.To];
+        var status = target.Terminal ? EntityStatus.Completed
+                   : target.Activity is null ? EntityStatus.WaitingOnHuman
+                   : EntityStatus.InProgress;
+
+        entity.Data = merged;
+        entity.State = transition.To;
+        entity.Status = status;
+        if (target.Terminal) entity.ClosedAt = _clock();
+
+        // The record captures entity.Seq BEFORE SaveWithLog runs -- SaveWithLog is non-mutating on
+        // the passed entity (same contract as Save), so entity.Seq here is still the pre-advance seq
+        // the write is fenced at, exactly like StatechartRuntime.Drain.
+        var record = new TransitionRecord(
+            input.EntityId, entity.Seq, from, input.Type, transition.When, transition.To, input.By, _clock());
+
+        // ONE atomic commit: the seq-fenced entity write AND its transition-log append together --
+        // a crash between them (the original two-call Save()+AppendLog() defect) is now structurally
+        // impossible (Task 8, ADR-0015/ADR-0018).
+        store.SaveWithLog(entity, record);
+
+        // The NEW seq (post-advance) for EnterStateStep's hand-off -- the store advances to Seq+1
+        // on a successful SaveWithLog (IEntityStore.SaveWithLog's documented contract, same as Save's).
+        input.PostWriteSeq = entity.Seq + 1;
+
+        return Task.FromResult(ExecutionResult.Next());
+    }
+}

@@ -1,0 +1,20 @@
+{
+  "entityType": "widget",
+  "version": 1,
+  "dataSchema": {
+    "type": "object",
+    "properties": { "name": { "type": "string" } },
+    "required": ["name"]
+  },
+  "initial": "start",
+  "states": {
+    "start": { "on": { "go": [ { "to": "alpha" } ] } },
+    "alpha": { "deadline": { "after": "00:00:03", "emit": "alpha.timeout" },
+               "on": { "alpha.done":    [ { "to": "beta" } ],
+                       "alpha.timeout": [ { "to": "alphaExpired" } ] } },
+    "beta":  { "deadline": { "after": "00:00:06", "emit": "beta.timeout" },
+               "on": { "beta.timeout": [ { "to": "escalated" } ] } },
+    "alphaExpired": { "terminal": true },
+    "escalated":    { "terminal": true }
+  }
+}

@@ -65,6 +65,24 @@ public class LoaderShapeMarkerValidationTests
     }
 
     [Fact]
+    public void Rejects_a_step_declaring_both_publishEvent_and_delay()
+    {
+        const string json = """
+        {
+          "id": "wf", "version": 1,
+          "steps": [
+            {
+              "id": "bad", "stepType": "noop", "delay": "00:00:01",
+              "publishEvent": { "event": "kata.done", "key": "corr-1" }
+            }
+          ]
+        }
+        """;
+        var act = () => TimerTestHarness.BuildLoader().Load(json);
+        act.Should().Throw<InvalidOperationException>().WithMessage("*'bad'*delay*publishEvent*");
+    }
+
+    [Fact]
     public void Rejects_a_step_declaring_both_if_and_foreach()
     {
         const string json = """

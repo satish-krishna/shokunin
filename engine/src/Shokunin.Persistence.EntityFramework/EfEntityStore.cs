@@ -7,13 +7,33 @@ namespace Shokunin.Persistence.EntityFramework;
 
 /// <summary>
 /// EF implementation of <see cref="IEntityStore"/> (ADR-0018) over <see cref="StatechartDbContext"/>.
-/// The <c>seq</c> optimistic-concurrency fence in <see cref="Save"/> is enforced EXPLICITLY -- read
-/// the stored row's <c>Seq</c>, compare, throw on mismatch, else advance to <c>Seq+1</c> -- mirroring
-/// <c>InMemoryEntityStore.Save</c> exactly. It deliberately does NOT rely on EF's own
-/// <c>[ConcurrencyCheck]</c>/<c>xmin</c> row-versioning: the contract test's stale-seq case must
-/// prove this store's own check throws, not that Postgres happened to serialize two writes
-/// (the anti-fake-green gate this whole design exists to close).
+/// The <c>seq</c> optimistic-concurrency fence in <see cref="Save"/>/<see cref="SaveWithLog"/> is
+/// enforced EXPLICITLY, via a single conditional <c>UPDATE ... WHERE Id = @id AND Seq = @seq</c>
+/// (EF Core's <c>ExecuteUpdate</c>) rather than a
+/// SELECT-then-compare-then-<c>SaveChanges()</c> sequence -- see this class's Task 10 remarks below
+/// for why. It deliberately does NOT rely on EF's own <c>[ConcurrencyCheck]</c>/<c>xmin</c>
+/// row-versioning: the contract test's stale-seq case must prove this store's own filter rejected the
+/// stale write, not that Postgres happened to serialize two writes (the anti-fake-green gate this
+/// whole design exists to close) -- the same reasoning <c>MongoEntityStore</c>'s filtered
+/// <c>ReplaceOne</c> already documents.
 /// </summary>
+/// <remarks>
+/// <b>Task 10 fix: the fence must be atomic at the SQL statement, not just checked in memory.</b>
+/// The original implementation read the stored row (<c>FirstOrDefault</c>), compared
+/// <c>stored.Seq</c> against <c>entity.Seq</c> in .NET, then mutated the tracked entity and called
+/// <c>SaveChanges()</c> -- which EF turns into an <c>UPDATE ... WHERE Id = @id</c> keyed on the
+/// PRIMARY KEY ONLY, with no <c>Seq</c> predicate. That check only ever caught a race that had
+/// already resolved SEQUENTIALLY (one writer's commit lands, and only THEN does a second writer's own
+/// fresh <c>SELECT</c> observe the advanced <c>Seq</c> and refuse). It did nothing for two writers
+/// racing GENUINELY concurrently: both <c>SELECT</c>s can observe the same pre-write <c>Seq</c> before
+/// either commits, both pass the in-memory check, and Postgres's row lock then just serializes two
+/// UNCONDITIONAL updates -- a silent lost update / torn log (two log rows for one hop; a
+/// <c>ConcurrentEventsSerializeTests</c> run against the original code reproduced exactly this: both
+/// racing <c>TransitionWorkflow</c> instances completed instead of one Terminating). Moving the
+/// comparison INTO the <c>WHERE</c> clause makes the whole check-and-write one atomic statement --
+/// Postgres itself guarantees only one of two concurrent conditional updates against the same row can
+/// match, exactly mirroring <c>MongoEntityStore</c>'s filtered <c>ReplaceOne</c>.
+/// </remarks>
 public sealed class EfEntityStore(StatechartDbContext db) : IEntityStore
 {
     public EntityInstance? Load(string id)
@@ -34,24 +54,34 @@ public sealed class EfEntityStore(StatechartDbContext db) : IEntityStore
 
     public void Save(EntityInstance entity)
     {
-        var stored = db.Entities.FirstOrDefault(e => e.Id == entity.Id);
-        if (stored is null)
-        {
-            throw new ConcurrencyException($"Entity '{entity.Id}' does not exist.");
-        }
-        if (stored.Seq != entity.Seq)
-        {
-            throw new ConcurrencyException(
-                $"Stale write to '{entity.Id}': expected seq {stored.Seq}, got {entity.Seq}.");
-        }
+        // ONE conditional UPDATE -- the seq check and the write are the SAME atomic statement (see
+        // this class's Task 10 remarks). A single ExecuteUpdate call needs no explicit transaction:
+        // it is already the only write Postgres performs for this call.
+        var rows = db.Entities
+            .Where(e => e.Id == entity.Id && e.Seq == entity.Seq)
+            .ExecuteUpdate(s => s
+                .SetProperty(e => e.EntityType, entity.EntityType)
+                .SetProperty(e => e.State, entity.State)
+                .SetProperty(e => e.Status, entity.Status)
+                .SetProperty(e => e.Data, entity.Data)
+                .SetProperty(e => e.Seq, entity.Seq + 1)
+                .SetProperty(e => e.ClosedAt, entity.ClosedAt));
 
-        stored.EntityType = entity.EntityType;
-        stored.State = entity.State;
-        stored.Status = entity.Status;
-        stored.Data = entity.Data;
-        stored.Seq = entity.Seq + 1;
-        stored.ClosedAt = entity.ClosedAt;
-        db.SaveChanges();
+        if (rows == 0)
+        {
+            ThrowStaleOrMissing(entity.Id, entity.Seq);
+        }
+    }
+
+    /// <summary>Distinguishes "no row matched because the entity does not exist" from "no row matched
+    /// because Seq had already moved on" purely for a clearer exception message -- both cases throw
+    /// the same <see cref="ConcurrencyException"/> type either way.</summary>
+    private void ThrowStaleOrMissing(string id, long expectedSeq)
+    {
+        var exists = db.Entities.AsNoTracking().Any(e => e.Id == id);
+        throw new ConcurrencyException(exists
+            ? $"Stale write to '{id}': expected seq {expectedSeq}, but the stored seq has moved on."
+            : $"Entity '{id}' does not exist.");
     }
 
     public void AppendLog(TransitionRecord record)
@@ -68,6 +98,52 @@ public sealed class EfEntityStore(StatechartDbContext db) : IEntityStore
             At = record.At
         });
         db.SaveChanges();
+    }
+
+    /// <summary>
+    /// The entity update (the same atomic, conditional <c>ExecuteUpdate</c> fence as <see cref="Save"/>
+    /// -- see this class's Task 10 remarks) and the log-row insert are wrapped in ONE explicit
+    /// <see cref="DbContext.Database"/> transaction: <c>ExecuteUpdate</c> issues its own SQL
+    /// immediately (it bypasses the change tracker, so it is not part of a later
+    /// <see cref="DbContext.SaveChanges()"/> batch the way a tracked mutation would be), so an
+    /// explicit transaction is what makes "the conditional update landed" and "the log row landed"
+    /// one all-or-nothing commit. A stale/missing seq rolls the transaction back and throws before the
+    /// log insert is ever attempted -- neither write lands.
+    /// </summary>
+    public void SaveWithLog(EntityInstance entity, TransitionRecord record)
+    {
+        using var tx = db.Database.BeginTransaction();
+
+        var rows = db.Entities
+            .Where(e => e.Id == entity.Id && e.Seq == entity.Seq)
+            .ExecuteUpdate(s => s
+                .SetProperty(e => e.EntityType, entity.EntityType)
+                .SetProperty(e => e.State, entity.State)
+                .SetProperty(e => e.Status, entity.Status)
+                .SetProperty(e => e.Data, entity.Data)
+                .SetProperty(e => e.Seq, entity.Seq + 1)
+                .SetProperty(e => e.ClosedAt, entity.ClosedAt));
+
+        if (rows == 0)
+        {
+            tx.Rollback();
+            ThrowStaleOrMissing(entity.Id, entity.Seq);
+        }
+
+        db.TransitionLog.Add(new TransitionLogRow
+        {
+            EntityId = record.EntityId,
+            Seq = record.Seq,
+            From = record.From,
+            Event = record.Event,
+            Guard = record.Guard,
+            To = record.To,
+            By = record.By,
+            At = record.At
+        });
+
+        db.SaveChanges();   // the log insert, inside the SAME transaction as the conditional update
+        tx.Commit();
     }
 
     public IReadOnlyList<TransitionRecord> Log(string id) =>
