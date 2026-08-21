@@ -29,7 +29,7 @@ internal static class IntervalBinding
         }
 
         var raw = token.Type == JTokenType.String ? token.Value<string>() : token.ToString();
-        if (!TimeSpan.TryParse(raw, out var span))
+        if (!TryParseInterval(raw, out var span))
         {
             throw new InvalidOperationException(
                 $"Workflow '{workflowId}': step '{stepId}' interval '{expr}' resolved to '{raw}', " +
@@ -84,7 +84,7 @@ internal static class IntervalBinding
         WorkflowStep step, string propertyName, string rawValue,
         IPathBinder binder, string workflowId, string stepId)
     {
-        if (TimeSpan.TryParse(rawValue, out var literal))
+        if (TryParseInterval(rawValue, out var literal))
         {
             if (literal < TimeSpan.Zero)
             {
@@ -111,5 +111,14 @@ internal static class IntervalBinding
         var target = Expression.Lambda(Expression.Property(stepParam, property), stepParam);
 
         step.Inputs.Add(new MemberMapParameter(source, target));
+    }
+
+    // Tries .NET TimeSpan format first, then ISO-8601 duration (XmlConvert). Keeps the existing
+    // TimeSpan literals working; adds "PT2H"/"PT30M"/"P1DT2H" support the spec's deadlines use.
+    private static bool TryParseInterval(string raw, out TimeSpan span)
+    {
+        if (TimeSpan.TryParse(raw, out span)) return true;
+        try { span = System.Xml.XmlConvert.ToTimeSpan(raw); return true; }
+        catch (FormatException) { span = default; return false; }
     }
 }
