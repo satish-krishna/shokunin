@@ -9,6 +9,7 @@ using Shokunin.Persistence.EntityFramework;
 using Shokunin.Persistence.Postgres;
 using Shokunin.Statecharts.Definition;
 using Shokunin.Statecharts.Durable;
+using Shokunin.Statecharts.Redis;
 using Shokunin.Statecharts.Runtime;
 using Shokunin.Workflows.Binding;
 using Shokunin.Workflows.Steps;
@@ -27,13 +28,15 @@ namespace Shokunin.Statecharts.Durable.Tests;
 /// activity's COMPLETION is the next event, and that call is the SAME programmatic sink Plan 4's
 /// HTTP intake will sit behind.
 /// </summary>
-public class DispatcherLifecycleTests : IClassFixture<PostgresFixture>
+public class DispatcherLifecycleTests : IClassFixture<PostgresFixture>, IClassFixture<RedisFixture>
 {
     private readonly PostgresFixture _fixture;
+    private readonly RedisFixture _redisFixture;
 
-    public DispatcherLifecycleTests(PostgresFixture fixture)
+    public DispatcherLifecycleTests(PostgresFixture fixture, RedisFixture redisFixture)
     {
         _fixture = fixture;
+        _redisFixture = redisFixture;
     }
 
     // ------------------------------------------------------------------------------------------
@@ -59,11 +62,18 @@ public class DispatcherLifecycleTests : IClassFixture<PostgresFixture>
                 "deploy-wf" => new StateEvent("deploy.succeeded"),
                 _ => null,
             };
-            return next is null ? Task.CompletedTask : _dispatcher.Dispatch(entity.Id, next);
+            // Off-stack: a real activity is a separate durable workflow whose COMPLETION (later, on
+            // the host's own threads) dispatches the next event -- never synchronously within the
+            // launching transition. This test double models that with a detached Task so Launch
+            // returns immediately, the current transition completes and releases the entity lock,
+            // and the next Dispatch then acquires cleanly.
+            if (next is not null) _ = Task.Run(() => _dispatcher.Dispatch(entity.Id, next));
+            return Task.CompletedTask;
         }
     }
 
-    private static ServiceProvider BuildHost(string connectionString, StatechartDefinition def, IPathBinder binder)
+    private static ServiceProvider BuildHost(
+        string connectionString, string redisConnectionString, StatechartDefinition def, IPathBinder binder)
     {
         var services = new ServiceCollection();
         services.AddLogging();
@@ -75,6 +85,9 @@ public class DispatcherLifecycleTests : IClassFixture<PostgresFixture>
         services.AddSingleton(new DataSchemaValidator(def.DataSchema));
         services.AddSingleton<Func<DateTimeOffset>>(() => DateTimeOffset.UtcNow);
         services.AddSingleton<IActivityLauncher, ChainingActivityLauncher>();
+        // The real, distributed lock -- this test proves the full lifecycle still walks to "done"
+        // through the lock via off-stack dispatch (Task 3), not just against an in-process double.
+        services.AddRedisEntityLock(redisConnectionString);
         services.AddSingleton<IStatechartDispatcher, StatechartDispatcher>();
 
         // The footgun (Task 4): every hand-built, DI-dependent step type TransitionWorkflow
@@ -106,7 +119,7 @@ public class DispatcherLifecycleTests : IClassFixture<PostgresFixture>
         var def = loader.Load(json);
         var binder = new BinderRegistry().Resolve("jmespath");
 
-        using var provider = BuildHost(connectionString, def, binder);
+        using var provider = BuildHost(connectionString, _redisFixture.ConnectionString, def, binder);
 
         using (var schemaScope = provider.CreateScope())
         {

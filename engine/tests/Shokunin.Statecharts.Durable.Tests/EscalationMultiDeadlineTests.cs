@@ -4,6 +4,7 @@ using Newtonsoft.Json.Linq;
 using Shokunin.Persistence.EntityFramework;
 using Shokunin.Persistence.Postgres;
 using Shokunin.Statecharts.Definition;
+using Shokunin.Statecharts.Locking;
 using Shokunin.Statecharts.Runtime;
 using Shokunin.Workflows.Binding;
 using Shokunin.Workflows.Steps;
@@ -55,6 +56,10 @@ public class EscalationMultiDeadlineTests : IClassFixture<PostgresFixture>
         services.AddSingleton(new DataSchemaValidator(def.DataSchema));
         services.AddSingleton<Func<DateTimeOffset>>(() => DateTimeOffset.UtcNow);
         services.AddSingleton<IActivityLauncher, NoopLauncher>();
+        // This test does not test lock DISTRIBUTION -- an in-process lock double is enough (avoids
+        // spinning a Redis container for an incidental dispatcher test). Real Redis coverage lives in
+        // DoubleLaunchSerializeTests and DispatcherLifecycleTests.
+        services.AddSingleton<IEntityLock, InMemoryEntityLock>();
         services.AddSingleton<IStatechartDispatcher, StatechartDispatcher>();
 
         services.AddTransient<ApplyTransitionStep>();

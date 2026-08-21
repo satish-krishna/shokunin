@@ -9,6 +9,7 @@ using Shokunin.Persistence.EntityFramework;
 using Shokunin.Persistence.Postgres;
 using Shokunin.Statecharts.Definition;
 using Shokunin.Statecharts.Durable;
+using Shokunin.Statecharts.Locking;
 using Shokunin.Statecharts.Runtime;
 using Shokunin.Workflows.Binding;
 using Shokunin.Workflows.Steps;
@@ -74,13 +75,18 @@ public class EscalationRaceTests : IClassFixture<PostgresFixture>
 
         public Task Launch(string activityId, EntityInstance entity)
         {
+            // Off-stack (per Task 3's off-stack invariant): a real activity is a separate durable
+            // workflow whose COMPLETION dispatches the next event, never synchronously within the
+            // launching transition. Dispatching on-stack here would re-enter Dispatch's per-entity
+            // lock for the SAME key the outer transition still holds while this step runs -- a
+            // self-deadlock once the lock lands.
             if (activityId == "build-wf" && ++_buildLaunches == 1)
             {
-                return _dispatcher.Dispatch(entity.Id, new StateEvent("build.succeeded"));
+                _ = Task.Run(() => _dispatcher.Dispatch(entity.Id, new StateEvent("build.succeeded")));
             }
-            if (activityId == "deploy-wf" && _decisionFirst)
+            else if (activityId == "deploy-wf" && _decisionFirst)
             {
-                return _dispatcher.Dispatch(entity.Id, new StateEvent("deploy.succeeded"));
+                _ = Task.Run(() => _dispatcher.Dispatch(entity.Id, new StateEvent("deploy.succeeded")));
             }
             return Task.CompletedTask;
         }
@@ -98,6 +104,10 @@ public class EscalationRaceTests : IClassFixture<PostgresFixture>
         services.AddSingleton(new TransitionResolver(binder));
         services.AddSingleton(new DataSchemaValidator(def.DataSchema));
         services.AddSingleton<Func<DateTimeOffset>>(() => DateTimeOffset.UtcNow);
+        // This test does not test lock DISTRIBUTION -- an in-process lock double is enough (avoids
+        // spinning a Redis container for an incidental dispatcher test). Real Redis coverage lives in
+        // DoubleLaunchSerializeTests and DispatcherLifecycleTests.
+        services.AddSingleton<IEntityLock, InMemoryEntityLock>();
         services.AddSingleton<IStatechartDispatcher, StatechartDispatcher>();
         services.AddSingleton<IActivityLauncher>(
             sp => new ControlledActivityLauncher(sp.GetRequiredService<IStatechartDispatcher>(), decisionFirst));

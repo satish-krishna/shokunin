@@ -1,8 +1,10 @@
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Newtonsoft.Json.Linq;
 using Shokunin.Statecharts.Definition;
+using Shokunin.Statecharts.Locking;
 using Shokunin.Statecharts.Runtime;
 using WorkflowCore.Interface;
 
@@ -18,14 +20,19 @@ namespace Shokunin.Statecharts.Durable;
 /// </summary>
 public sealed class StatechartDispatcher : IStatechartDispatcher
 {
-    private readonly IWorkflowHost _host;
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly StatechartDefinition _def;
     private readonly DataSchemaValidator _validator;
     private readonly Func<DateTimeOffset> _clock;
+    private readonly ISyncWorkflowRunner _syncRunner;
+    private readonly IEntityLock _entityLock;
 
     public StatechartDispatcher(
-        IWorkflowHost host, IServiceScopeFactory scopeFactory, StatechartDefinition def, Func<DateTimeOffset> clock)
+        IServiceScopeFactory scopeFactory,
+        StatechartDefinition def,
+        Func<DateTimeOffset> clock,
+        ISyncWorkflowRunner syncRunner,
+        IEntityLock entityLock)
     {
         // Fail fast at host boot: the durable path cannot launch an initial state's activity (Create
         // writes the entity InProgress and returns without launching it -- see Create's own note), so
@@ -41,11 +48,12 @@ public sealed class StatechartDispatcher : IStatechartDispatcher
                 "transition out of an activity-less initial state until the durable path grows a real " +
                 "initial-activity launch (Plan 1's in-memory runtime does launch it).");
 
-        _host = host;
         _scopeFactory = scopeFactory;
         _def = def;
         _validator = new DataSchemaValidator(def.DataSchema);
         _clock = clock;
+        _syncRunner = syncRunner;
+        _entityLock = entityLock;
     }
 
     public Task<string> Create(string id, JObject data)
@@ -90,23 +98,38 @@ public sealed class StatechartDispatcher : IStatechartDispatcher
 
     public async Task Dispatch(string entityId, StateEvent evt)
     {
+        var key = $"{_def.EntityType}:{entityId}";
+        await using var handle = await _entityLock.Acquire(
+            key, ttl: TimeSpan.FromSeconds(30), wait: TimeSpan.FromSeconds(30), CancellationToken.None)
+            .ConfigureAwait(false);
+
+        // The epoch gate now lives INSIDE the lock (closes the ADR-0022 (c) TOCTOU: no concurrent
+        // event can advance seq between this check and the transition's own write, because that
+        // event would be blocked on this same lock). Same load-and-compare as before, just fenced
+        // by the lock. A normal event (ArmedSeq null) skips this block entirely and is never gated.
         if (evt.ArmedSeq is { } armedSeq)
         {
-            // The epoch gate -- single home. Scope-per-call load; drop silently (no transition
-            // workflow started, no state change, no log entry) on a seq mismatch. A normal event
-            // (ArmedSeq null) skips this block entirely and is never gated.
             using var scope = _scopeFactory.CreateScope();
             var store = scope.ServiceProvider.GetRequiredService<IEntityStore>();
             var current = store.Load(entityId);
-            if (current is null || current.Seq != armedSeq) return;
+            if (current is null || current.Seq != armedSeq) return; // dropped under the lock -- no transition
         }
 
-        await _host.StartWorkflow(TransitionWorkflow.Id, new StateEventInput
+        var input = new StateEventInput
         {
             EntityId = entityId,
             Type = evt.Type,
             Payload = evt.Payload,
             By = evt.By,
-        }).ConfigureAwait(false);
+        };
+
+        // Run the transition SYNCHRONOUSLY to completion under the lock, persistSate:true so the
+        // split-step instance is still persisted per pointer and ADR-0022 crash recovery is
+        // preserved. The transition does not park (EnterStateStep launches the activity/timer via
+        // StartWorkflow and returns), so it runs start-to-finish here; the child activity/timer/
+        // bridge workflows go on the background host queue and run off this stack.
+        await _syncRunner.RunWorkflowSync(
+            TransitionWorkflow.Id, 1, input, reference: null,
+            timeOut: TimeSpan.FromSeconds(30), persistSate: true).ConfigureAwait(false);
     }
 }

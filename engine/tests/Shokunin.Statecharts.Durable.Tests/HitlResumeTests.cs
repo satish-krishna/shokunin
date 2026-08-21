@@ -8,6 +8,7 @@ using Shokunin.Persistence.EntityFramework;
 using Shokunin.Persistence.Postgres;
 using Shokunin.Statecharts.Definition;
 using Shokunin.Statecharts.Durable;
+using Shokunin.Statecharts.Locking;
 using Shokunin.Statecharts.Runtime;
 using Shokunin.Workflows.Binding;
 using WorkflowCore.Interface;
@@ -56,6 +57,10 @@ public class HitlResumeTests : IClassFixture<PostgresFixture>
         services.AddSingleton(new DataSchemaValidator(def.DataSchema));
         services.AddSingleton<Func<DateTimeOffset>>(() => DateTimeOffset.UtcNow);
         services.AddSingleton<IActivityLauncher, NoopActivityLauncher>();
+        // This test does not test lock DISTRIBUTION -- an in-process lock double is enough (avoids
+        // spinning a Redis container for an incidental dispatcher test). Real Redis coverage lives in
+        // DoubleLaunchSerializeTests and DispatcherLifecycleTests.
+        services.AddSingleton<IEntityLock, InMemoryEntityLock>();
         services.AddSingleton<IStatechartDispatcher, StatechartDispatcher>();
 
         // The footgun (Task 4): every hand-built, DI-dependent step type TransitionWorkflow
