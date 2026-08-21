@@ -115,8 +115,12 @@ internal static class IntervalBinding
 
     // Tries .NET TimeSpan format first, then ISO-8601 duration (XmlConvert). Keeps the existing
     // TimeSpan literals working; adds "PT2H"/"PT30M"/"P1DT2H" support the spec's deadlines use.
-    private static bool TryParseInterval(string raw, out TimeSpan span)
+    // `raw` is nullable because the runtime call site's token can be a non-string JToken whose
+    // string coercion is null-flowing; XmlConvert.ToTimeSpan(null) throws ArgumentNullException
+    // (not FormatException), so null must be rejected explicitly before either parse attempt.
+    private static bool TryParseInterval(string? raw, out TimeSpan span)
     {
+        if (raw is null) { span = default; return false; }
         if (TimeSpan.TryParse(raw, out span)) return true;
         try { span = System.Xml.XmlConvert.ToTimeSpan(raw); return true; }
         catch (FormatException) { span = default; return false; }
