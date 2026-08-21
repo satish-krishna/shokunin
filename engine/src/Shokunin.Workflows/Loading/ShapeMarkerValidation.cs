@@ -8,7 +8,7 @@ namespace Shokunin.Workflows.Loading;
 /// Fail-fast: a step may declare AT MOST ONE shape marker among <see cref="StepDefinition.Foreach"/>/
 /// <see cref="StepDefinition.If"/>/<see cref="StepDefinition.While"/>/<see cref="StepDefinition.Branches"/>/
 /// <see cref="StepDefinition.Delay"/>/<see cref="StepDefinition.Schedule"/>/<see cref="StepDefinition.Recur"/>/
-/// <see cref="StepDefinition.WaitFor"/>.
+/// <see cref="StepDefinition.WaitFor"/>/<see cref="StepDefinition.PublishEvent"/>.
 /// Before this check existed, a step declaring two or more of these (e.g. <c>delay</c> AND
 /// <c>recur</c>, or <c>if</c> AND <c>foreach</c>) was NOT rejected:
 /// <c>ShokuninDefinitionLoader</c> dispatches a step to a shape via
@@ -95,13 +95,18 @@ internal static class ShapeMarkerValidation
                 markers.Add("waitFor");
             }
 
+            if (step.PublishEvent is not null)
+            {
+                markers.Add("publishEvent");
+            }
+
             if (markers.Count > 1)
             {
                 throw new InvalidOperationException(
                     $"Workflow '{workflowId}': step '{step.Id}' declares multiple shape markers " +
                     $"({string.Join(", ", markers)}) -- a step may declare at most one of " +
-                    "foreach/if/while/branches/delay/schedule/recur/waitFor; the loader would otherwise " +
-                    "silently pick the first one and drop the rest.");
+                    "foreach/if/while/branches/delay/schedule/recur/waitFor/publishEvent; the loader would " +
+                    "otherwise silently pick the first one and drop the rest.");
             }
         }
     }

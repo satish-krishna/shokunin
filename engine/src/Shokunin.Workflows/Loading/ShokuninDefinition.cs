@@ -178,6 +178,13 @@ public class StepDefinition
     /// and not a container (`do`/`outcomes` rejected).</summary>
     [JsonProperty("waitFor")]
     public WaitForDefinition? WaitFor { get; set; }
+
+    /// <summary>PUBLISHEVENT SHAPE. Presence makes this a leaf `publishEvent` step: it emits the
+    /// named external event, keyed by <see cref="PublishEventDefinition.Key"/>, carrying the payload
+    /// selected by <see cref="PublishEventDefinition.Payload"/> (if any), then continues via
+    /// <see cref="Next"/>. Not a branch point and not a container (`do`/`outcomes` rejected).</summary>
+    [JsonProperty("publishEvent")]
+    public PublishEventDefinition? PublishEvent { get; set; }
 }
 
 /// <summary>
@@ -257,4 +264,22 @@ public sealed class WaitForDefinition
     /// <summary>The event key: a JSONPath (starts with '$') read from Data at runtime, or a literal.</summary>
     [JsonProperty("key", Required = Required.Always)]
     public string Key { get; set; } = default!;
+}
+
+/// <summary>The parsed v1 JSON <c>publishEvent</c> object: the external event name, its correlation
+/// key, and an optional payload selector.</summary>
+public sealed class PublishEventDefinition
+{
+    /// <summary>The external event name to emit (literal).</summary>
+    [JsonProperty("event", Required = Required.Always)]
+    public string Event { get; set; } = default!;
+
+    /// <summary>The event key: a JSONPath (starts with '$') read from Data at runtime, or a literal.</summary>
+    [JsonProperty("key", Required = Required.Always)]
+    public string Key { get; set; } = default!;
+
+    /// <summary>JSONPath selecting the event payload out of this workflow's Data. Omitted -> an
+    /// empty object payload.</summary>
+    [JsonProperty("payload")]
+    public string? Payload { get; set; }
 }
