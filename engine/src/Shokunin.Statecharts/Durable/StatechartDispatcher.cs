@@ -96,6 +96,12 @@ public sealed class StatechartDispatcher : IStatechartDispatcher
         return Task.FromResult(id);
     }
 
+    /// <remarks>
+    /// The per-entity lock acquired below is NOT reentrant per key: an activity/timer completion
+    /// (<see cref="IActivityLauncher.Launch"/> or an escalation callback) MUST dispatch off-stack
+    /// (e.g. a detached <c>Task.Run</c>), never synchronously within a transition run, or it
+    /// self-deadlocks against this same lock (see <c>OffStackDispatchInvariantTests</c>).
+    /// </remarks>
     public async Task Dispatch(string entityId, StateEvent evt)
     {
         var key = $"{_def.EntityType}:{entityId}";
