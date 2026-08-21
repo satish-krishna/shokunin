@@ -119,7 +119,17 @@ public sealed class ApplyTransitionStep : StepBodyAsync
         // definition, but EnterStateStep is about to arm a BRAND NEW pair keyed on the NEW post-write
         // seq (a distinct correlationKey from this one), so cancelling the OLD arming here can never
         // race or collide with the pair about to be created.
-        if (state.Deadline is not null)
+        //
+        // Review fix (IMPORTANT #2): EXCEPT when input.Type IS the leaving state's own deadline emit
+        // -- the "timer wins" path. There, EscalationDispatchStep calls IStatechartDispatcher.Dispatch
+        // synchronously from inside the bridge's own currently-executing step, while workflow-core's
+        // non-reentrant per-instance lock is still held for that SAME bridge instance id. Cancelling
+        // here would target the very instance that is running this call stack: TerminateWorkflow can
+        // never win that lock, so the bounded retry loop burns all its attempts (~500ms) EVERY
+        // escalation timeout while holding the per-entity lock the whole time. There is also nothing
+        // useful to cancel in that case -- the timer already fired and the bridge is in the middle of
+        // completing itself.
+        if (state.Deadline is not null && input.Type != state.Deadline.Emit)
         {
             var leavingCorrelationKey = EscalationTimerWorkflow.CorrelationKey(input.EntityId, preWriteSeq);
             await EscalationCancellation.CancelArmedPair(_host, leavingCorrelationKey).ConfigureAwait(false);

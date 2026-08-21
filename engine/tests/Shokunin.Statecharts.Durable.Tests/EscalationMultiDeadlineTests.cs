@@ -111,7 +111,11 @@ public class EscalationMultiDeadlineTests : IClassFixture<PostgresFixture>
                 .State.Should().Be("alpha");
 
             // alpha -> beta: arms beta's 6s timer + bridge (armedSeq = 2), well before alpha's 3s
-            // timer fires. Nothing cancels alpha's bridge on exit, so both bridges are now parked.
+            // timer fires. alpha.done is a decision-driven exit from a deadline state, so Task 8's
+            // cancel-on-exit (ADR-0022 (d)) now TERMINATES alpha's own timer + bridge (armedSeq = 1)
+            // right here, rather than leaving them parked -- this test's regression coverage below is
+            // about the correlation KEY being scoped per (entityId, armedSeq), not about whether an
+            // exited state's pair is still sitting around.
             await dispatcher.Dispatch("w1", new StateEvent("alpha.done"));
             (await PollUntilState(provider, "w1", "beta", TimeSpan.FromSeconds(10)))!
                 .State.Should().Be("beta");

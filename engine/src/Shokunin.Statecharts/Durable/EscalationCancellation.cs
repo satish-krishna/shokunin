@@ -1,5 +1,7 @@
+using System;
 using System.Linq;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Logging;
 using WorkflowCore.Interface;
 using WorkflowCore.Models;
 
@@ -27,7 +29,12 @@ internal static class EscalationCancellation
     /// Fetch cap for the Runnable-instances-of-one-type query: comfortably above the number of
     /// deadlines any one system is expected to have concurrently armed at once. This is a benign-leak
     /// cleanup path, not a correctness-critical one, so a cap that is occasionally too low costs a
-    /// rare cache-of-leaked-pairs, never a wrong cancellation.
+    /// rare cache-of-leaked-pairs, never a wrong cancellation. One addendum from review: there is no
+    /// deterministic <c>ORDER BY</c> on <c>GetWorkflowInstances</c>, so on a busy system running
+    /// literally &gt;= <see cref="FetchCap"/> concurrent deadlines, the page returned could
+    /// nondeterministically omit a recently-armed pair -- that pair just degrades to the ORIGINAL
+    /// benign leak (it stays parked until its own delay elapses), never a wrong cancellation of some
+    /// other pair.
     /// </summary>
     private const int FetchCap = 200;
 
@@ -39,10 +46,34 @@ internal static class EscalationCancellation
     /// any are still Runnable (both are typically still armed and parked, but this tolerates either
     /// already having fired/completed/been terminated -- e.g. a retry after a partial failure).
     /// </summary>
+    /// <remarks>
+    /// Review fix (IMPORTANT #1): this call happens AFTER <see cref="ApplyTransitionStep"/>'s single
+    /// entity write has already committed, and <see cref="TransitionWorkflow"/> sets that step's
+    /// <c>ErrorBehavior</c> to <c>Terminate</c> -- an unhandled exception here would end the WHOLE
+    /// transition instance before <see cref="EnterStateStep"/> (the next step) ever runs, silently and
+    /// permanently dropping the entity's activity launch and its new deadline's arming, even though the
+    /// entity is durably in its new state. Closing a BENIGN leak must never risk that. Every exception
+    /// from the query or the terminate calls below is therefore caught here, logged, and swallowed --
+    /// a failed cancel degrades to the ORIGINAL leak (the pair just stays parked until its own delay
+    /// elapses), never to a dropped state-entry.
+    /// </remarks>
     public static async Task CancelArmedPair(IWorkflowHost host, string reference)
     {
-        await CancelByType(host, EscalationBridgeWorkflow.Id, reference).ConfigureAwait(false);
-        await CancelByType(host, EscalationTimerWorkflow.Id, reference).ConfigureAwait(false);
+        try
+        {
+            await CancelByType(host, EscalationBridgeWorkflow.Id, reference).ConfigureAwait(false);
+            await CancelByType(host, EscalationTimerWorkflow.Id, reference).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            host.Logger.LogWarning(
+                ex,
+                "EscalationCancellation: failed to cancel the armed timer/bridge pair for reference " +
+                "'{Reference}' -- leaving it as a benign leak (it will wake and no-op harmlessly, or " +
+                "sit parked until its own delay elapses) rather than risk the transition that just " +
+                "committed.",
+                reference);
+        }
     }
 
     private static async Task CancelByType(IWorkflowHost host, string workflowId, string reference)
