@@ -52,6 +52,18 @@ public abstract class EntityStoreContractTests
     }
 
     [Fact]
+    public void Save_does_not_mutate_the_passed_entity()
+    {
+        var s = NewStore();
+        s.Create(new EntityInstance { Id = "e1", EntityType = "f", State = "a", Data = new JObject(), Seq = 0 });
+        var e = s.Load("e1")!;
+        e.State = "b";
+        s.Save(e);
+        e.Seq.Should().Be(0);              // the caller's copy is NOT advanced by Save
+        s.Load("e1")!.Seq.Should().Be(1);  // the store advanced
+    }
+
+    [Fact]
     public void Save_with_stale_seq_throws_and_does_not_write()   // THE anti-fake-green gate
     {
         var s = NewStore();

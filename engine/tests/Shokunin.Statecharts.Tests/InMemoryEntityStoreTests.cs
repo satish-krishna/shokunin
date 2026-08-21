@@ -33,6 +33,18 @@ public class InMemoryEntityStoreTests
     }
 
     [Fact]
+    public void Save_does_not_mutate_the_passed_entity()
+    {
+        var store = new InMemoryEntityStore();
+        store.Create(New("e1"));
+        var e = store.Load("e1")!;
+        e.State = "b";
+        store.Save(e);
+        e.Seq.Should().Be(0);                     // the caller's copy is NOT advanced by Save
+        store.Load("e1")!.Seq.Should().Be(1);      // the store advanced
+    }
+
+    [Fact]
     public void Save_with_stale_seq_throws()
     {
         var store = new InMemoryEntityStore();

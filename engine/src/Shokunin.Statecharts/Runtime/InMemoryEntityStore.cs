@@ -24,8 +24,9 @@ public sealed class InMemoryEntityStore : IEntityStore
             throw new ConcurrencyException($"Entity '{entity.Id}' does not exist.");
         if (stored.Seq != entity.Seq)
             throw new ConcurrencyException($"Stale write to '{entity.Id}': expected seq {stored.Seq}, got {entity.Seq}.");
-        entity.Seq += 1;
-        _entities[entity.Id] = Clone(entity);
+        var toStore = Clone(entity);   // Clone already deep-copies Data (models a real store)
+        toStore.Seq = entity.Seq + 1;
+        _entities[entity.Id] = toStore;
     }
 
     public void AppendLog(TransitionRecord record) => _log.Add(record);

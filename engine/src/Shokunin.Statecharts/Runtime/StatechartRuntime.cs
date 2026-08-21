@@ -29,14 +29,26 @@ public sealed class StatechartRuntime
     public EntityInstance Create(string id, JObject initialData)
     {
         _validator.Validate(initialData);
+        var state = _def.States[_def.Initial];
+        var status = state.Terminal ? EntityStatus.Completed
+                   : state.Activity is null ? EntityStatus.WaitingOnHuman
+                   : EntityStatus.InProgress;
+
         var entity = new EntityInstance
         {
             Id = id, EntityType = _def.EntityType, State = _def.Initial,
-            Status = EntityStatus.InProgress, Data = initialData, Seq = 0
+            Status = status, Data = initialData, Seq = 0
         };
-        _store.Create(entity);
+        if (state.Terminal) entity.ClosedAt = _clock();
+        _store.Create(entity);                                  // the SINGLE write for creation
+
+        // launch the initial activity AFTER the write (no second entity write); its emitted events
+        // chain via the queue, same as a normal transition. A terminal initial state never launches
+        // an activity, matching the transition case below.
         var queue = new Queue<StateEvent>();
-        EnterState(entity, queue);      // enter the initial state
+        if (!state.Terminal && state.Activity is not null)
+            foreach (var emitted in _activities.Invoke(state.Activity, entity))
+                queue.Enqueue(emitted);
         Drain(id, queue);
         return _store.Load(id)!;
     }
@@ -48,10 +60,10 @@ public sealed class StatechartRuntime
         Drain(entityId, queue);
     }
 
-    // Dispatch/Drain process events via a work QUEUE rather than recursive re-entry: an activity's
-    // emitted events (EnterState below) can chain arbitrarily -- a long automated sequence, or a
-    // self-loop like build.failed -> build re-entering the same state -- and recursion would grow
-    // the call stack with the chain length instead of iterating it.
+    // Dispatch/Drain process events via a work QUEUE rather than recursive re-entry: a target
+    // state's activity (invoked after the single write below) can emit events that chain arbitrarily
+    // -- a long automated sequence, or a self-loop like build.failed -> build re-entering the same
+    // state -- and recursion would grow the call stack with the chain length instead of iterating it.
     private void Drain(string entityId, Queue<StateEvent> queue)
     {
         while (queue.Count > 0)
@@ -71,35 +83,23 @@ public sealed class StatechartRuntime
             _validator.Validate(merged);         // reject a malformed write before it persists
 
             var from = entity.State;
+            var target = _def.States[transition.To];
+            var status = target.Terminal ? EntityStatus.Completed
+                       : target.Activity is null ? EntityStatus.WaitingOnHuman
+                       : EntityStatus.InProgress;
+
             entity.Data = merged;
             entity.State = transition.To;
-            entity.Status = EntityStatus.InProgress;
-            _store.Save(entity);
+            entity.Status = status;
+            if (target.Terminal) entity.ClosedAt = _clock();
+            _store.Save(entity);                                   // the SINGLE seq-fenced write
             _store.AppendLog(new TransitionRecord(entityId, entity.Seq, from, evt.Type, transition.When, transition.To, evt.By, _clock()));
 
-            EnterState(entity, queue);
+            // launch the activity AFTER the write (no entity write); its emitted events chain via the
+            // queue. A terminal target never launches an activity.
+            if (!target.Terminal && target.Activity is not null)
+                foreach (var emitted in _activities.Invoke(target.Activity, entity))
+                    queue.Enqueue(emitted);
         }
-    }
-
-    private void EnterState(EntityInstance entity, Queue<StateEvent> queue)
-    {
-        var state = _def.States[entity.State];
-        if (state.Terminal)
-        {
-            entity.Status = EntityStatus.Completed;
-            entity.ClosedAt = _clock();
-            _store.Save(entity);
-            return;
-        }
-        if (state.Activity is null)
-        {
-            entity.Status = EntityStatus.WaitingOnHuman;
-            _store.Save(entity);
-            return;
-        }
-        entity.Status = EntityStatus.InProgress;
-        _store.Save(entity);
-        foreach (var emitted in _activities.Invoke(state.Activity, entity))
-            queue.Enqueue(emitted);
     }
 }
