@@ -20,7 +20,10 @@
     "test":   { "activity": "test-wf",
                 "on": { "test.passed": [ { "to": "deploy" } ], "test.failed": [ { "to": "build" } ] } },
     "deploy": { "activity": "deploy-wf",
-                "on": { "deploy.succeeded": [ { "to": "done" } ] } },
+                "on": {
+                  "deploy.succeeded": [ { "to": "done" } ],
+                  "deploy.timed-out": [ { "to": "build" } ]
+                } },
     "done":   { "terminal": true }
   }
 }

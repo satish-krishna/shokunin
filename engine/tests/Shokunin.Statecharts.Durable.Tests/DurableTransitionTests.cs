@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
@@ -184,15 +185,25 @@ public class DurableTransitionTests : IClassFixture<PostgresFixture>
                 By = "user:pm",
             });
 
-            // Poll the persisted entity row until the transition lands.
+            // Poll the persisted entity row until the transition lands. ApplyTransitionStep's single
+            // seq-fenced Save() and its AppendLog() are two SEPARATE commits (Save always lands
+            // first) -- polling on entity.State alone can observe the narrow window between them, so
+            // the loop's exit condition also requires the log record to be visible, not just the
+            // state, before treating the transition as settled.
             EntityInstance? loaded = null;
+            IReadOnlyList<TransitionRecord> log = Array.Empty<TransitionRecord>();
             var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(20);
             while (DateTime.UtcNow < deadline)
             {
                 using var pollScope = provider.CreateScope();
                 var store = pollScope.ServiceProvider.GetRequiredService<IEntityStore>();
                 loaded = store.Load("f1");
-                if (loaded is { State: "build" }) break;
+                log = store.Log("f1");
+                if (loaded is { State: "build" } && log.Any(r =>
+                    r.From == "plan" && r.Event == "prd.approved" && r.To == "build" && r.By == "user:pm"))
+                {
+                    break;
+                }
                 await Task.Delay(200);
             }
 
@@ -201,13 +212,8 @@ public class DurableTransitionTests : IClassFixture<PostgresFixture>
             loaded.Status.Should().Be(EntityStatus.InProgress);
             loaded.Seq.Should().Be(1);
 
-            using (var logScope = provider.CreateScope())
-            {
-                var store = logScope.ServiceProvider.GetRequiredService<IEntityStore>();
-                var log = store.Log("f1");
-                log.Should().ContainSingle(r =>
-                    r.From == "plan" && r.Event == "prd.approved" && r.To == "build" && r.By == "user:pm");
-            }
+            log.Should().ContainSingle(r =>
+                r.From == "plan" && r.Event == "prd.approved" && r.To == "build" && r.By == "user:pm");
 
             // The build activity was launched exactly once -- observed via the scripted launcher's
             // published outcome landing on the parked observer, not an internal counter.
