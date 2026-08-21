@@ -70,6 +70,48 @@ public sealed class EfEntityStore(StatechartDbContext db) : IEntityStore
         db.SaveChanges();
     }
 
+    /// <summary>
+    /// The entity update (with the same explicit <c>seq</c> fence as <see cref="Save"/>) and the
+    /// log-row insert are staged on the SAME <see cref="DbContext"/> change tracker and committed
+    /// with ONE <see cref="DbContext.SaveChanges()"/> call -- EF wraps a single <c>SaveChanges()</c>
+    /// in one database transaction, so both writes land or neither does. A stale seq throws before
+    /// anything is staged, so <c>SaveChanges()</c> is never even called on the loser's write.
+    /// </summary>
+    public void SaveWithLog(EntityInstance entity, TransitionRecord record)
+    {
+        var stored = db.Entities.FirstOrDefault(e => e.Id == entity.Id);
+        if (stored is null)
+        {
+            throw new ConcurrencyException($"Entity '{entity.Id}' does not exist.");
+        }
+        if (stored.Seq != entity.Seq)
+        {
+            throw new ConcurrencyException(
+                $"Stale write to '{entity.Id}': expected seq {stored.Seq}, got {entity.Seq}.");
+        }
+
+        stored.EntityType = entity.EntityType;
+        stored.State = entity.State;
+        stored.Status = entity.Status;
+        stored.Data = entity.Data;
+        stored.Seq = entity.Seq + 1;
+        stored.ClosedAt = entity.ClosedAt;
+
+        db.TransitionLog.Add(new TransitionLogRow
+        {
+            EntityId = record.EntityId,
+            Seq = record.Seq,
+            From = record.From,
+            Event = record.Event,
+            Guard = record.Guard,
+            To = record.To,
+            By = record.By,
+            At = record.At
+        });
+
+        db.SaveChanges();   // ONE commit: the entity update AND the log insert together
+    }
+
     public IReadOnlyList<TransitionRecord> Log(string id) =>
         db.TransitionLog.AsNoTracking()
             .Where(r => r.EntityId == id)

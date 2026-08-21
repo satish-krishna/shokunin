@@ -79,6 +79,39 @@ public abstract class EntityStoreContractTests
     }
 
     [Fact]
+    public void SaveWithLog_writes_the_entity_and_appends_the_log_together()
+    {
+        var s = NewStore();
+        s.Create(new EntityInstance { Id = "e1", EntityType = "f", State = "a", Data = new JObject(), Seq = 0 });
+        var e = s.Load("e1")!;
+        e.State = "b";
+        s.SaveWithLog(e, new TransitionRecord("e1", 0, "a", "go", null, "b", null, DateTimeOffset.UnixEpoch));
+
+        var stored = s.Load("e1")!;
+        stored.State.Should().Be("b");
+        stored.Seq.Should().Be(1);
+        s.Log("e1").Should().ContainSingle(r => r.From == "a" && r.To == "b");
+    }
+
+    [Fact]
+    public void SaveWithLog_with_stale_seq_throws_and_writes_neither_entity_nor_log()   // THE atomicity anti-fake-green gate
+    {
+        var s = NewStore();
+        s.Create(new EntityInstance { Id = "e1", EntityType = "f", State = "a", Data = new JObject(), Seq = 0 });
+        var first = s.Load("e1")!;
+        var second = s.Load("e1")!;   // two readers at seq 0
+        first.State = "b";
+        s.Save(first);                // one wins (plain Save, no log entry), seq -> 1
+        second.State = "c";
+        var act = () => s.SaveWithLog(
+            second, new TransitionRecord("e1", 0, "a", "go", null, "c", null, DateTimeOffset.UnixEpoch));  // stale seq 0
+
+        act.Should().Throw<ConcurrencyException>();
+        s.Load("e1")!.State.Should().Be("b");   // loser's entity write did not land -- unchanged from the winner's Save
+        s.Log("e1").Should().BeEmpty();          // loser's log entry did not land either -- ALL-OR-NOTHING
+    }
+
+    [Fact]
     public void Log_appends_and_reads_back_in_order()
     {
         var s = NewStore();

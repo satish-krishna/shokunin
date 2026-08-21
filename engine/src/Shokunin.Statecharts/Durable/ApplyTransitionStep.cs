@@ -88,15 +88,20 @@ public sealed class ApplyTransitionStep : StepBodyAsync
         entity.State = transition.To;
         entity.Status = status;
         if (target.Terminal) entity.ClosedAt = _clock();
-        store.Save(entity);   // the SINGLE seq-fenced write
 
-        // AppendLog reads entity.Seq AFTER Save -- Save is non-mutating (Task 1), so this is still
-        // the pre-advance seq the write was fenced at, exactly like StatechartRuntime.Drain.
-        store.AppendLog(new TransitionRecord(
-            input.EntityId, entity.Seq, from, input.Type, transition.When, transition.To, input.By, _clock()));
+        // The record captures entity.Seq BEFORE SaveWithLog runs -- SaveWithLog is non-mutating on
+        // the passed entity (same contract as Save), so entity.Seq here is still the pre-advance seq
+        // the write is fenced at, exactly like StatechartRuntime.Drain.
+        var record = new TransitionRecord(
+            input.EntityId, entity.Seq, from, input.Type, transition.When, transition.To, input.By, _clock());
+
+        // ONE atomic commit: the seq-fenced entity write AND its transition-log append together --
+        // a crash between them (the original two-call Save()+AppendLog() defect) is now structurally
+        // impossible (Task 8, ADR-0015/ADR-0018).
+        store.SaveWithLog(entity, record);
 
         // The NEW seq (post-advance) for EnterStateStep's hand-off -- the store advances to Seq+1
-        // on a successful Save (IEntityStore.Save's documented contract).
+        // on a successful SaveWithLog (IEntityStore.SaveWithLog's documented contract, same as Save's).
         input.PostWriteSeq = entity.Seq + 1;
 
         return Task.FromResult(ExecutionResult.Next());

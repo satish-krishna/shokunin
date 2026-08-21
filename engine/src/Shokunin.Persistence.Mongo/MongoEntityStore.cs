@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using MongoDB.Bson.Serialization;
@@ -123,6 +124,61 @@ public sealed class MongoEntityStore : IEntityStore
     }
 
     public void AppendLog(TransitionRecord record) => _log.InsertOne(record);
+
+    /// <summary>
+    /// The seq-fenced <see cref="ReplaceOne"/> and the log <see cref="InsertOne"/> run inside ONE
+    /// multi-document <see cref="IClientSessionHandle"/> transaction -- EphemeralMongo/the shared
+    /// <see cref="MongoFixture"/> mongod run a single-node REPLICA SET (see <c>MongoFixture</c>'s
+    /// <c>UseSingleNodeReplicaSet</c>), so transactions are supported. A stale seq
+    /// (<c>MatchedCount == 0</c>) aborts the transaction before the log insert is ever attempted and
+    /// throws <see cref="ConcurrencyException"/> -- nothing is written. This deliberately reuses the
+    /// same client the collections were built from (<c>_entities.Database.Client</c>) rather than
+    /// requiring a separate session parameter -- the Mongo analog of <c>EfEntityStore.SaveWithLog</c>'s
+    /// single <c>SaveChanges()</c> commit.
+    /// </summary>
+    public void SaveWithLog(EntityInstance entity, TransitionRecord record)
+    {
+        var expectedSeq = entity.Seq;
+
+        var filter = Builders<EntityInstance>.Filter.And(
+            Builders<EntityInstance>.Filter.Eq(e => e.Id, entity.Id),
+            Builders<EntityInstance>.Filter.Eq(e => e.Seq, expectedSeq));
+
+        var replacement = new EntityInstance
+        {
+            Id = entity.Id,
+            EntityType = entity.EntityType,
+            State = entity.State,
+            Status = entity.Status,
+            Data = entity.Data,
+            Seq = expectedSeq + 1,
+            ClosedAt = entity.ClosedAt
+        };
+
+        using var session = _entities.Database.Client.StartSession();
+        session.StartTransaction();
+        try
+        {
+            var result = _entities.ReplaceOne(session, filter, replacement);
+            if (result.MatchedCount == 0)
+            {
+                session.AbortTransaction();
+                throw new ConcurrencyException(
+                    $"Stale write to '{entity.Id}': expected seq {expectedSeq} was not matched.");
+            }
+
+            _log.InsertOne(session, record);
+            session.CommitTransaction();
+        }
+        catch (Exception) when (session.IsInTransaction)
+        {
+            // Any failure that leaves the transaction still open (including a stale-seq abort's own
+            // ConcurrencyException already having been aborted above -- IsInTransaction is false by
+            // then, so this filter does not double-abort) rolls back so nothing partial lands.
+            session.AbortTransaction();
+            throw;
+        }
+    }
 
     public IReadOnlyList<TransitionRecord> Log(string id) =>
         _log.Find(Builders<TransitionRecord>.Filter.Eq(r => r.EntityId, id))

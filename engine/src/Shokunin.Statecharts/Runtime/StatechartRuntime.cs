@@ -92,8 +92,10 @@ public sealed class StatechartRuntime
             entity.State = transition.To;
             entity.Status = status;
             if (target.Terminal) entity.ClosedAt = _clock();
-            _store.Save(entity);                                   // the SINGLE seq-fenced write
-            _store.AppendLog(new TransitionRecord(entityId, entity.Seq, from, evt.Type, transition.When, transition.To, evt.By, _clock()));
+            // ONE atomic commit: the seq-fenced write and its transition-log append together (Task 8
+            // of the statechart-durability plan closed the two-separate-commit defect here too).
+            var record = new TransitionRecord(entityId, entity.Seq, from, evt.Type, transition.When, transition.To, evt.By, _clock());
+            _store.SaveWithLog(entity, record);
 
             // launch the activity AFTER the write (no entity write); its emitted events chain via the
             // queue. A terminal target never launches an activity.
