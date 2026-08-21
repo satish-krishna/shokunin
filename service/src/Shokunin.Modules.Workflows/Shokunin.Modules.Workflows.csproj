@@ -3,7 +3,6 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="FastEndpoints" />
     <PackageReference Include="WorkflowCore" />
-    <PackageReference Include="MongoDB.Driver" />
     <PackageReference Include="Newtonsoft.Json" />
     <ProjectReference Include="..\Shokunin.SharedKernel\Shokunin.SharedKernel.csproj" />
     <ProjectReference Include="..\Shokunin.Web\Shokunin.Web.csproj" />

@@ -1,6 +1,6 @@
 # 21. Persistence lives in per-provider adapter libraries; one store for all data; the provider is chosen at the composition root
 
-Status: proposed
+Status: accepted
 
 ## Context
 
@@ -28,6 +28,14 @@ The engine returns to being pure orchestration with no database in it, and "whic
 
 What this does not buy is paradigm independence. The port hides which product answers a query, not whether the data was modeled for a document store or a relational one; the entity being a lean flat projection (ADR-0018) is what keeps that gap small here, and a future aggregate with cross-row transactions could reopen it. Identity is the same seam shape and is deferred until authentication exists, rather than abstracted speculatively.
 
-## Enforcement (planned)
+## Enforced by
 
-The gates, asserted on observable behavior per the repo's standing discipline. One shared store contract test passes against both the EF/Postgres adapter and the Mongo adapter, run against real servers. The engine library compiles and tests with no reference to any `WorkflowCore.Persistence.*` package or `MongoDB.Driver`. The existing durability, event-wait, and fan-out suites (the ADR-0006 EventData path and the ADR-0013 multi-`Children` path) pass unchanged against the EF/Postgres adapter, closing the two residuals the JObject spike did not cover. A host wired for one provider has no reachable public API to persist any member to a second, so the one-store invariant cannot be misconfigured, only mis-referenced. Swapping the referenced adapter and its one registration call moves the entire stack — workflow instances, entity store, domain stores — to the other backend with no other code change.
+The gates, asserted on observable behavior per the repo's standing discipline.
+
+One shared store contract test passes against both providers, run against real servers, for each of the two shared store ports. `engine/tests/Shokunin.Persistence.Contract.Tests/EntityStoreContractTests.cs` is the abstract `IEntityStore` behavior suite; `Shokunin.Persistence.Postgres.Tests/PostgresEntityStoreTests.cs` runs it against `EfEntityStore` on a real Postgres container and `Shokunin.Persistence.Mongo.Tests/MongoEntityStoreTests.cs` runs it against `MongoEntityStore` on a real ephemeral Mongo instance. The domain-level analog is `TriageDecisionStoreContractTests` in `service/tests/Shokunin.IntegrationTests/`, run by its `PostgresTriageDecisionStoreTests` and `MongoTriageDecisionStoreTests` subclasses against `PgTriageDecisionStore` and `MongoTriageDecisionStore` respectively.
+
+The engine library compiles and tests with no reference to any `WorkflowCore.Persistence.*` package or `MongoDB.Driver`: `git grep -nE "WorkflowCore\.Persistence|MongoDB\.Driver" -- engine/src/Shokunin.Workflows engine/src/Shokunin.Statecharts` returns zero hits (the Task 3 grep gate, re-verified at Task 10).
+
+The existing durability, event-wait, and fan-out suites pass against the EF/Postgres adapter, closing the two residuals the JObject spike did not cover: `Shokunin.Persistence.Postgres.Tests/WaitForOnPostgresTests.cs` re-runs the ADR-0006 `EventData` `waitFor`-park-then-resume path, and `Shokunin.Persistence.Postgres.Tests/FanOutOnPostgresTests.cs` re-runs the ADR-0013 multi-`Children` `ControlPersistenceData` fan-out path, both against `AddPostgresPersistence` instead of `UseMongoDB`.
+
+The one-store invariant is enforced structurally, not just by convention. `service/tests/Shokunin.IntegrationTests/OneStoreInvariantTests.cs` boots the real composed host, resolves both `IEntityStore` and `ITriageDecisionStore` from the same running process, and asserts they resolve to `EfEntityStore` and `PgTriageDecisionStore` — never the Mongo implementations — even though the test project also references the Mongo persistence assemblies for its own contract tests. This holds because provider persistence is explicit at the composition root: `service/src/Shokunin.Host/Program.cs` calls `AddPostgresPersistence`/`AddTriagePostgresPersistence` directly, with no auto-discovered provider `IModule` that could pick up a second provider's registration if both providers' assemblies ever ended up in one process's `DependencyContext`.

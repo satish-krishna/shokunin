@@ -21,7 +21,7 @@ namespace Shokunin.IntegrationTests;
 /// <summary>
 /// End-to-end proof of the full slice-1 spine: <c>launch (kata-launch) -&gt; wait (parks on
 /// kata.done) -&gt; route (branch on severity) -&gt; record</c> (Task 9). Uses the real host, the real
-/// Mongo instance the factory spins up, and the publishing <see cref="FakeKataLauncher"/> (Task 7)
+/// Postgres (Testcontainers) instance the factory spins up, and the publishing <see cref="FakeKataLauncher"/> (Task 7)
 /// in place of the DI-registered <c>NotYetImplementedKataLauncher</c> stopgap (which throws --
 /// the real launcher is Task 10). Both branches (severity "high" -&gt; escalate,
 /// anything else -&gt; remediate, per <c>triage-workflow.json</c>'s "default") are exercised, and the
