@@ -25,8 +25,8 @@ Slice 1 is a walking skeleton of the runtime, not the whole platform. In scope:
 - **The statechart definition model** (DTOs, loader, JMESPath guards) per ADR-0016 and ADR-0017.
 - **The entity store, status projection, and append-only transition log** per ADR-0018.
 - **Thin HITL plus a deadline** (ADR-0019): a state parks on an external decision event, optionally raced by an escalation timer. Assignee is plain data; there is no task-management subsystem.
-- **The per-entity fenced lock** (ADR-0018) — on the critical path, because a statechart cannot survive concurrent transitions on one entity.
-- **A minimal intake edge** — external events correlated to an entity and dispatched. Programmatic and a single HTTP endpoint; real webhooks and watchers are later.
+- **The per-entity fenced lock** (ADR-0018) — on the critical path, because a statechart cannot survive concurrent transitions on one entity. **2026-08-21 divergence note:** the durability slice that actually shipped (Plan 2, ADR-0022) relies on the optimistic `seq` fence alone, proven correct against genuine concurrency by `ConcurrentEventsSerializeTests` — a losing writer Terminates cleanly rather than corrupting the row, which is correct but not transparent. The fenced, renewing lock this bullet describes is real but deferred to Plan 3; see the "Per-entity serialization" section below for the full accounting.
+- **A minimal intake edge** — external events correlated to an entity and dispatched. Programmatic and a single HTTP endpoint; real webhooks and watchers are later. **2026-08-21 divergence note:** Plan 2 shipped the programmatic seam only — `IStatechartDispatcher.Create`/`Dispatch` (ADR-0022) — with no HTTP endpoint yet; that is Plan 4's job, sitting behind this same `Dispatch` call.
 - **The escalation-timer primitive** — the one net-new engine primitive (ADR-0019).
 
 Slice 1 is "done" when the feature fixture runs its full lifecycle against real persistence, HITL-with-deadline is exercised, concurrent events on one entity serialize correctly, and the policy domain runs as data only. It is explicitly *not* done-as-a-platform: no roll-up, no worklist, no group-claim, no real triggers.
@@ -176,6 +176,8 @@ A human-gated state has no automated activity; entering it sets `status = waitin
 
 A statechart cannot survive two events transitioning one entity at once. The dispatcher acquires the **fenced, renewing per-entity lock** before starting a transition workflow, and every write to the entity row goes through the `seq` fence. This is the lock already designed for the service (a spike and a written plan in the planning repo), now a requirement. Fencing buys state safety, renewal buys throughput, and neither buys side-effect exactly-once for the activities a transition launches — that stays the activity's own idempotency concern.
 
+**2026-08-21 divergence note (Plan 2 / ADR-0022):** what actually shipped for the durability slice is the `seq` fence ALONE — `StatechartDispatcher` does not acquire any lock before starting a `TransitionWorkflow` instance. `ConcurrentEventsSerializeTests` proves this is still correct under genuine concurrency (no lost update, no torn row: exactly one of two racing writers commits, the other Terminates on `ConcurrencyException`), but it is acceptable, not transparent, serialization — the losing event is dropped rather than blocked-then-cleanly-reapplied. The fenced, renewing lock this section describes is real and still planned; it is Plan 3's job, layered on top of the fence this slice already proved correct, to turn "correct but the loser drops" into "correct and the loser waits its turn."
+
 ## Components to build
 
 - Engine: the escalation-timer primitive (durable delay + epoch-gated conditional emit).
@@ -194,14 +196,14 @@ A statechart cannot survive two events transitioning one entity at once. The dis
 
 Behavior tests only — assert observable state (persisted entity row, store and log contents, published events), never internal counters; a green suite here has shipped fake-green before, and the safety-critical claims are guarded by behavior.
 
-1. **Feature fixture, full lifecycle** — programmatic start through plan → build → test → deploy → done, including the `build.failed` loop, against real Mongo.
+1. **Feature fixture, full lifecycle** — programmatic start through plan → build → test → deploy → done, including the `build.failed` loop, against real Mongo. **2026-08-21 divergence note:** ADR-0021 (persistence provider adapters, decided after this spec was drafted) made the backend a deployment choice rather than a Mongo-only given; Plan 2's durability suite (`DispatcherLifecycleTests` et al.) runs this exact lifecycle against real Postgres via `EfEntityStore`, with the identical behavior proven against Mongo separately by the shared `EntityStoreContractTests`. The fixture and the assertions are as designed; only "real Mongo" narrows to "real Mongo or Postgres, provider-parity proven either way."
 2. **Guarded routing** — `build.succeeded` with `riskLevel=high` reaches `test`; with the default reaches `deploy`; the guard is also unit-tested in isolation against fixture `JObject`s.
 3. **HITL resume** — a human-gated state parks `waiting-on-human` and resumes on the external decision event, recording the actor in the log.
 4. **Escalation race (the one that keeps the deadline honest)** — the timer and the decision event racing produce a single winner: a decision before the deadline transitions and the late timer no-ops; no decision fires the timeout and transitions; asserted against real persistence, mirroring the kata publish-before-subscribe race.
 5. **Per-entity serialization** — two events for one entity applied concurrently serialize with no lost update and no torn read.
 6. **Lean record and audit** — the entity row stays bounded (references, not blobs) across a many-event run, and the transition log alone reconstructs the full history.
 7. **Schema validation (load and write)** — a definition whose guard or step binding names a field absent from the `dataSchema` fails at `Load()`; an activity write that violates a declared field's type is rejected and not persisted, while an additive undeclared field passes through (ADR-0020).
-8. **The acceptance test** — the policy domain runs its lifecycle as data only, with no new engine or runtime code, only its statechart, its `dataSchema`, and its activity definitions (and a new step type only if an activity genuinely needs one).
+8. **The acceptance test** — the policy domain runs its lifecycle as data only, with no new engine or runtime code, only its statechart, its `dataSchema`, and its activity definitions (and a new step type only if an activity genuinely needs one). **2026-08-21 status note:** not yet built. Plan 2 proved the durability/dispatcher/epoch-gate mechanics on the feature fixture alone; the second-domain acceptance test this item describes remains the actual test of "a new domain is data," still to run.
 
 ## Kill switches
 

@@ -185,11 +185,14 @@ public class DurableTransitionTests : IClassFixture<PostgresFixture>
                 By = "user:pm",
             });
 
-            // Poll the persisted entity row until the transition lands. ApplyTransitionStep's single
-            // seq-fenced Save() and its AppendLog() are two SEPARATE commits (Save always lands
-            // first) -- polling on entity.State alone can observe the narrow window between them, so
-            // the loop's exit condition also requires the log record to be visible, not just the
-            // state, before treating the transition as settled.
+            // Poll the persisted entity row until the transition lands. Since Task 8's SaveWithLog
+            // fix, ApplyTransitionStep's seq-fenced entity write and its log append are ONE atomic
+            // commit (see IEntityStore.SaveWithLog / EfEntityStore's remarks) -- there is no longer a
+            // narrow window where one is visible without the other. The loop still checks both the
+            // state AND the log record before treating the transition as settled: not because of a
+            // commit-ordering race (there is none now), but simply so the assertion below has
+            // `loaded`/`log` already populated with the settled row, avoiding a spurious extra poll
+            // iteration.
             EntityInstance? loaded = null;
             IReadOnlyList<TransitionRecord> log = Array.Empty<TransitionRecord>();
             var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(20);

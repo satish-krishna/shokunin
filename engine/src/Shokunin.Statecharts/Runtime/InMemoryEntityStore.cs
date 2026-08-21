@@ -3,6 +3,14 @@ using System.Linq;
 
 namespace Shokunin.Statecharts.Runtime;
 
+/// <summary>
+/// A single-threaded test double, by design: <see cref="Save"/>/<see cref="SaveWithLog"/> take no
+/// lock, so a genuinely concurrent race across threads is undefined behavior here (the
+/// dictionary/list are not thread-safe) rather than something this type fences the way
+/// <c>EfEntityStore</c>/<c>MongoEntityStore</c> do against a real backend. Tests that need to prove
+/// concurrent-write behavior (e.g. the seq fence, or Task 11's concurrent-<see cref="Create"/> race)
+/// must run against a real store, not this one.
+/// </summary>
 public sealed class InMemoryEntityStore : IEntityStore
 {
     private readonly Dictionary<string, EntityInstance> _entities = new();
