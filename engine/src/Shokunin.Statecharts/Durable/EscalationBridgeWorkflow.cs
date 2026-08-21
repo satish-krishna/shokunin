@@ -49,6 +49,11 @@ public static class EscalationBridgeWorkflow
             Id = 0,
             Name = "Wait",
             ExternalId = "Wait",
+            // Task 10: hand-built steps must set an explicit ErrorBehavior or fall into workflow-core's
+            // default of uncapped Retry (ADR-0009's trap) -- mirrors every loader-built shape's own
+            // Terminate choice (e.g. WaitForStrategy). EventWaitStep only ever throws on a Data-shape
+            // bug (ADR-0003's JObject contract violated), never a transient condition worth retrying.
+            ErrorBehavior = WorkflowErrorHandling.Terminate,
             Outcomes = new List<IStepOutcome>
             {
                 new ValueOutcome
@@ -74,6 +79,11 @@ public static class EscalationBridgeWorkflow
             Id = 1,
             Name = "Dispatch",
             ExternalId = "Dispatch",
+            // Task 10: same reasoning as `wait` above -- Terminate, not workflow-core's uncapped
+            // default Retry. A failure here (a malformed landed payload, or Dispatch/ApplyTransitionStep
+            // itself throwing downstream) should end this timer-fired instance cleanly; it must never
+            // spin forever re-calling IStatechartDispatcher.Dispatch.
+            ErrorBehavior = WorkflowErrorHandling.Terminate,
         };
 
         definition.Steps.Add(wait);
