@@ -190,7 +190,7 @@ public class TransitionCrashRecoveryTests : IClassFixture<PostgresFixture>
     private static EfEntityStore OpenStandaloneStore(string connectionString)
     {
         var options = new DbContextOptionsBuilder<StatechartDbContext>().UseNpgsql(connectionString).Options;
-        return new EfEntityStore(new StatechartDbContext(options));
+        return new EfEntityStore(new StatechartDbContext(options), new NpgsqlUniqueViolationClassifier());
     }
 
     [Fact]

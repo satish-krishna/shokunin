@@ -160,7 +160,8 @@ public class ConcurrentEventsSerializeTests : IClassFixture<PostgresFixture>
         // write is fenced or committed.
         services.AddSingleton(gate);
         services.AddScoped<IEntityStore>(sp => new RacingEntityStore(
-            new EfEntityStore(sp.GetRequiredService<StatechartDbContext>()), sp.GetRequiredService<RacingGate>()));
+            new EfEntityStore(sp.GetRequiredService<StatechartDbContext>(), new NpgsqlUniqueViolationClassifier()),
+            sp.GetRequiredService<RacingGate>()));
 
         // ValidateScopes: true -- proves IEntityStore is resolved through a fresh scope inside each
         // step (not captured as a singleton), since EfEntityStore/StatechartDbContext are Scoped.

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Microsoft.EntityFrameworkCore;
@@ -34,7 +35,7 @@ namespace Shokunin.Persistence.EntityFramework;
 /// Postgres itself guarantees only one of two concurrent conditional updates against the same row can
 /// match, exactly mirroring <c>MongoEntityStore</c>'s filtered <c>ReplaceOne</c>.
 /// </remarks>
-public sealed class EfEntityStore(StatechartDbContext db) : IEntityStore
+public sealed class EfEntityStore(StatechartDbContext db, IUniqueViolationClassifier uniqueViolations) : IEntityStore
 {
     public EntityInstance? Load(string id)
     {
@@ -44,12 +45,25 @@ public sealed class EfEntityStore(StatechartDbContext db) : IEntityStore
 
     public void Create(EntityInstance entity)
     {
+        // The Any()-then-Add pre-check still maps a SEQUENTIAL duplicate cleanly (one insert commits,
+        // then a later caller's Any() observes the row). A genuinely CONCURRENT duplicate — both callers
+        // observe "no row" before either insert lands — slips past that check and surfaces as a unique
+        // violation on SaveChanges; the classifier maps it to the same ConcurrencyException the
+        // sequential path throws, matching MongoEntityStore.Create's own duplicate-key mapping.
         if (db.Entities.AsNoTracking().Any(e => e.Id == entity.Id))
         {
             throw new ConcurrencyException($"Entity '{entity.Id}' already exists.");
         }
+
         db.Entities.Add(ToRow(entity));
-        db.SaveChanges();
+        try
+        {
+            db.SaveChanges();
+        }
+        catch (Exception ex) when (uniqueViolations.IsUniqueViolation(ex))
+        {
+            throw new ConcurrencyException($"Entity '{entity.Id}' already exists.");
+        }
     }
 
     public void Save(EntityInstance entity)

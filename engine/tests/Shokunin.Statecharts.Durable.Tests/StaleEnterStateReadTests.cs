@@ -178,7 +178,8 @@ public class StaleEnterStateReadTests : IClassFixture<PostgresFixture>, IClassFi
 
         services.AddSingleton(gate);
         services.AddScoped<IEntityStore>(sp => new StaleReadEntityStore(
-            new EfEntityStore(sp.GetRequiredService<StatechartDbContext>()), sp.GetRequiredService<StaleReadGate>()));
+            new EfEntityStore(sp.GetRequiredService<StatechartDbContext>(), new NpgsqlUniqueViolationClassifier()),
+            sp.GetRequiredService<StaleReadGate>()));
 
         services.AddTransient<ApplyTransitionStep>();
         services.AddTransient<EnterStateStep>();
