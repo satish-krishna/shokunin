@@ -11,6 +11,7 @@ using Shokunin.Statecharts.Definition;
 using Shokunin.Statecharts.Durable;
 using Shokunin.Statecharts.Runtime;
 using Shokunin.Workflows.Binding;
+using Shokunin.Workflows.Steps;
 using WorkflowCore.Interface;
 using Xunit;
 
@@ -81,6 +82,15 @@ public class DispatcherLifecycleTests : IClassFixture<PostgresFixture>
         services.AddTransient<ApplyTransitionStep>();
         services.AddTransient<EnterStateStep>();
 
+        // Task 7: the fixture's "deploy" state now declares a deadline, so EnterStateStep arms
+        // EscalationTimerWorkflow + EscalationBridgeWorkflow on every entry to "deploy" in this
+        // suite's full-lifecycle walk. Both DI-dependent step types they reference (PublishEventStep,
+        // EscalationDispatchStep) need the same explicit registration as above, or the same silent
+        // stall risk applies -- and both workflow definitions must be registered or StartWorkflow
+        // throws for an unknown id.
+        services.AddTransient<PublishEventStep>();
+        services.AddTransient<EscalationDispatchStep>();
+
         // ValidateScopes: true -- proves IEntityStore is resolved through a fresh scope inside each
         // step and inside the dispatcher (not captured as a singleton).
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
@@ -109,6 +119,8 @@ public class DispatcherLifecycleTests : IClassFixture<PostgresFixture>
         var dispatcher = provider.GetRequiredService<IStatechartDispatcher>();
 
         registry.RegisterWorkflow(TransitionWorkflow.Build());
+        registry.RegisterWorkflow(EscalationTimerWorkflow.Build());
+        registry.RegisterWorkflow(EscalationBridgeWorkflow.Build());
 
         host.Start();
         try

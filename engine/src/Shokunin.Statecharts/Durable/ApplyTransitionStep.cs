@@ -21,7 +21,7 @@ namespace Shokunin.Statecharts.Durable;
 /// </summary>
 /// <remarks>
 /// The <c>seq</c> fence on the single <c>Save</c> call is the ONLY concurrency backstop here. This
-/// step deliberately does NOT re-check <see cref="StateEventInput.ArmedSeq"/> against anything --
+/// step deliberately does NOT re-check <see cref="StateEventInput.PostWriteSeq"/> against anything --
 /// the epoch gate that decides whether a transition should even be attempted lives in Task 6's
 /// dispatcher (single home for that check, per the plan). If the entity moved between the
 /// dispatcher's gate check and this write, the fenced <c>Save</c> throws
@@ -71,8 +71,8 @@ public sealed class ApplyTransitionStep : StepBodyAsync
         if (transition is null)
         {
             // Unhandled event: no-op, no write -- mirrors StatechartRuntime.Drain's `continue`.
-            // Leave ArmedSeq unset so EnterStateStep also no-ops (nothing was entered).
-            input.ArmedSeq = null;
+            // Leave PostWriteSeq unset so EnterStateStep also no-ops (nothing was entered).
+            input.PostWriteSeq = null;
             return Task.FromResult(ExecutionResult.Next());
         }
 
@@ -97,7 +97,7 @@ public sealed class ApplyTransitionStep : StepBodyAsync
 
         // The NEW seq (post-advance) for EnterStateStep's hand-off -- the store advances to Seq+1
         // on a successful Save (IEntityStore.Save's documented contract).
-        input.ArmedSeq = entity.Seq + 1;
+        input.PostWriteSeq = entity.Seq + 1;
 
         return Task.FromResult(ExecutionResult.Next());
     }

@@ -1,6 +1,7 @@
 using System;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
+using Newtonsoft.Json.Linq;
 using Shokunin.Statecharts.Definition;
 using Shokunin.Statecharts.Runtime;
 using WorkflowCore.Interface;
@@ -21,12 +22,15 @@ public sealed class EnterStateStep : StepBodyAsync
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly StatechartDefinition _def;
     private readonly IActivityLauncher _launcher;
+    private readonly IWorkflowHost _host;
 
-    public EnterStateStep(IServiceScopeFactory scopeFactory, StatechartDefinition def, IActivityLauncher launcher)
+    public EnterStateStep(
+        IServiceScopeFactory scopeFactory, StatechartDefinition def, IActivityLauncher launcher, IWorkflowHost host)
     {
         _scopeFactory = scopeFactory;
         _def = def;
         _launcher = launcher;
+        _host = host;
     }
 
     public override async Task<ExecutionResult> RunAsync(IStepExecutionContext ctx)
@@ -34,7 +38,7 @@ public sealed class EnterStateStep : StepBodyAsync
         var input = (StateEventInput)ctx.Workflow.Data;
 
         // ApplyTransitionStep no-op'd (unhandled event, no write) -- nothing was entered.
-        if (input.ArmedSeq is null)
+        if (input.PostWriteSeq is null)
             return ExecutionResult.Next();
 
         using var scope = _scopeFactory.CreateScope();
@@ -48,10 +52,38 @@ public sealed class EnterStateStep : StepBodyAsync
         if (!target.Terminal && target.Activity is not null)
             await _launcher.Launch(target.Activity, entity).ConfigureAwait(false);
 
-        // TODO(Task 7): if the target state declares a deadline (StateDefinition does not yet carry
-        // a Deadline field -- Task 7 adds it), arm the escalation timer here, e.g.:
-        //   await _host.StartWorkflow("escalation-timer", new EscalationTimerInput { ... });
-        // This is the arming call site the escalation-timer plan hooks into; not built here.
+        // Task 7 (ADR-0019): a non-terminal target that declares a deadline arms an escalation
+        // timer racing the decision. The timer (delay->publishEvent, generic, entity-agnostic) and
+        // its bridge (waitFor->Dispatch, the ONLY entity-aware step in the composition) are two
+        // SEPARATE workflow instances, started here together -- see EscalationTimerWorkflow's and
+        // EscalationBridgeWorkflow's own remarks for why. The bridge is started first purely as a
+        // hygiene ordering choice (EventWaitStep's DateTime.MinValue effective date makes either
+        // order correct -- see EscalationBridgeWorkflow's remarks).
+        if (!target.Terminal && target.Deadline is not null)
+        {
+            // input.PostWriteSeq (renamed from ArmedSeq, a Task 6 review finding -- it collided in
+            // name, not meaning, with StateEvent.ArmedSeq's inbound epoch-gate field) is the ENTRY
+            // epoch: the entity's seq immediately after this transition's write. A later real
+            // transition advances seq past it, which is exactly what lets the dispatcher's epoch
+            // gate (Task 6) drop this timer's fire as a no-op if it arrives late.
+            var armedSeq = input.PostWriteSeq!.Value;
+
+            await _host.StartWorkflow(EscalationBridgeWorkflow.Id, new JObject
+            {
+                ["entityId"] = input.EntityId,
+            }).ConfigureAwait(false);
+
+            await _host.StartWorkflow(EscalationTimerWorkflow.Id, new JObject
+            {
+                ["after"] = target.Deadline.After,
+                ["entityId"] = input.EntityId,
+                ["timeoutPayload"] = new JObject
+                {
+                    ["type"] = target.Deadline.Emit,
+                    ["armedSeq"] = armedSeq,
+                },
+            }).ConfigureAwait(false);
+        }
 
         return ExecutionResult.Next();
     }

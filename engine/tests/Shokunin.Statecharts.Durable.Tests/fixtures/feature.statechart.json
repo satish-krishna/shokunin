@@ -20,6 +20,7 @@
     "test":   { "activity": "test-wf",
                 "on": { "test.passed": [ { "to": "deploy" } ], "test.failed": [ { "to": "build" } ] } },
     "deploy": { "activity": "deploy-wf",
+                "deadline": { "after": "00:02:00", "emit": "deploy.timed-out" },
                 "on": {
                   "deploy.succeeded": [ { "to": "done" } ],
                   "deploy.timed-out": [ { "to": "build" } ]

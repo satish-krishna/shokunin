@@ -26,10 +26,18 @@ public sealed class StateEventInput
 
     /// <summary>
     /// Written by <see cref="ApplyTransitionStep"/>, read by <see cref="EnterStateStep"/>: the
-    /// entity's new <c>Seq</c> after the single fenced write. Left <c>null</c> when
-    /// <c>TransitionResolver.Resolve</c> found no matching transition (unhandled event, no write) --
-    /// <see cref="EnterStateStep"/> treats a null <see cref="ArmedSeq"/> as "nothing to enter" and
-    /// no-ops.
+    /// entity's new <c>Seq</c> after the single fenced write -- the POST-WRITE seq, i.e. the entry
+    /// epoch <see cref="EnterStateStep"/> stamps onto an armed escalation timer's payload (Task 7).
+    /// Left <c>null</c> when <c>TransitionResolver.Resolve</c> found no matching transition
+    /// (unhandled event, no write) -- <see cref="EnterStateStep"/> treats a null
+    /// <see cref="PostWriteSeq"/> as "nothing to enter" and no-ops.
     /// </summary>
-    public long? ArmedSeq { get; set; }
+    /// <remarks>
+    /// Named <c>PostWriteSeq</c>, NOT <c>ArmedSeq</c>, to avoid colliding in name (not meaning) with
+    /// <see cref="Shokunin.Statecharts.Runtime.StateEvent.ArmedSeq"/> -- that field is the INBOUND
+    /// epoch-gate check on a timeout event (Task 6's dispatcher), the opposite direction of this
+    /// apply-&gt;enter hand-off. A Task 6 review caught the two same-named-different-meaning fields as
+    /// a trap; this one was renamed, <c>StateEvent.ArmedSeq</c> was left as-is.
+    /// </remarks>
+    public long? PostWriteSeq { get; set; }
 }
