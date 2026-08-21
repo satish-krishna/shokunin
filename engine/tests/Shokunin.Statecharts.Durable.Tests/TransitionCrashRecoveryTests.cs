@@ -10,6 +10,7 @@ using Shokunin.Persistence.EntityFramework;
 using Shokunin.Persistence.Postgres;
 using Shokunin.Statecharts.Definition;
 using Shokunin.Statecharts.Durable;
+using Shokunin.Statecharts.Locking;
 using Shokunin.Statecharts.Runtime;
 using Shokunin.Workflows.Binding;
 using Shokunin.Workflows.ErrorHandling;
@@ -61,6 +62,24 @@ namespace Shokunin.Statecharts.Durable.Tests;
 /// that actually publishes. If the split-step boundary were wrong and <see cref="ApplyTransitionStep"/>
 /// re-ran too, the entity would show <c>seq == 2</c>/two log entries (double-apply) instead of the
 /// single hop asserted below.
+/// </para>
+/// <para>
+/// <b>Task 5 of Plan 3 (statechart-plan3-per-entity-lock).</b> <c>StatechartDispatcher.Dispatch</c>
+/// no longer fire-and-forgets <c>StartWorkflow</c> -- it acquires a per-entity <see cref="IEntityLock"/>
+/// and runs the transition SYNCHRONOUSLY to completion on the calling thread via
+/// <c>ISyncWorkflowRunner.RunWorkflowSync(persistSate: true)</c> (Plan 3 Tasks 2-4). This gate
+/// re-proves the SAME crash-recovery guarantee through that new path:
+/// <see cref="Dispatch_driven_transition_recovers_without_double_apply_or_dropped_activity_after_a_host_restart_mid_transition"/>
+/// drives the crash-forcing transition through <c>dispatcher.Dispatch</c> (called un-awaited, since
+/// it now blocks the calling thread) instead of <c>host.StartWorkflow</c>, using the exact same
+/// <see cref="BlockingActivityLauncher"/>/abandon-host1/fresh-host2 technique documented above. host1
+/// uses <see cref="InMemoryEntityLock"/>, not the real Redis lock: the lock's job here is only to let
+/// <c>Dispatch</c> construct at all (it is a required dependency), never contention -- there is no
+/// second dispatch racing this one -- and an in-process lock means host1's held lease simply vanishes
+/// with the abandoned process, with no Redis TTL (30s) for host2 to wait out before it could do
+/// anything that needed the lock. host2 needs no lock or dispatcher at all: recovery here, exactly as
+/// in the original case, is workflow-core's OWN poll loop resuming the persisted, stalled
+/// <c>EnterState</c> pointer -- never a second call through <c>Dispatch</c>.
 /// </para>
 /// </remarks>
 public class TransitionCrashRecoveryTests : IClassFixture<PostgresFixture>
@@ -124,7 +143,8 @@ public class TransitionCrashRecoveryTests : IClassFixture<PostgresFixture>
     // ------------------------------------------------------------------------------------------
 
     private static ServiceProvider BuildHost(
-        string connectionString, StatechartDefinition def, IPathBinder binder, Action<IServiceCollection> registerLauncher)
+        string connectionString, StatechartDefinition def, IPathBinder binder, Action<IServiceCollection> registerLauncher,
+        bool wireDispatcher = false)
     {
         var services = new ServiceCollection();
         services.AddLogging();
@@ -150,6 +170,16 @@ public class TransitionCrashRecoveryTests : IClassFixture<PostgresFixture>
 
         services.AddTransient<ApplyTransitionStep>();
         services.AddTransient<EnterStateStep>();
+
+        // Task 5 (Plan 3): the dispatcher-driven crash case drives the transition through
+        // StatechartDispatcher.Dispatch, which now requires an IEntityLock and runs synchronously via
+        // ISyncWorkflowRunner. See this class's remarks for why InMemoryEntityLock (not the real Redis
+        // lock) is the right choice here -- contention is not what this test is about.
+        if (wireDispatcher)
+        {
+            services.AddSingleton<IEntityLock, InMemoryEntityLock>();
+            services.AddSingleton<IStatechartDispatcher, StatechartDispatcher>();
+        }
 
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
     }
@@ -284,6 +314,151 @@ public class TransitionCrashRecoveryTests : IClassFixture<PostgresFixture>
             // log entry for the hop -- no double-apply from ApplyTransitionStep re-running, no lost
             // log entry (already proven between-hosts above; re-asserted here to prove recovery did
             // not disturb it either).
+            using var pollScope = provider2.CreateScope();
+            var store = pollScope.ServiceProvider.GetRequiredService<IEntityStore>();
+            var loaded = store.Load("f1");
+            var log = store.Log("f1");
+
+            loaded.Should().NotBeNull();
+            loaded!.State.Should().Be("build");
+            loaded.Status.Should().Be(EntityStatus.InProgress);
+            loaded.Seq.Should().Be(1);
+
+            log.Should().ContainSingle(r =>
+                r.From == "plan" && r.Event == "prd.approved" && r.To == "build" && r.By == "user:pm");
+        }
+        finally
+        {
+            host2.Stop();
+        }
+    }
+
+    /// <summary>
+    /// Task 5 of Plan 3 (statechart-plan3-per-entity-lock) -- re-proves the SAME crash-recovery
+    /// guarantee as the test above, but through <see cref="StatechartDispatcher.Dispatch"/> (the
+    /// dispatcher now runs the transition SYNCHRONOUSLY, under a per-entity <see cref="IEntityLock"/>,
+    /// via <c>ISyncWorkflowRunner.RunWorkflowSync(persistSate: true)</c>, instead of the old
+    /// fire-and-forget <c>host.StartWorkflow</c>). The mid-transition window is landed exactly the
+    /// same way: <see cref="BlockingActivityLauncher"/> signals the instant <c>EnterStateStep</c>
+    /// calls <c>Launch</c> (proof <c>ApplyTransitionStep</c>'s own pointer already committed) and then
+    /// blocks forever, so the synchronous run -- and the <c>Dispatch</c> call driving it -- never
+    /// returns. Because <c>Dispatch</c> now blocks the calling thread for the run's whole duration,
+    /// it is invoked WITHOUT awaiting (a detached call, exactly like <c>DoubleLaunchSerializeTests</c>'
+    /// and <c>StaleEnterStateReadTests</c>' own un-awaited dispatches) so the test thread is free to
+    /// wait on the launcher's signal instead. host1 is then abandoned exactly as before -- never
+    /// <c>Stop()</c>ed, its in-flight <c>Dispatch</c> Task never awaited or observed again -- and host2
+    /// is a fresh host/DI container on the SAME Postgres database, with NO dispatcher or lock at all:
+    /// recovery is workflow-core's own poll loop resuming the persisted, stalled <c>EnterState</c>
+    /// pointer, not a second <c>Dispatch</c> call. See this class's remarks for why host1 uses
+    /// <see cref="InMemoryEntityLock"/> rather than the real Redis lock.
+    /// </summary>
+    [Fact]
+    public async Task Dispatch_driven_transition_recovers_without_double_apply_or_dropped_activity_after_a_host_restart_mid_transition()
+    {
+        var connectionString = TestDb.NewIsolatedConnectionString(_fixture.ConnectionString);
+
+        var loader = new StatechartLoader();
+        var json = File.ReadAllText(Path.Combine("fixtures", "feature.statechart.json"));
+        var def = loader.Load(json);
+        var binder = new BinderRegistry().Resolve("jmespath");
+
+        // --- host1: same crash-forcing shape as the test above, but the transition is driven through
+        // StatechartDispatcher.Dispatch (wireDispatcher: true) rather than host1.StartWorkflow
+        // directly. DELIBERATELY NOT wrapped in `using`; host1.Stop() is DELIBERATELY never called --
+        // see the class remarks / the test above for why that is the faithful shape of a process
+        // crash, not a bug to route around. ---
+        var provider1 = BuildHost(
+            connectionString, def, binder, s => s.AddSingleton<IActivityLauncher, BlockingActivityLauncher>(),
+            wireDispatcher: true);
+
+        using (var schemaScope = provider1.CreateScope())
+        {
+            var db = schemaScope.ServiceProvider.GetRequiredService<StatechartDbContext>();
+            db.Database.EnsureCreated();
+        }
+
+        using (var seedScope = provider1.CreateScope())
+        {
+            var store = seedScope.ServiceProvider.GetRequiredService<IEntityStore>();
+            store.Create(new EntityInstance
+            {
+                Id = "f1",
+                EntityType = "feature",
+                State = "plan",
+                Status = EntityStatus.WaitingOnHuman,
+                Data = new JObject { ["title"] = "Some feature", ["riskLevel"] = "high" },
+                Seq = 0,
+            });
+        }
+
+        var host1 = provider1.GetRequiredService<IWorkflowHost>();
+        var registry1 = provider1.GetRequiredService<IWorkflowRegistry>();
+        var enforcer1 = provider1.GetRequiredService<StepErrorPolicyEnforcer>();
+        var dispatcher1 = provider1.GetRequiredService<IStatechartDispatcher>();
+        var blockingLauncher = (BlockingActivityLauncher)provider1.GetRequiredService<IActivityLauncher>();
+
+        registry1.RegisterWorkflow(TransitionWorkflow.Build());
+
+        host1.OnStepError += enforcer1.Handle;
+        host1.Start();
+
+        // Un-awaited: Dispatch now acquires the per-entity lock and runs the transition to completion
+        // SYNCHRONOUSLY on whatever thread calls it -- awaiting here would block the test thread on
+        // BlockingActivityLauncher's never-completing gate right along with it. The returned Task is
+        // deliberately never awaited or observed again -- it is abandoned along with host1/provider1.
+        var d1 = dispatcher1.Dispatch("f1", new StateEvent("prd.approved", By: "user:pm"));
+
+        // Pin the crash point: identical wait to the test above -- EnterStateStep has entered Launch
+        // (ApplyTransitionStep's pointer already committed) but has not yet published anything. host1
+        // is abandoned right here.
+        await blockingLauncher.LaunchEntered.WaitAsync(TimeSpan.FromSeconds(20));
+
+        // --- Between hosts: the atomic write+log already landed exactly once, with no host alive at
+        // all -- identical check to the test above. ---
+        {
+            var standaloneStore = OpenStandaloneStore(connectionString);
+            var afterCrash = standaloneStore.Load("f1");
+            var logAfterCrash = standaloneStore.Log("f1");
+
+            afterCrash.Should().NotBeNull();
+            afterCrash!.State.Should().Be("build");
+            afterCrash.Seq.Should().Be(1);
+            logAfterCrash.Should().ContainSingle(r =>
+                r.From == "plan" && r.Event == "prd.approved" && r.To == "build" && r.By == "user:pm");
+        }
+
+        // --- host2: a FRESH host/DI-container on the SAME Postgres database. NO dispatcher, NO lock
+        // registered at all -- recovery here is purely workflow-core's own poll loop resuming the
+        // stalled EnterState pointer, never a second Dispatch call. ---
+        using var provider2 = BuildHost(
+            connectionString, def, binder, s => s.AddSingleton<IActivityLauncher, ScriptedActivityLauncher>());
+
+        var host2 = provider2.GetRequiredService<IWorkflowHost>();
+        var registry2 = provider2.GetRequiredService<IWorkflowRegistry>();
+        var persistence2 = provider2.GetRequiredService<IPersistenceProvider>();
+        var loaderSvc2 = provider2.GetRequiredService<ShokuninDefinitionLoader>();
+        var enforcer2 = provider2.GetRequiredService<StepErrorPolicyEnforcer>();
+
+        registry2.RegisterWorkflow(loaderSvc2.Load(ActivityLaunchObserverJson));
+        registry2.RegisterWorkflow(TransitionWorkflow.Build());
+
+        host2.OnStepError += enforcer2.Handle;
+        host2.Start();
+        try
+        {
+            // Park the observer FIRST, before host2's poll loop has any chance to resume the stalled
+            // instance and publish.
+            var observerId = await host2.StartWorkflow("activity-launch-observer", new JObject());
+
+            // The activity is launched exactly once on recovery -- observed via the scripted
+            // launcher's published outcome landing on the parked observer, not an internal counter.
+            var observed = await Poll.UntilComplete(persistence2, observerId, TimeSpan.FromSeconds(20));
+            observed.Status.Should().Be(WorkflowStatus.Complete);
+            ((JObject)observed.Data)["observed"]!["activityId"]!.Value<string>().Should().Be("build-wf");
+
+            // The entity is in the target state EXACTLY ONCE: seq advanced by exactly one hop, ONE
+            // log entry for the hop -- no double-apply from ApplyTransitionStep re-running under the
+            // NEW dispatcher path, no lost log entry.
             using var pollScope = provider2.CreateScope();
             var store = pollScope.ServiceProvider.GetRequiredService<IEntityStore>();
             var loaded = store.Load("f1");
