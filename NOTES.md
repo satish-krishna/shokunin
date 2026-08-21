@@ -2,7 +2,7 @@
 
 Shokunin.Workflows is a schema-driven orchestration engine library built on **unmodified workflow-core 3.14.0** (no fork — every customization goes through public extension points). It replaces `WorkflowCore.DSL` with a custom JSON-to-`WorkflowDefinition` loader in which the workflow data is a Newtonsoft `JObject` and every step binds typed DTOs over it through declared JSON schemas and path expressions.
 
-The load-bearing decisions are recorded as ADRs in `docs/adr/` (0000-0009); the format is specified in `docs/format.md`.
+The load-bearing decisions are recorded as ADRs in `docs/adr/` (0000-0021); the format is specified in `docs/format.md`.
 
 ## What v1 proves (all on unmodified workflow-core, no fork)
 
