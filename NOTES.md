@@ -17,15 +17,7 @@ The load-bearing decisions are recorded as ADRs in `docs/adr/` (0000-0009); the 
 
 ## Dev-running the deployable host
 
-The deployable composition root, `service/src/Shokunin.Host`, selects Postgres explicitly
-(ADR-0021) and reads `Workflows:ConnectionString` eagerly at startup. For a local dev loop:
-`docker compose up -d` (repo-root `docker-compose.yml`) starts a `postgres:16-alpine` container
-that `service/src/Shokunin.Host/appsettings.Development.json` is already wired to, then
-`dotnet run --project service/src/Shokunin.Host`. See the root `README.md`'s "Running the
-deployable service (dev)" section for the full sequence. This does not affect the test suite: the
-integration tests' `SkeletonAppFactory` sets `Workflows__ConnectionString` via environment
-variables pointing at its own ephemeral Testcontainers Postgres, which overrides
-`appsettings.Development.json`.
+The deployable composition root, `service/src/Shokunin.Host`, selects Postgres explicitly (ADR-0021) and reads `Workflows:ConnectionString` eagerly at startup. For a local dev loop: `docker compose up -d` (repo-root `docker-compose.yml`) starts a `postgres:16-alpine` container that `service/src/Shokunin.Host/appsettings.Development.json` is already wired to, then `dotnet run --project service/src/Shokunin.Host`. See the root `README.md`'s "Running the deployable service (dev)" section for the full sequence. This does not affect the test suite: the integration tests' `SkeletonAppFactory` sets `Workflows__ConnectionString` via environment variables pointing at its own ephemeral Testcontainers Postgres, which overrides `appsettings.Development.json`.
 
 ## Host integration — what a consuming host MUST register and wire
 
