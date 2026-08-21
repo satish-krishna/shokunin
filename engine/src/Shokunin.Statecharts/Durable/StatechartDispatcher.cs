@@ -27,6 +27,20 @@ public sealed class StatechartDispatcher : IStatechartDispatcher
     public StatechartDispatcher(
         IWorkflowHost host, IServiceScopeFactory scopeFactory, StatechartDefinition def, Func<DateTimeOffset> clock)
     {
+        // Fail fast at host boot: the durable path cannot launch an initial state's activity (Create
+        // writes the entity InProgress and returns without launching it -- see Create's own note), so
+        // such an entity would sit InProgress forever with no running work. Reject it loudly here
+        // rather than silently stall at runtime. NOT a load-time check: Plan 1's in-memory
+        // StatechartRuntime.Create DOES launch an initial activity, so this shape is valid there --
+        // rejecting it in the shared StatechartLoader would break a real in-memory capability.
+        var initial = def.States[def.Initial];
+        if (!initial.Terminal && initial.Activity is not null)
+            throw new NotSupportedException(
+                $"The durable dispatcher cannot launch an initial state's activity: initial state " +
+                $"'{def.Initial}' declares activity '{initial.Activity}'. Model the kickoff as a " +
+                "transition out of an activity-less initial state until the durable path grows a real " +
+                "initial-activity launch (Plan 1's in-memory runtime does launch it).");
+
         _host = host;
         _scopeFactory = scopeFactory;
         _def = def;

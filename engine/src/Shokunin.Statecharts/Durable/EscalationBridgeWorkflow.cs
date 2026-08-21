@@ -68,7 +68,7 @@ public static class EscalationBridgeWorkflow
             (Expression<Func<object, string>>)(_ => EscalationTimerWorkflow.FiredEventName),
             (Expression<Func<EventWaitStep, string>>)(s => s.EventName)));
         wait.Inputs.Add(new MemberMapParameter(
-            (Expression<Func<object, string>>)(data => EscalationTimerWorkflow.ReadEntityId(data)),
+            (Expression<Func<object, string>>)(data => EscalationTimerWorkflow.ReadCorrelationKey(data)),
             (Expression<Func<EventWaitStep, string>>)(s => s.EventKey)));
         wait.Inputs.Add(new MemberMapParameter(
             (Expression<Func<object, string>>)(_ => "$.landed"),

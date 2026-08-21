@@ -1,0 +1,144 @@
+using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
+using Newtonsoft.Json.Linq;
+using Shokunin.Persistence.EntityFramework;
+using Shokunin.Persistence.Postgres;
+using Shokunin.Statecharts.Definition;
+using Shokunin.Statecharts.Runtime;
+using Shokunin.Workflows.Binding;
+using Shokunin.Workflows.Steps;
+using WorkflowCore.Interface;
+using Xunit;
+
+namespace Shokunin.Statecharts.Durable.Tests;
+
+/// <summary>
+/// Regression for the escalation cross-wiring defect (code-review finding on PR #15): the escalation
+/// timer's publish and the bridge's wait were correlated on the entity id ALONE, under one CONSTANT
+/// <see cref="EscalationTimerWorkflow.FiredEventName"/>. When one entity has two live deadline
+/// bridges at once -- it entered a deadline state, left it via a decision (nothing cancels the first
+/// timer/bridge), then entered a SECOND deadline state -- the first timer's fire wakes BOTH bridges
+/// (workflow-core delivers a published event to every subscription matching name+key). Both dispatch,
+/// both are epoch-gated out, and both bridges COMPLETE. The second, still-valid deadline then has no
+/// parked subscriber left and is silently lost.
+/// </summary>
+/// <remarks>
+/// This needs no concurrency -- it is a plain sequential walk through two deadline states, which for
+/// any real lifecycle is the normal case. The fix keys the timer/bridge correlation on
+/// (entityId, armedSeq) so each timer wakes only its own bridge.
+/// </remarks>
+public class EscalationMultiDeadlineTests : IClassFixture<PostgresFixture>
+{
+    private readonly PostgresFixture _fixture;
+
+    public EscalationMultiDeadlineTests(PostgresFixture fixture)
+    {
+        _fixture = fixture;
+    }
+
+    // No state in the two-deadline fixture declares an activity: the walk is driven purely by the
+    // two events this test dispatches plus the two escalation timers, so the launcher is never called.
+    private sealed class NoopLauncher : IActivityLauncher
+    {
+        public Task Launch(string activityId, EntityInstance entity) => Task.CompletedTask;
+    }
+
+    private static ServiceProvider BuildHost(string connectionString, StatechartDefinition def, IPathBinder binder)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddPostgresPersistence(connectionString, pollInterval: TimeSpan.FromMilliseconds(250));
+
+        services.AddSingleton(def);
+        services.AddSingleton(binder);
+        services.AddSingleton(new TransitionResolver(binder));
+        services.AddSingleton(new DataSchemaValidator(def.DataSchema));
+        services.AddSingleton<Func<DateTimeOffset>>(() => DateTimeOffset.UtcNow);
+        services.AddSingleton<IActivityLauncher, NoopLauncher>();
+        services.AddSingleton<IStatechartDispatcher, StatechartDispatcher>();
+
+        services.AddTransient<ApplyTransitionStep>();
+        services.AddTransient<EnterStateStep>();
+        services.AddTransient<PublishEventStep>();
+        services.AddTransient<EscalationDispatchStep>();
+
+        return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+    }
+
+    [Fact]
+    public async Task Second_deadline_fires_when_an_entity_passes_through_two_deadline_states()
+    {
+        var connectionString = TestDb.NewIsolatedConnectionString(_fixture.ConnectionString);
+
+        var loader = new StatechartLoader();
+        var json = File.ReadAllText(Path.Combine("fixtures", "two-deadline.statechart.json"));
+        var def = loader.Load(json);
+        var binder = new BinderRegistry().Resolve("jmespath");
+
+        using var provider = BuildHost(connectionString, def, binder);
+
+        using (var schemaScope = provider.CreateScope())
+        {
+            var db = schemaScope.ServiceProvider.GetRequiredService<StatechartDbContext>();
+            db.Database.EnsureCreated();
+        }
+
+        var host = provider.GetRequiredService<IWorkflowHost>();
+        var registry = provider.GetRequiredService<IWorkflowRegistry>();
+        var dispatcher = provider.GetRequiredService<IStatechartDispatcher>();
+
+        registry.RegisterWorkflow(TransitionWorkflow.Build());
+        registry.RegisterWorkflow(EscalationTimerWorkflow.Build());
+        registry.RegisterWorkflow(EscalationBridgeWorkflow.Build());
+
+        host.Start();
+        try
+        {
+            await dispatcher.Create("w1", new JObject { ["name"] = "widget" });
+
+            // Dispatch is async (it queues a durable transition and returns), so each event must be
+            // observed to land before the next is sent -- otherwise alpha.done races ahead of go and
+            // is dropped as unhandled against the still-"start" entity.
+
+            // start -> alpha: arms alpha's 3s timer + bridge (armedSeq = 1).
+            await dispatcher.Dispatch("w1", new StateEvent("go"));
+            (await PollUntilState(provider, "w1", "alpha", TimeSpan.FromSeconds(10)))!
+                .State.Should().Be("alpha");
+
+            // alpha -> beta: arms beta's 6s timer + bridge (armedSeq = 2), well before alpha's 3s
+            // timer fires. Nothing cancels alpha's bridge on exit, so both bridges are now parked.
+            await dispatcher.Dispatch("w1", new StateEvent("alpha.done"));
+            (await PollUntilState(provider, "w1", "beta", TimeSpan.FromSeconds(10)))!
+                .State.Should().Be("beta");
+
+            // beta's deadline must fire and route beta -> escalated. With the entity-only correlation
+            // key, alpha's 3s timer wakes AND completes beta's bridge too (one published event reaches
+            // every subscription matching name+key), so beta's own timer fires into no parked
+            // subscriber and this deadline is silently lost -- the entity is stuck in beta.
+            var final = await PollUntilState(provider, "w1", "escalated", TimeSpan.FromSeconds(20));
+
+            final.Should().NotBeNull();
+            final!.State.Should().Be("escalated");
+        }
+        finally
+        {
+            host.Stop();
+        }
+    }
+
+    private static async Task<EntityInstance?> PollUntilState(
+        ServiceProvider provider, string id, string expected, TimeSpan timeout)
+    {
+        EntityInstance? loaded = null;
+        var deadline = DateTime.UtcNow + timeout;
+        while (DateTime.UtcNow < deadline)
+        {
+            using var scope = provider.CreateScope();
+            var store = scope.ServiceProvider.GetRequiredService<IEntityStore>();
+            loaded = store.Load(id);
+            if (loaded is not null && loaded.State == expected) return loaded;
+            await Task.Delay(200);
+        }
+        return loaded;
+    }
+}

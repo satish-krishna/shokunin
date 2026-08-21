@@ -99,7 +99,7 @@ public static class EscalationTimerWorkflow
             (Expression<Func<object, string>>)(_ => FiredEventName),
             (Expression<Func<PublishEventStep, string>>)(s => s.EventName)));
         fire.Inputs.Add(new MemberMapParameter(
-            (Expression<Func<object, string>>)(data => ReadEntityId(data)),
+            (Expression<Func<object, string>>)(data => ReadCorrelationKey(data)),
             (Expression<Func<PublishEventStep, string>>)(s => s.EventKey)));
         fire.Inputs.Add(new MemberMapParameter(
             (Expression<Func<object, string>>)(_ => "$.timeoutPayload"),
@@ -111,12 +111,22 @@ public static class EscalationTimerWorkflow
     }
 
     /// <summary>
-    /// Reads <c>entityId</c> out of the seeded <see cref="JObject"/> Data -- the correlation key both
-    /// this timer's publish and <see cref="EscalationBridgeWorkflow"/>'s wait use.
+    /// The workflow-core event KEY both this timer's publish and <see cref="EscalationBridgeWorkflow"/>'s
+    /// wait correlate on: the entity id AND the arming's entry epoch (<c>armedSeq</c>). Keying on the
+    /// entity alone lets one timer's fire wake every parked bridge for that entity (a published event
+    /// reaches every subscription matching name+key), which completes -- and so silently loses -- the
+    /// deadlines of the entity's other live deadline states. The epoch narrows each timer to its own bridge.
     /// </summary>
-    internal static string ReadEntityId(object data) =>
-        ((JObject)data)["entityId"]?.Value<string>()
-            ?? throw new InvalidOperationException("Escalation timer: 'entityId' is required.");
+    public static string CorrelationKey(string entityId, long armedSeq) => $"{entityId}:{armedSeq}";
+
+    /// <summary>
+    /// Reads the pre-computed <c>correlationKey</c> (see <see cref="CorrelationKey"/>) out of the
+    /// seeded <see cref="JObject"/> Data -- <see cref="EnterStateStep"/> stamps the same value onto
+    /// both the timer and its bridge so their publish/wait keys match.
+    /// </summary>
+    internal static string ReadCorrelationKey(object data) =>
+        ((JObject)data)["correlationKey"]?.Value<string>()
+            ?? throw new InvalidOperationException("Escalation timer: 'correlationKey' is required.");
 
     /// <summary>
     /// Coerces the seeded <c>after</c> field (a TimeSpan literal or an ISO-8601 duration, e.g.

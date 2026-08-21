@@ -68,15 +68,25 @@ public sealed class EnterStateStep : StepBodyAsync
             // gate (Task 6) drop this timer's fire as a no-op if it arrives late.
             var armedSeq = input.PostWriteSeq!.Value;
 
+            // The timer's publish and the bridge's wait correlate on (entityId, armedSeq), NOT the
+            // entity id alone: an entity can hold more than one live deadline bridge at once (it left
+            // one deadline state via a decision -- nothing cancels that state's timer/bridge -- and
+            // entered another). Keyed on the entity alone under one constant event name, a single
+            // timer's fire would wake AND complete EVERY parked bridge for the entity, silently losing
+            // the other states' still-valid deadlines. The entry epoch makes each timer wake only its
+            // own bridge.
+            var correlationKey = EscalationTimerWorkflow.CorrelationKey(input.EntityId, armedSeq);
+
             await _host.StartWorkflow(EscalationBridgeWorkflow.Id, new JObject
             {
                 ["entityId"] = input.EntityId,
+                ["correlationKey"] = correlationKey,
             }).ConfigureAwait(false);
 
             await _host.StartWorkflow(EscalationTimerWorkflow.Id, new JObject
             {
                 ["after"] = target.Deadline.After,
-                ["entityId"] = input.EntityId,
+                ["correlationKey"] = correlationKey,
                 ["timeoutPayload"] = new JObject
                 {
                     ["type"] = target.Deadline.Emit,
