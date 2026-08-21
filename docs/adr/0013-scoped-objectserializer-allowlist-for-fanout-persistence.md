@@ -31,3 +31,7 @@ Corollary discipline: **any new container that fans out (>1 `Child`) needs a Mon
 ## Enforced by
 
 A `parallel`-on-Mongo regression test: a two-branch `parallel` loaded through `Load(json)`, run on a Mongo host, must reach `Complete` with both branches' side effects in a *fresh* persistence read of `Data` — exercising the BSON write/read path the `ObjectSerializer` guards, not just process memory. It **fails** (instance stuck `Runnable`, never `Complete`) with the allow-list predicate reverted, confirming it exercises the fix rather than passing vacuously. The single-`Child` `delay`/`recur` Mongo durability tests (ADR-0012) stay green, confirming the widened predicate does not regress non-fan-out persistence.
+
+## 2026-08-20 note (persistence-provider rework, ADR-0021)
+
+This ADR is a Mongo-adapter fact, not an engine fact. The widened `ObjectSerializer` allow-list registration lives in `ScopedWorkflowDataSerialization.EnsureRegistered()` in `Shokunin.Persistence.Mongo`, not in the engine library. The EF/Postgres adapter needs no equivalent: `Shokunin.Persistence.Postgres.Tests/FanOutOnPostgresTests.cs` proves the same multi-`Children` `ControlPersistenceData` fan-out round-trip Task 6 closed against a real Postgres container, because EF's base provider stores `ControlPersistenceData` as a JSON string blob with no `ObjectSerializer`-style type allow-list in the path at all. See ADR-0021 for the full provider-adapter decision.

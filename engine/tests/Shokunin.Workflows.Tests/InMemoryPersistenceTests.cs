@@ -22,7 +22,7 @@ namespace Shokunin.Workflows.Tests;
 /// persistence test in this project (<see cref="LoaderLeafTests"/>, <see cref="SchemaStepTests"/>,
 /// etc.) runs against Mongo, so the in-memory path -- one of the two modes this engine ships -- was
 /// previously completely untested, and its JObject story is different: the scoped Bson serializer
-/// (<see cref="Persistence.ScopedWorkflowDataSerialization"/>, <see cref="Persistence.JObjectBsonSerializer"/>)
+/// (<c>Shokunin.Persistence.Mongo.ScopedWorkflowDataSerialization</c>, <c>Shokunin.Persistence.Mongo.JObjectBsonSerializer</c>)
 /// is MongoDB.Bson-specific and must NOT be invoked for a non-Mongo host, since its WALL guards would
 /// throw with no Mongo class map registered. This test deliberately never calls
 /// <c>ScopedWorkflowDataSerialization.EnsureRegistered()</c> -- it is Mongo-only machinery that has no

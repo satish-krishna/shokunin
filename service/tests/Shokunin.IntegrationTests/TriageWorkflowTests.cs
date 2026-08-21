@@ -1,15 +1,18 @@
 using System;
 using System.Net.Http.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using MongoDB.Driver;
 using Newtonsoft.Json.Linq;
 using Shokunin.IntegrationTests.Fakes;
 using Shokunin.Modules.Workflows.Domain;
 using Shokunin.Modules.Workflows.Infrastructure.Kata;
+using Shokunin.Modules.Workflows.Persistence.Postgres;
+using Shokunin.Persistence.EntityFramework;
 using WorkflowCore.Interface;
 using Xunit;
 
@@ -18,7 +21,7 @@ namespace Shokunin.IntegrationTests;
 /// <summary>
 /// End-to-end proof of the full slice-1 spine: <c>launch (kata-launch) -&gt; wait (parks on
 /// kata.done) -&gt; route (branch on severity) -&gt; record</c> (Task 9). Uses the real host, the real
-/// Mongo instance the factory spins up, and the publishing <see cref="FakeKataLauncher"/> (Task 7)
+/// Postgres (Testcontainers) instance the factory spins up, and the publishing <see cref="FakeKataLauncher"/> (Task 7)
 /// in place of the DI-registered <c>NotYetImplementedKataLauncher</c> stopgap (which throws --
 /// the real launcher is Task 10). Both branches (severity "high" -&gt; escalate,
 /// anything else -&gt; remediate, per <c>triage-workflow.json</c>'s "default") are exercised, and the
@@ -114,11 +117,12 @@ public class TriageWorkflowTests
 
             status.Should().Be("Complete");
 
-            // The proof: the durable TriageDecision landed in Mongo, read straight from the store.
-            var collection = new MongoClient(factory.ConnectionString)
-                .GetDatabase(factory.DatabaseName)
-                .GetCollection<TriageDecision>("triage_decisions");
-            var records = await (await collection.FindAsync(FilterDefinition<TriageDecision>.Empty)).ToListAsync();
+            // The proof: the durable TriageDecision landed in Postgres, read straight from the
+            // store (PgTriageDecisionStore) against a fresh DbContext pointed at the same
+            // connection string/database the host itself was booted against.
+            using var db = new StatechartDbContext(
+                new DbContextOptionsBuilder<StatechartDbContext>().UseNpgsql(factory.ConnectionString).Options);
+            var records = await new PgTriageDecisionStore(db).All(CancellationToken.None);
 
             // Exactly one decision recorded -- proves the branch ran exactly once (not both).
             records.Should().ContainSingle();

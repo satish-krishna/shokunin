@@ -5,5 +5,20 @@
     <ProjectReference Include="..\Shokunin.SharedKernel\Shokunin.SharedKernel.csproj" />
     <ProjectReference Include="..\Shokunin.Web\Shokunin.Web.csproj" />
     <ProjectReference Include="..\Shokunin.Modules.Workflows\Shokunin.Modules.Workflows.csproj" />
+    <!-- Task 8 (ADR-0021, persistence-provider-rework): the deployable's ONE selected provider.
+         Referenced directly and called explicitly from Program.cs (AddPostgresPersistence +
+         AddTriagePostgresPersistence), NOT auto-discovered via an IModule. Provider persistence
+         used to be wired through an auto-discovered Mongo IModule (ModuleDiscovery enumerates
+         every "Shokunin.Modules.*" assembly in the process's DependencyContext), but that shape
+         breaks the moment a second provider's persistence assembly is also in the graph: the
+         integration test project references BOTH providers' persistence assemblies (it needs both
+         for the direct-instantiation contract tests), so ModuleDiscovery would register BOTH
+         providers' persistence in one host process, two backends in one host, violating the
+         one-store invariant (ADR-0021). Explicit composition-root calls are structurally immune to
+         that: only the assemblies actually referenced here can ever be wired, and this project
+         references exactly one provider's persistence assemblies. See Program.cs for the
+         explicit registration calls and the eager-config read-order contract. -->
+    <ProjectReference Include="..\Shokunin.Modules.Workflows.Persistence.Postgres\Shokunin.Modules.Workflows.Persistence.Postgres.csproj" />
+    <ProjectReference Include="..\..\..\engine\src\Shokunin.Persistence.Postgres\Shokunin.Persistence.Postgres.csproj" />
   </ItemGroup>
 </Project>

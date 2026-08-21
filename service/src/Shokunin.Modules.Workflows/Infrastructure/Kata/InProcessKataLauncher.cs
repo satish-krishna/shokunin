@@ -33,8 +33,7 @@ namespace Shokunin.Modules.Workflows.Infrastructure.Kata;
 /// Public rather than internal: <c>InProcessKataLauncherTests</c> (a separate test assembly, no
 /// <c>InternalsVisibleTo</c> configured anywhere in this repo) registers this type directly into
 /// a hand-built, minimal in-memory host to prove the never-hang contract against a process that
-/// cannot be started, without pulling in the full <c>WorkflowsModule</c>/Mongo stack -- mirroring
-/// why <c>MongoToyRecordStore</c> is public.
+/// cannot be started, without pulling in the full <c>WorkflowsModule</c>/Mongo stack.
 /// </remarks>
 public sealed class InProcessKataLauncher : IKataLauncher
 {

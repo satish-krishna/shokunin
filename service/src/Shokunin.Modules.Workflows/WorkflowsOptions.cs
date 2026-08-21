@@ -5,6 +5,4 @@ public sealed class WorkflowsOptions
 {
     public string ConnectionString { get; set; } = "";
     public string DatabaseName { get; set; } = "shokunin";
-    /// <summary>The URL CallApiStep fetches. Stubbed in tests; a real endpoint in deployment.</summary>
-    public string ApiUrl { get; set; } = "";
 }

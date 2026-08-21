@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+    <PackageReference Include="FluentAssertions" />
+    <PackageReference Include="EphemeralMongo" />
+    <PackageReference Include="MongoDB.Driver" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Shokunin.Persistence.Mongo\Shokunin.Persistence.Mongo.csproj" />
+    <ProjectReference Include="..\Shokunin.Persistence.Contract.Tests\Shokunin.Persistence.Contract.Tests.csproj" />
+  </ItemGroup>
+
+  <!--
+    Task 4 (persistence-provider-rework): MongoEntityStoreTests runs the shared EntityStoreContractTests
+    suite against MongoEntityStore, each NewStore() call spinning up its own isolated database (via a
+    fresh Guid-suffixed database name) against the shared MongoFixture ephemeral mongod. Serialize
+    collections/assembly the same way Shokunin.Workflows.Tests and Shokunin.Persistence.Postgres.Tests
+    do; two mongod instances contending under parallel load is a real flake source (CLAUDE.md).
+  -->
+  <ItemGroup>
+    <None Update="xunit.runner.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
+
+</Project>

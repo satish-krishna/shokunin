@@ -1,7 +1,11 @@
 using FastEndpoints;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Shokunin.Host;
+using Shokunin.Modules.Workflows.Persistence.Postgres;
+using Shokunin.Persistence.EntityFramework;
+using Shokunin.Persistence.Postgres;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -10,6 +14,31 @@ builder.Host.UseDefaultServiceProvider((_, options) =>
     options.ValidateScopes = true;
     options.ValidateOnBuild = true;
 });
+
+// The composition root's ONE explicit persistence entry point (ADR-0021, persistence-provider-
+// rework Task 8) -- Postgres for this deployment. Deliberately NOT an auto-discovered IModule:
+// see Shokunin.Host.csproj's remarks on why auto-discovery of provider persistence would let a
+// process that also references the Mongo persistence assembly (e.g. the integration test host)
+// wire up both providers at once. Read eagerly here, synchronously, before builder.Build() --
+// matches the eager-config contract WorkflowsModule.Register already relies on, so a
+// WebApplicationFactory-based test must inject config via environment variables set before the
+// host builds (see SkeletonAppFactory's remarks).
+var connectionString = builder.Configuration["Workflows:ConnectionString"]
+    ?? throw new InvalidOperationException("Workflows:ConnectionString is not configured.");
+builder.Services.AddPostgresPersistence(connectionString, TimeSpan.FromMilliseconds(250));
+builder.Services.AddTriagePostgresPersistence();
+
+// AddPostgresPersistence deliberately does not create the shared StatechartDbContext's schema
+// (entities/transition_log/triage_decisions) -- that stays the composition root's job, same as
+// workflow-core's own UsePostgreSQL(canCreateDB: true, canMigrateDB: true) call above owns its
+// own schema. A short-lived DbContext built directly off the connection string (mirroring the
+// engine and service test fixtures' own EnsureCreated pattern) is enough; no DI resolution is
+// needed or possible yet -- this runs before builder.Build().
+using (var schemaContext = new StatechartDbContext(
+    new DbContextOptionsBuilder<StatechartDbContext>().UseNpgsql(connectionString).Options))
+{
+    schemaContext.Database.EnsureCreated();
+}
 
 var moduleAssemblies = ModuleDiscovery.DiscoverAndRegister(builder.Services, builder.Configuration);
 

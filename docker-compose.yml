@@ -1,0 +1,19 @@
+services:
+  # Dev/local Postgres for Shokunin.Host (persistence-provider-rework Task 9). The deployable
+  # composition root (service/src/Shokunin.Host/Program.cs) selects Postgres explicitly via
+  # Workflows:ConnectionString -- this container is what appsettings.Development.json points at
+  # for a `dotnet run` dev loop. Not used by the test suite: SkeletonAppFactory (integration
+  # tests) spins up its own ephemeral Testcontainers postgres:16-alpine per test run instead.
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: shokunin
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - shokunin-postgres-data:/var/lib/postgresql/data
+
+volumes:
+  shokunin-postgres-data:

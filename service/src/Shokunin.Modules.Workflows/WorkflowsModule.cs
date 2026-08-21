@@ -2,9 +2,6 @@ using System;
 using System.Collections.Generic;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using MongoDB.Driver;
-using Shokunin.Modules.Workflows.Domain;
-using Shokunin.Modules.Workflows.Infrastructure;
 using Shokunin.Modules.Workflows.Infrastructure.Kata;
 using Shokunin.Modules.Workflows.Infrastructure.Triage;
 using Shokunin.SharedKernel;
@@ -12,19 +9,26 @@ using Shokunin.Workflows.Binding;
 using Shokunin.Workflows.ErrorHandling;
 using Shokunin.Workflows.Loading;
 using Shokunin.Workflows.Schemas;
-using WorkflowCore.Interface;   // AddWorkflow / UseMongoDB / UsePollInterval extension methods
-using WorkflowCore.Models;
 
 namespace Shokunin.Modules.Workflows;
 
+/// <summary>
+/// This module's OWN registrations only -- steps and the loader/binder/schema-provider singletons.
+/// Provider persistence -- workflow-core's persistence provider, the shared store resource
+/// (<c>IMongoDatabase</c> or <c>StatechartDbContext</c>), and this module's
+/// <see cref="ITriageDecisionStore"/> implementation -- is wired EXPLICITLY at the composition root
+/// (<c>Shokunin.Host</c>'s <c>Program.cs</c>), never here and never via an auto-discovered
+/// <c>IModule</c> (ADR-0021 / persistence-provider-rework Task 8): a process that references more
+/// than one provider's persistence assembly (as the integration test project does, for the direct-
+/// instantiation contract tests) would otherwise have every discovered provider module register
+/// itself, wiring two backends into one host. This module keeps only the
+/// <see cref="ITriageDecisionStore"/> *port* (in <c>Domain/</c>), never a provider implementation
+/// (ADR-0021's day-one module-store split).
+/// </summary>
 internal sealed class WorkflowsModule : IModule
 {
     public void Register(IServiceCollection services, IConfiguration configuration)
     {
-        var connectionString = configuration["Workflows:ConnectionString"]
-            ?? throw new InvalidOperationException("Workflows:ConnectionString is not configured.");
-        var databaseName = configuration["Workflows:DatabaseName"] ?? "shokunin";
-
         services.AddOptions<WorkflowsOptions>().BindConfiguration("Workflows");
 
         // A sibling top-level section, not nested under "Workflows" -- read lazily by
@@ -32,20 +36,12 @@ internal sealed class WorkflowsModule : IModule
         // section is absent entirely (every test that never routes through kata-launch).
         services.AddOptions<KataOptions>().BindConfiguration("Kata");
 
-        services.AddWorkflow(options =>
-        {
-            options.UseMongoDB(connectionString, databaseName);
-            options.UsePollInterval(TimeSpan.FromMilliseconds(250));
-        });
-
         // The library's host-integration contract (NOTES.md), transcribed into the module.
         services.AddSingleton<IBinderRegistry>(new BinderRegistry());
         services.AddSingleton<IStepSchemaProvider>(new StepSchemaProvider());
         services.AddSingleton<IStepErrorPolicyStore>(new StepErrorPolicyStore());
         services.AddSingleton<IStepTypeRegistry>(new StepTypeRegistry(new Dictionary<string, Type>
         {
-            ["call-api"] = typeof(CallApiStep),
-            ["write-record"] = typeof(WriteRecordStep),
             ["kata-launch"] = typeof(KataLaunchStep),
             ["noop-route"] = typeof(NoopRouteStep),
             ["record-escalation"] = typeof(RecordEscalationStep),
@@ -54,17 +50,7 @@ internal sealed class WorkflowsModule : IModule
         services.AddSingleton<ShokuninDefinitionLoader>();       // DI-resolved: writes/reads share one store instance
         services.AddSingleton<StepErrorPolicyEnforcer>();
 
-        // The toy record store shares the same Mongo instance workflow-core persists to. The client
-        // is a thread-safe, long-lived handle (the driver's guidance), so it is a singleton.
-        services.AddSingleton<IMongoClient>(new MongoClient(connectionString));
-        services.AddSingleton<IToyRecordStore, MongoToyRecordStore>();
-        services.AddSingleton<ITriageDecisionStore, MongoTriageDecisionStore>();
-
-        services.AddHttpClient("toy-api");
-
         // Steps are DI-constructed transients -- the library's primary construction path.
-        services.AddTransient<CallApiStep>();
-        services.AddTransient<WriteRecordStep>();
         services.AddTransient<KataLaunchStep>();
         services.AddTransient<NoopRouteStep>();
         services.AddTransient<RecordEscalationStep>();

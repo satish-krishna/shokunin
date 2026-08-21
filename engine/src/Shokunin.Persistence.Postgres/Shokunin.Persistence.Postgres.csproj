@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <PackageReference Include="WorkflowCore.Persistence.PostgreSQL" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Shokunin.Persistence.EntityFramework\Shokunin.Persistence.EntityFramework.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <PackageReference Include="WorkflowCore.Persistence.MongoDB" />
+    <PackageReference Include="MongoDB.Driver" />
+    <!-- Security pin (not called directly): forces MongoDB.Driver's vulnerable transitive Snappier
+         (GHSA-pggp-6c3x-2xmx, affects <= 1.3.0) up to the patched 1.3.1 from Directory.Packages.props. -->
+    <PackageReference Include="Snappier" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Shokunin.Workflows\Shokunin.Workflows.csproj" />
+    <ProjectReference Include="..\Shokunin.Statecharts\Shokunin.Statecharts.csproj" />
+  </ItemGroup>
+
+</Project>

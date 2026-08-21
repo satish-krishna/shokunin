@@ -19,6 +19,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Shokunin.Workflows\Shokunin.Workflows.csproj" />
+    <ProjectReference Include="..\..\src\Shokunin.Persistence.Mongo\Shokunin.Persistence.Mongo.csproj" />
   </ItemGroup>
 
   <!--

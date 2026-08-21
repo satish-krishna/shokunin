@@ -6,7 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Newtonsoft.Json.Linq;
-using Shokunin.Workflows.Persistence;
+using Shokunin.Persistence.Mongo;
 using WorkflowCore.Interface;
 using WorkflowCore.Models;
 using Xunit;

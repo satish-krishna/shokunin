@@ -1,24 +1,18 @@
 using System;
 using System.Collections.Generic;
-using System.Net;
-using System.Net.Http;
-using System.Threading;
 using System.Threading.Tasks;
-using EphemeralMongo;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.AspNetCore.TestHost;
-using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Xunit;
 
 namespace Shokunin.IntegrationTests;
 
-/// <summary>Boots Shokunin.Host over an ephemeral single-node replica-set Mongo (workflow-core
-/// needs transactions), injecting the connection settings the Workflows module reads at
-/// registration, and stubs the toy API client so the end-to-end test makes no external call.</summary>
+/// <summary>Boots Shokunin.Host over a real Postgres container (Testcontainers), injecting the
+/// connection settings the composition root (<c>Program.cs</c>) reads at registration.</summary>
 /// <remarks>
 /// Config is injected via process environment variables (the ASP.NET Core "__" section
-/// delimiter), not <c>ConfigureAppConfiguration</c>. <c>WorkflowsModule.Register</c> reads
+/// delimiter), not <c>ConfigureAppConfiguration</c>. <c>Program.cs</c> reads
 /// <c>Workflows:ConnectionString</c> eagerly, synchronously, before <c>WebApplicationBuilder.
 /// Build()</c> runs -- but <c>WebApplicationFactory</c>'s <c>ConfigureWebHost</c>/
 /// <c>ConfigureAppConfiguration</c> hook is only invoked from inside the deferred host-building
@@ -27,15 +21,11 @@ namespace Shokunin.IntegrationTests;
 /// variables sidestep this: <c>WebApplication.CreateBuilder(args)</c> reads
 /// <c>Environment.GetEnvironmentVariables()</c> synchronously as part of construction, in the
 /// same test process, so setting them before <c>CreateClient()</c> triggers <c>Program.Main</c>
-/// guarantees they are visible by the time <c>Register</c> reads configuration.
+/// guarantees they are visible by the time <c>Program.cs</c> reads configuration.
 ///
-/// All three <c>Workflows:*</c> values (<c>ConnectionString</c>, <c>DatabaseName</c>,
-/// <c>ApiUrl</c>) flow through this single env-var channel -- there is no second,
-/// <c>ConfigureAppConfiguration</c>-based path for any of them. A prior revision set
-/// <c>ApiUrl</c> via both channels; that is a two-source-of-truth trap (a subclass could
-/// override one channel and silently diverge from the other), so it was retired even though
-/// <c>ApiUrl</c> alone is read late enough (inside <c>CallApiStep</c>, after <c>Build()</c>)
-/// that either channel would have worked for it in isolation.
+/// Only <c>Workflows:ConnectionString</c> flows through this env-var channel -- Postgres has no
+/// separate database-name setting (it is embedded in the connection string) and there is no
+/// second, <c>ConfigureAppConfiguration</c>-based path for it.
 ///
 /// Isolation safety: these env vars are process-global. Exactly one live
 /// <c>SkeletonAppFactory</c> may exist per test, fully initialized (through
@@ -44,43 +34,49 @@ namespace Shokunin.IntegrationTests;
 /// repo's <c>xunit.runner.json</c> (<c>parallelizeAssembly:false</c>, disabled test-collection
 /// parallelism) is what actually guarantees that non-overlap; if that file is ever removed or
 /// edited, the failure mode is not a compile error but a rare, hard-to-diagnose flake (a test
-/// silently pointed at another test's Mongo instance).
+/// silently pointed at another test's Postgres container).
 /// </remarks>
 public class SkeletonAppFactory : WebApplicationFactory<Program>, IAsyncLifetime
 {
-    /// <summary>The canned body the stubbed toy API returns; the record's Payload ends up equal to it.</summary>
-    public const string StubApiBody = "hello-from-stub";
+    /// <summary>Reused rather than reinvented (Task 8 ruling) -- the same Testcontainers-backed
+    /// Postgres fixture pattern <c>PostgresTriageDecisionStoreTests</c> already uses.</summary>
+    private readonly TriagePostgresFixture _postgres = new();
 
-    private IMongoRunner? _runner;
-
-    public string ConnectionString { get; private set; } = "";
-    public string DatabaseName => "shokunin_skeleton";
+    public string ConnectionString => _postgres.ConnectionString;
 
     /// <summary>The single source of truth for every <c>Workflows:*</c> env var this factory sets.
     /// Populated once <c>ConnectionString</c> is known, applied and torn down as one unit.</summary>
     private Dictionary<string, string?> EnvVars => new()
     {
         ["Workflows__ConnectionString"] = ConnectionString,
-        ["Workflows__DatabaseName"] = DatabaseName,
-        ["Workflows__ApiUrl"] = "http://toy-api.local/echo",
     };
 
     public async Task InitializeAsync()
     {
-        _runner = await MongoRunner.RunAsync(new MongoRunnerOptions { UseSingleNodeReplicaSet = true });
-        ConnectionString = _runner.ConnectionString;
+        await ((IAsyncLifetime)_postgres).InitializeAsync();
 
         foreach (var (key, value) in EnvVars)
             Environment.SetEnvironmentVariable(key, value);
     }
 
+    /// <summary>Drops the default Windows EventLog logging provider. Not a workflow-core
+    /// workaround -- ASP.NET Core's own generic host adds it by default on Windows, and it is
+    /// what turns a caught, transient background-poller failure into a process-crashing
+    /// unhandled exception here: workflow-core's own <c>RunnablePoller</c> runs on a raw
+    /// ThreadPool callback (not an awaited <c>Task</c>), and its "Stop background tasks"
+    /// completing does not guarantee an already-dispatched poll iteration has actually returned
+    /// -- tearing down this factory's Postgres container (<c>DisposeAsync</c>, right after host
+    /// stop) can race a straggler iteration, which then throws a transient Npgsql exception. The
+    /// poller catches that and calls <c>ILogger.LogError</c>, which is legitimate error handling
+    /// -- but by then this factory's own host teardown has already disposed the DI container
+    /// (including <c>ILoggerFactory</c>), and <c>EventLogLoggerProvider</c> throws
+    /// <c>ObjectDisposedException</c> when written to post-disposal, which crashes the entire
+    /// VSTest host process (an unhandled exception on a raw ThreadPool thread is fatal, unlike an
+    /// unobserved <c>Task</c> exception). Console/Debug do not have this failure mode, so this
+    /// keeps them and only drops EventLog.</summary>
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
-        builder.ConfigureTestServices(services =>
-        {
-            services.AddHttpClient("toy-api")
-                .ConfigurePrimaryHttpMessageHandler(() => new StubHandler(StubApiBody));
-        });
+        builder.ConfigureLogging(logging => logging.ClearProviders().AddConsole().AddDebug());
     }
 
     async Task IAsyncLifetime.DisposeAsync()
@@ -114,15 +110,12 @@ public class SkeletonAppFactory : WebApplicationFactory<Program>, IAsyncLifetime
                 $"SkeletonAppFactory teardown: ignored a known workflow-core Stop() race: {ex}");
         }
 
-        _runner?.Dispose();
-
+        // Clear env vars BEFORE tearing down the container -- EnvVars.Keys recomputes the
+        // dictionary (it is a property, not a cached field), which reads _postgres.ConnectionString
+        // again; disposing the container first would make that throw.
         foreach (var key in EnvVars.Keys)
             Environment.SetEnvironmentVariable(key, null);
-    }
 
-    private sealed class StubHandler(string body) : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-            => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) });
+        await ((IAsyncLifetime)_postgres).DisposeAsync();
     }
 }

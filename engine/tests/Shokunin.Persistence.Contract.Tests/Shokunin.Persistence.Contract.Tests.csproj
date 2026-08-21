@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <!--
+      This is a shared library of abstract test behavior, not a runnable test project itself: it
+      has no Microsoft.NET.Test.Sdk reference and its one class is abstract (no discoverable
+      [Fact]s can construct it). The xunit package's own build props default IsTestProject to true
+      whenever it is referenced, which would otherwise make `dotnet test` try (and fail, for lack
+      of a test host) to run this assembly directly. Both provider test projects
+      (Shokunin.Persistence.Postgres.Tests, and Task 4's Mongo counterpart) reference this project
+      and are where EntityStoreContractTests actually runs.
+    -->
+    <IsTestProject>false</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit" />
+    <PackageReference Include="FluentAssertions" />
+    <PackageReference Include="Newtonsoft.Json" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Shokunin.Statecharts\Shokunin.Statecharts.csproj" />
+  </ItemGroup>
+
+</Project>

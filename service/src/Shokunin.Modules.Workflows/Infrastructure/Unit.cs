@@ -10,8 +10,9 @@ namespace Shokunin.Modules.Workflows.Infrastructure;
 /// resolves to <c>Shokunin.Workflows.Tests.Unit</c> -- a private <c>sealed record</c> declared
 /// locally in <c>SchemaStepItemModeTests.cs</c>, not a library type. <c>Shokunin.Workflows.Steps</c>
 /// (searched directly in source) defines no such type. This module needs the same "discarded
-/// output" marker for <see cref="WriteRecordStep"/>, so it is reproduced here, mirroring the
-/// library test suite's own pattern, rather than referencing a library type that does not exist.
+/// output" marker for its side-effect-only leaf steps (<c>NoopRouteStep</c>,
+/// <c>RecordEscalationStep</c>, <c>RecordRemediationStep</c>), so it is reproduced here, mirroring
+/// the library test suite's own pattern, rather than referencing a library type that does not exist.
 /// </remarks>
 public sealed record Unit
 {

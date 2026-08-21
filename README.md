@@ -6,3 +6,13 @@ custom JSON definition loader.
 
 Design spec: `docs/format.md`
 Foundation proven across four spikes (see the workflow-lock-spike and workflow-binding-spike repos).
+
+## Running the deployable service (dev)
+
+`.NET 10, SDK 10.0.102` (pinned in `global.json`). The deployable host (`service/src/Shokunin.Host`) selects Postgres explicitly (ADR-0021) and needs one running to start.
+
+1. Start Postgres: `docker compose up -d` (repo root `docker-compose.yml`, `postgres:16-alpine`, named volume, port 5432). `service/src/Shokunin.Host/appsettings.Development.json`'s `Workflows:ConnectionString` already points at it.
+2. Run the host: `dotnet run --project service/src/Shokunin.Host` (or `dotnet run` from that directory) — the `Development` environment is the default for `dotnet run`, so `appsettings.Development.json` is picked up automatically.
+3. Tear down: `docker compose down -v` when done (drops the named volume too).
+
+Tests do not need step 1 — the integration suite (`SkeletonAppFactory`) spins up its own ephemeral Testcontainers Postgres per run, via `Workflows__ConnectionString` env vars that override `appsettings.Development.json`. Build/test with `dotnet test Shokunin.sln -maxcpucount:1` — the flag is required, not optional (see `CLAUDE.md`).

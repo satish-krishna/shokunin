@@ -6,7 +6,7 @@ using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Newtonsoft.Json.Linq;
 using Shokunin.Workflows.Binding;
-using Shokunin.Workflows.Persistence;
+using Shokunin.Persistence.Mongo;
 using Shokunin.Workflows.Steps;
 using WorkflowCore.Interface;
 using WorkflowCore.Models;
