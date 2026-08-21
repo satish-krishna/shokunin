@@ -1,8 +1,11 @@
 using System;
+using System.Diagnostics;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Newtonsoft.Json.Linq;
 using Shokunin.Statecharts.Definition;
+using Shokunin.Statecharts.Diagnostics;
 using Shokunin.Statecharts.Runtime;
 using WorkflowCore.Interface;
 using WorkflowCore.Models;
@@ -36,11 +39,12 @@ public sealed class ApplyTransitionStep : StepBodyAsync
     private readonly DataSchemaValidator _validator;
     private readonly Func<DateTimeOffset> _clock;
     private readonly IWorkflowHost _host;
+    private readonly ILogger<ApplyTransitionStep> _logger;
 
     public ApplyTransitionStep(
         IServiceScopeFactory scopeFactory, StatechartDefinition def,
         TransitionResolver resolver, DataSchemaValidator validator, Func<DateTimeOffset> clock,
-        IWorkflowHost host)
+        IWorkflowHost host, ILogger<ApplyTransitionStep> logger)
     {
         _scopeFactory = scopeFactory;
         _def = def;
@@ -48,6 +52,7 @@ public sealed class ApplyTransitionStep : StepBodyAsync
         _validator = validator;
         _clock = clock;
         _host = host;
+        _logger = logger;
     }
 
     public override async Task<ExecutionResult> RunAsync(IStepExecutionContext ctx)
@@ -74,7 +79,12 @@ public sealed class ApplyTransitionStep : StepBodyAsync
         if (transition is null)
         {
             // Unhandled event: no-op, no write -- mirrors StatechartRuntime.Drain's `continue`.
-            // Leave PostWriteSeq unset so EnterStateStep also no-ops (nothing was entered).
+            // Leave PostWriteSeq unset so EnterStateStep also no-ops (nothing was entered). Mark the
+            // ambient dispatch span so this silent drop ("the button did nothing") is queryable.
+            StatechartDiagnostics.StampUnhandled(Activity.Current, entity.State);
+            _logger.LogInformation(
+                "Event {EventType} is unhandled in state {State} for entity {EntityId}; dropped (no transition).",
+                input.Type, entity.State, input.EntityId);
             input.PostWriteSeq = null;
             return ExecutionResult.Next();
         }
@@ -86,6 +96,14 @@ public sealed class ApplyTransitionStep : StepBodyAsync
         var status = target.Terminal ? EntityStatus.Completed
                    : target.Activity is null ? EntityStatus.WaitingOnHuman
                    : EntityStatus.InProgress;
+
+        // Stamp the transition ATTEMPT onto the ambient dispatch span (the dispatcher starts one span
+        // per inbound event, and this step runs synchronously under it via RunWorkflowSync, so
+        // Activity.Current is that span -- proven to flow across the sync-runner boundary by
+        // ActivityContextFlowProbeTests). The transitioned VERDICT is stamped AFTER the write below,
+        // never here, so a span cannot claim a transition that SaveWithLog then rejects.
+        var span = Activity.Current;
+        StatechartDiagnostics.StampTransitionAttempt(span, from, transition.To, status.ToString(), transition.When);
 
         entity.Data = merged;
         entity.State = transition.To;
@@ -110,6 +128,12 @@ public sealed class ApplyTransitionStep : StepBodyAsync
         // The NEW seq (post-advance) for EnterStateStep's hand-off -- the store advances to Seq+1
         // on a successful SaveWithLog (IEntityStore.SaveWithLog's documented contract, same as Save's).
         input.PostWriteSeq = entity.Seq + 1;
+
+        // The verdict, stamped only now that SaveWithLog has committed (issue #1: never before it).
+        StatechartDiagnostics.StampCommitted(span, preWriteSeq);
+        _logger.LogInformation(
+            "Transition {From} --{EventType}--> {To} committed for entity {EntityId} (seq {Seq}->{NewSeq}, status {Status}).",
+            from, input.Type, transition.To, input.EntityId, preWriteSeq, input.PostWriteSeq, status);
 
         // Task 8 (ADR-0022 (d)): the state we just LEFT (`state`, resolved above BEFORE entity.State
         // was mutated to transition.To) may still have an armed escalation timer/bridge racing this

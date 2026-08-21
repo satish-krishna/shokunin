@@ -1,7 +1,9 @@
 using System;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
+using Shokunin.Statecharts.Diagnostics;
 using WorkflowCore.Interface;
 using WorkflowCore.Models;
 
@@ -59,13 +61,27 @@ internal static class EscalationCancellation
     /// </remarks>
     public static async Task CancelArmedPair(IWorkflowHost host, string reference)
     {
+        // A child span under the ambient dispatch span (cancel-on-exit runs inside ApplyTransitionStep,
+        // itself inside the dispatch slice) wrapping the query + terminate I/O, so a slow/failed cancel
+        // is visible in the trace (ADR: escalation cancel).
+        using var cancelSpan = StatechartDiagnostics.Source.StartActivity(StatechartDiagnostics.Spans.EscalationCancel);
+        cancelSpan?.SetTag(StatechartDiagnostics.Tags.CorrelationKey, reference);
         try
         {
-            await CancelByType(host, EscalationBridgeWorkflow.Id, reference).ConfigureAwait(false);
-            await CancelByType(host, EscalationTimerWorkflow.Id, reference).ConfigureAwait(false);
+            var terminated = await CancelByType(host, EscalationBridgeWorkflow.Id, reference).ConfigureAwait(false);
+            terminated += await CancelByType(host, EscalationTimerWorkflow.Id, reference).ConfigureAwait(false);
+
+            if (terminated > 0)
+                host.Logger.LogInformation(
+                    "Cancelled {Count} armed escalation instance(s) for reference '{Reference}' (decision won before the deadline).",
+                    terminated, reference);
         }
         catch (Exception ex)
         {
+            // The exception is swallowed (a failed cancel degrades to a benign leak, never a failed
+            // transition -- see remarks) so the span is the ONLY trace-side signal it happened: mark
+            // it Error, or a failed cancel would dispose looking exactly like a successful one.
+            cancelSpan?.SetStatus(ActivityStatusCode.Error, ex.Message);
             host.Logger.LogWarning(
                 ex,
                 "EscalationCancellation: failed to cancel the armed timer/bridge pair for reference " +
@@ -76,8 +92,9 @@ internal static class EscalationCancellation
         }
     }
 
-    private static async Task CancelByType(IWorkflowHost host, string workflowId, string reference)
+    private static async Task<int> CancelByType(IWorkflowHost host, string workflowId, string reference)
     {
+        var terminated = 0;
 #pragma warning disable CS0612 // Obsolete: the only public instance-query API with server-side filters
         // (status, type) -- there is no reference parameter on this API (see TerminateByReferenceSpikeTests'
         // remarks for the full finding); Reference is matched client-side below instead.
@@ -97,11 +114,14 @@ internal static class EscalationCancellation
             {
                 if (await host.TerminateWorkflow(instance.Id).ConfigureAwait(false))
                 {
+                    terminated++;
                     break;
                 }
 
                 await Task.Delay(50).ConfigureAwait(false);
             }
         }
+
+        return terminated;
     }
 }
