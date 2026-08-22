@@ -44,7 +44,23 @@ public class ActivityFailureMarkTests : IClassFixture<PostgresFixture>
         public Task Launch(string activityId, EntityInstance entity) => Task.CompletedTask;
     }
 
-    private static ServiceProvider BuildHost(string connectionString, StatechartDefinition def, IPathBinder binder)
+    /// <summary>Counts <see cref="Launch"/> calls -- the no-relaunch guard's observable: after the
+    /// fix, entering the Failed-mark branch must leave <c>PostWriteSeq</c> unset so
+    /// <see cref="EnterStateStep"/> no-ops instead of re-launching the failed state's activity.</summary>
+    private sealed class RecordingActivityLauncher : IActivityLauncher
+    {
+        private int _launchCount;
+        public int LaunchCount => _launchCount;
+
+        public Task Launch(string activityId, EntityInstance entity)
+        {
+            System.Threading.Interlocked.Increment(ref _launchCount);
+            return Task.CompletedTask;
+        }
+    }
+
+    private static ServiceProvider BuildHost(
+        string connectionString, StatechartDefinition def, IPathBinder binder, IActivityLauncher launcher)
     {
         var services = new ServiceCollection();
         services.AddLogging();
@@ -55,7 +71,7 @@ public class ActivityFailureMarkTests : IClassFixture<PostgresFixture>
         services.AddSingleton(new TransitionResolver(binder));
         services.AddSingleton(new DataSchemaValidator(def.DataSchema));
         services.AddSingleton<Func<DateTimeOffset>>(() => DateTimeOffset.UtcNow);
-        services.AddSingleton<IActivityLauncher, NoopActivityLauncher>();
+        services.AddSingleton(launcher);
         // Lock DISTRIBUTION is not under test here (mirrors DispatcherEpochTests) -- an in-process
         // double is enough for a single-dispatcher, single-process test.
         services.AddSingleton<IEntityLock, InMemoryEntityLock>();
@@ -70,7 +86,8 @@ public class ActivityFailureMarkTests : IClassFixture<PostgresFixture>
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
     }
 
-    private async Task<(ServiceProvider Provider, IWorkflowHost Host, IStatechartDispatcher Dispatcher)> StartHostAsync()
+    private async Task<(ServiceProvider Provider, IWorkflowHost Host, IStatechartDispatcher Dispatcher)> StartHostAsync(
+        IActivityLauncher? launcher = null)
     {
         var connectionString = TestDb.NewIsolatedConnectionString(_fixture.ConnectionString);
 
@@ -79,7 +96,7 @@ public class ActivityFailureMarkTests : IClassFixture<PostgresFixture>
         var def = loader.Load(json);
         var binder = new BinderRegistry().Resolve("jmespath");
 
-        var provider = BuildHost(connectionString, def, binder);
+        var provider = BuildHost(connectionString, def, binder, launcher ?? new NoopActivityLauncher());
 
         using (var schemaScope = provider.CreateScope())
         {
@@ -172,6 +189,39 @@ public class ActivityFailureMarkTests : IClassFixture<PostgresFixture>
                 e.Status.Should().Be(EntityStatus.InProgress);
                 e.Seq.Should().Be(1);
                 Log(provider, "e2").Should().BeEmpty();
+            }
+            finally
+            {
+                host.Stop();
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Reserved_activity_failed_does_not_relaunch_the_failed_states_activity()
+    {
+        var launcher = new RecordingActivityLauncher();
+        var (provider, host, dispatcher) = await StartHostAsync(launcher);
+        using (provider)
+        {
+            try
+            {
+                // "build" HAS an activity (build-wf) and no activity.failed edge -- exactly the shape
+                // where EnterStateStep would re-launch on re-entry if PostWriteSeq were left set
+                // (nothing new was ENTERED; the entity stays in the state it failed in).
+                Seed(provider, "e3", "build", EntityStatus.InProgress, seq: 1);
+
+                await dispatcher.Dispatch("e3", new StateEvent(ActivityConventions.FailedEvent, ArmedSeq: 1));
+
+                var e = Load(provider, "e3");
+                e.Status.Should().Be(EntityStatus.Failed);
+                e.Seq.Should().Be(2);
+
+                // The no-relaunch guard: EnterStateStep must not fire (PostWriteSeq is left unset by
+                // the Failed-mark branch), so the recording launcher must record zero launches -- not
+                // an internal counter on the production step, but the launcher's own observable call
+                // count, mirroring this repo's "assert observable behavior" rule.
+                launcher.LaunchCount.Should().Be(0);
             }
             finally
             {

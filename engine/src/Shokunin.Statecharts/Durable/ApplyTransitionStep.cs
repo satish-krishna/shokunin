@@ -89,7 +89,12 @@ public sealed class ApplyTransitionStep : StepBodyAsync
                 entity.ClosedAt = _clock();
                 store.SaveWithLog(entity, new TransitionRecord(
                     input.EntityId, failSeq, failFrom, input.Type, null, failFrom, input.By, _clock()));
-                input.PostWriteSeq = failSeq + 1;
+                // Nothing new was ENTERED (the entity stays in the state it failed in) -- leave
+                // PostWriteSeq unset so EnterStateStep no-ops instead of re-launching the failed
+                // state's activity on a now-Failed entity (which would be an infinite failure loop
+                // once a real launcher is wired). Any escalation timer still armed for this state
+                // no-ops later on the dispatcher's epoch gate, so this is fully safe.
+                input.PostWriteSeq = null;
                 _logger.LogWarning(
                     "Activity failed for entity {EntityId} in state {State}; marked Failed (seq {Seq}->{New}).",
                     input.EntityId, failFrom, failSeq, failSeq + 1);
