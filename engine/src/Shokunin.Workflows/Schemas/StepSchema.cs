@@ -159,7 +159,17 @@ public sealed class StepSchema
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(outcomeFrom);
 
-        var outcomeFromSegments = ParseSimpleLocationPath(outcomeFrom);
+        if (!TryParseOutcomeFromLocation(outcomeFrom, out var outcomeFromSegments))
+        {
+            // outcomeFrom does not resolve to a simple dotted location even with a lenient "$."
+            // prefix applied (e.g. a JMESPath query with filters/pipes/functions/indexers).
+            // Exhaustiveness resolution is BEST-EFFORT STATIC (see SchemaStepBuilder
+            // .ValidateEnumExhaustiveness's remarks): a null return here means the caller SKIPS the
+            // static check rather than throwing -- the runtime unmatched-outcome fail-fast guard
+            // (SchemaStepBuilder.BuildBranchOutcomes) is the actual safety net for whatever this
+            // resolution cannot prove.
+            return null;
+        }
 
         if (string.IsNullOrEmpty(outputPath))
         {
@@ -219,11 +229,36 @@ public sealed class StepSchema
     }
 
     /// <summary>
+    /// Parses <paramref name="outcomeFrom"/> for EXHAUSTIVENESS-RESOLUTION purposes only:
+    /// non-throwing and PREFIX-LENIENT, unlike <see cref="ParseSimpleLocationPath"/> (used for
+    /// <c>outputPath</c>, which is always a validated JSONPath write-location regardless of a
+    /// workflow's <c>inputLanguage</c> -- see <c>StepValidation.ValidateOutputPathSyntax</c>).
+    /// <paramref name="outcomeFrom"/> may be JSONPath (<c>"$.a.b"</c>, the default <c>inputLanguage</c>)
+    /// OR bare JMESPath (<c>"a.b"</c>, valid when the workflow declares
+    /// <c>inputLanguage: "jmespath"</c>) -- both resolve to identical segments here, by implicitly
+    /// prepending <c>"$."</c> when <paramref name="outcomeFrom"/> does not already start with
+    /// <c>'$'</c> and then running the shared <see cref="SimpleLocationPathGrammar"/>. Any remaining
+    /// parse failure (a JMESPath query with filters/pipes/functions/projections/indexers, or a
+    /// still-malformed dotted path) returns <see langword="false"/> rather than throwing -- the caller
+    /// (<see cref="RelativizeOutcomePath"/>) treats that as "cannot resolve statically" and the
+    /// exhaustiveness check SKIPS, relying on
+    /// <c>SchemaStepBuilder.BuildBranchOutcomes</c>'s runtime unmatched-outcome guard instead.
+    /// </summary>
+    private static bool TryParseOutcomeFromLocation(string outcomeFrom, out IReadOnlyList<string> segments)
+    {
+        var trimmed = outcomeFrom.Trim();
+        var candidate = trimmed[0] == '$' ? outcomeFrom : "$." + trimmed;
+        return SimpleLocationPathGrammar.TryParse(candidate, out segments, out _);
+    }
+
+    /// <summary>
     /// Parses a simple dotted JSONPath location (e.g. <c>"$.order.decision"</c>) into its property
     /// segments, via the grammar shared with <c>SchemaStep</c> and
     /// <c>ShokuninDefinitionLoader</c> (<see cref="SimpleLocationPathGrammar"/> -- see that type's
     /// remarks for why the wording below stays distinct from <c>SchemaStep</c>'s own instead of being
-    /// unified into one literal string).
+    /// unified into one literal string). Used for <c>outputPath</c> resolution ONLY (always strict
+    /// JSONPath) -- <c>outcomeFrom</c> resolution uses <see cref="TryParseOutcomeFromLocation"/>
+    /// instead, which is lenient and non-throwing.
     /// </summary>
     private static List<string> ParseSimpleLocationPath(string path)
     {

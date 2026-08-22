@@ -590,4 +590,112 @@ public class ValidationTests : IClassFixture<MongoFixture>
             host.Stop();
         }
     }
+
+    // ------------------------------------------------------------------------------------------
+    // jmespath inputLanguage: proves the fix does NOT drop the runtime safety net. A bare
+    // JMESPath outcomeFrom now LOADS (the bug fix), but a non-exhaustive branch with no 'default'
+    // must still FAIL FAST at runtime via the same PendingUnmatchedOutcomeGuard as the jsonpath
+    // case above -- the static exhaustiveness check SKIPPING for an unresolvable/non-enum
+    // outcomeFrom was already the documented behavior (see ValidateEnumExhaustiveness's remarks);
+    // this proves that skip never degrades into a silent stall.
+    // ------------------------------------------------------------------------------------------
+
+    private const string JmesPathUnmatchedOutcomeJson = """
+    {
+      "id": "validation-runtime-unmatched-outcome-jmespath",
+      "version": 1,
+      "inputLanguage": "jmespath",
+      "steps": [
+        {
+          "id": "decide",
+          "stepType": "decide-by-string",
+          "inputPath": "seed",
+          "outputPath": "$.decision",
+          "outcomes": { "approve": "ship" },
+          "outcomeFrom": "decision.Choice"
+        },
+        { "id": "ship", "stepType": "mark", "outputPath": "$.shipped" }
+      ]
+    }
+    """;
+
+    /// <summary>
+    /// Same proof as <see cref="Unmatched_outcome_with_no_default_ends_the_instance_terminated_not_stalled"/>,
+    /// but for a <c>jmespath</c> workflow whose <c>outcomeFrom</c> is a bare dotted path
+    /// ("decision.Choice", no leading "$."). Before the fix this workflow could not even LOAD
+    /// (MissingDollarPrefix); after the fix it loads, and this test confirms the safety net the
+    /// fix's whole justification rests on is still intact: an outcome value matching no explicit
+    /// key, with no 'default', still fails the instance TERMINATED rather than silently stalling
+    /// or misrouting.
+    /// </summary>
+    [Fact]
+    public async Task Jmespath_bare_outcomeFrom_unmatched_outcome_with_no_default_still_fails_fast_at_runtime()
+    {
+        var registry = new BinderRegistry();
+        var stepTypes = new StepTypeRegistry(new Dictionary<string, Type>
+        {
+            ["decide-by-string"] = typeof(DecideByStringStep),
+            ["mark"] = typeof(MarkStep),
+        });
+
+        using var provider = BuildHost(
+            _fixture, "shokunin_validation_runtime_guard_jmespath", registry, stepTypes,
+            typeof(DecideByStringStep), typeof(MarkStep));
+        var host = provider.GetRequiredService<IWorkflowHost>();
+        var workflowRegistry = provider.GetRequiredService<IWorkflowRegistry>();
+        var persistence = provider.GetRequiredService<IPersistenceProvider>();
+
+        var loader = provider.GetRequiredService<ShokuninDefinitionLoader>();
+
+        // The critical load-time assertion: a bare JMESPath outcomeFrom must NOT throw at Load(),
+        // even on a non-exhaustive branch with no default (the exhaustiveness check itself skips,
+        // per this class's remarks -- it does not reject).
+        var definition = loader.Load(JmesPathUnmatchedOutcomeJson);
+        workflowRegistry.RegisterWorkflow(definition);
+
+        var capturedMessages = new List<string>();
+        host.OnStepError += (_, _, exception) => capturedMessages.Add(exception.Message);
+
+        host.Start();
+        try
+        {
+            var seed = new JObject { ["seed"] = new JObject { ["Seed"] = "unexpected-value" } };
+            var workflowId = await host.StartWorkflow("validation-runtime-unmatched-outcome-jmespath", seed);
+
+            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(15);
+            WorkflowInstance? instance = null;
+            while (DateTime.UtcNow < deadline)
+            {
+                instance = await persistence.GetWorkflowInstance(workflowId);
+                if (instance.Status is WorkflowStatus.Terminated or WorkflowStatus.Complete)
+                {
+                    break;
+                }
+
+                await Task.Delay(100);
+            }
+
+            instance.Should().NotBeNull("the workflow instance should have been persisted");
+
+            instance!.Status.Should().Be(WorkflowStatus.Terminated,
+                "an unmatched outcome with no default must fail the instance, not stall it or let it complete, " +
+                "even when outcomeFrom is a bare JMESPath path");
+
+            capturedMessages.Should().ContainSingle(
+                message => message.Contains("decide") && message.Contains("unexpected-value"),
+                "the guard's diagnostic should name the originating step and the unmatched value");
+
+            await Task.Delay(TimeSpan.FromSeconds(3));
+            var recheck = await persistence.GetWorkflowInstance(workflowId);
+            recheck.Status.Should().Be(WorkflowStatus.Terminated);
+            capturedMessages.Should().HaveCount(1, "the guard step must fail the instance once, not retry or loop");
+
+            var data = recheck.Data as JObject;
+            data?["shipped"].Should().BeNull("the unmatched value must not silently route to any explicit outcome");
+        }
+        finally
+        {
+            host.Stop();
+        }
+    }
 }

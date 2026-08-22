@@ -8,7 +8,7 @@
       "stepType": "http-call",
       "inputPath": "`{\"url\":\"http://bonsai.local/assess\",\"method\":\"GET\"}`",
       "outputPath": "$.response",
-      "outcomeFrom": "$.response.body.status",
+      "outcomeFrom": "response.body.status",
       "outcomes": { "ready": "emit-ready", "pending": "emit-pending" },
       "onError": { "behavior": "terminate" }
     },
