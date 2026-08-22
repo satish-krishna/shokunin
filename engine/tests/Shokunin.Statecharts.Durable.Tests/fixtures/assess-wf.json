@@ -1,0 +1,18 @@
+{
+  "id": "assess-wf",
+  "version": 1,
+  "inputLanguage": "jmespath",
+  "steps": [
+    {
+      "id": "call",
+      "stepType": "http-call",
+      "inputPath": "`{\"url\":\"http://bonsai.local/assess\",\"method\":\"GET\"}`",
+      "outputPath": "$.response",
+      "outcomeFrom": "$.response.body.status",
+      "outcomes": { "ready": "emit-ready", "pending": "emit-pending" },
+      "onError": { "behavior": "terminate" }
+    },
+    { "id": "emit-ready",   "stepType": "emit-outcome", "inputPath": "`{\"event\":\"assess.ready\"}`" },
+    { "id": "emit-pending", "stepType": "emit-outcome", "inputPath": "`{\"event\":\"assess.pending\"}`" }
+  ]
+}
