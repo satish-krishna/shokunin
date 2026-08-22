@@ -1,6 +1,6 @@
 # 16. Model statechart definitions on SCXML and XState semantics, with our own JSON serialization
 
-Status: proposed
+Status: accepted
 
 ## Context
 
@@ -20,6 +20,12 @@ We reject full SCXML: the XML syntax, parallel states, history states, the ECMAS
 
 We inherit SCXML's documented hard semantics — transition selection, event ordering, done-on-complete — without carrying its weight, and the schema stays small enough to reason about and validate like the rest of the engine's definitions. The status enum is deliberately *not* part of the definition; it is a runtime projection (ADR-0018), so the authored artifact is pure structure. If interop with a BPM modeler is ever required, the semantic alignment makes an export adapter feasible; we do not build one now, because the slice does not need it and speculative interop is the tail wagging the dog.
 
-## Enforcement (planned)
+## Enforced by
 
-A definition round-trips through the DTOs unchanged. The feature lifecycle and a second, unrelated domain both load through the same loader and run on the same runtime. A state whose activity emits its named outcome event routes on that name, with no generic done-event anywhere in the path, and an activity that dies without emitting surfaces `activity.failed` and a `failed` status rather than leaving the entity parked forever.
+**A definition round-trips through the DTOs unchanged.** `DefinitionDeserializationTests.Deserializes_states_transitions_guards_and_dataSchema` (`engine/tests/Shokunin.Statecharts.Tests/DefinitionDeserializationTests.cs`) is the direct proof: states, `on` transitions, guards, and `dataSchema` all deserialize from the XState-shaped JSON into the DTOs faithfully. `StatechartLoaderTests` (`engine/tests/Shokunin.Statecharts.Tests/StatechartLoaderTests.cs`) covers the load-time structural rejections this concept mapping implies — `Rejects_initial_that_is_not_a_state`, `Rejects_transition_target_that_is_not_a_state`, `Rejects_blank_entityType` — alongside `Loads_a_valid_definition`.
+
+**A state whose activity emits its named outcome event routes on that name — no generic done-event.** `StatechartRuntimeTests.Automated_activity_drives_to_terminal_and_marks_completed` and `FeatureLifecycleTests.High_risk_feature_walks_plan_build_retry_test_deploy_done` both route purely on domain-named events (`build.succeeded`, `test.passed`, `deploy.succeeded`) emitted by the activity invoker; the transition log asserted in `FeatureLifecycleTests` names those events directly, and neither test's fixture or source path involves a generic `done.invoke.*` shape anywhere.
+
+**SCXML's first-match document-order transition selection.** `TransitionResolverTests.First_matching_guard_wins` and `Falls_through_to_the_unconditional_default` (`engine/tests/Shokunin.Statecharts.Tests/TransitionResolverTests.cs`) pin array-order, first-match-wins selection directly.
+
+**Not yet enforced.** Two claims are honestly left open rather than fabricated a citation for. First, "the feature lifecycle and a second, unrelated domain both load through the same loader and run on the same runtime" — as recorded under ADR-0015, only the `feature.statechart.json` domain exists in the suite today; no second domain definition has been added yet to prove reusability structurally. Second, "an activity that dies without emitting surfaces `activity.failed` and a `failed` status" — a grep of `engine/src/Shokunin.Statecharts` finds no `activity.failed` synthetic-event emission, and `EntityStatus.Failed`/`EntityStatus.TimedOut` (declared in `engine/src/Shokunin.Statecharts/Runtime/EntityStatus.cs`) are never assigned anywhere in source; only `InProgress`/`WaitingOnHuman`/`Completed` are currently reachable (`StatechartRuntime.cs`'s status projection). This mechanism is not yet built, so it cannot yet be enforced — it remains a genuinely open follow-on for infrastructure-failure handling.

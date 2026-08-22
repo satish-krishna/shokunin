@@ -1,6 +1,6 @@
 # 20. The entity data shape is an authored JSON Schema in the definition, shared by guards and steps, validated at load and on write
 
-Status: proposed
+Status: accepted
 
 ## Context
 
@@ -25,6 +25,12 @@ It bites in two places, at the level chosen during design (option 2, open):
 
 Typos and drift in guards and step bindings are caught at load, and malformed writes are caught before they persist, without either costing a per-domain DTO — so the "new domain is data" bar holds with real safety behind it. The cost is a JSON Schema validation on each entity write (a single small document, bounded) and a new authored-artifact type in the ecosystem alongside DTO-derived step schemas; the drift boundary above is what keeps that second schema source honest. The open (not strict) choice trades exhaustive-contract guarantees for author ergonomics, deliberately, and can be tightened per domain later. Choosing the JSON Schema validator is an implementation-plan decision; it must be a permissively licensed one (the common Newtonsoft.Json.Schema is request-limited above a free tier — a footgun to avoid, not adopt by reflex).
 
-## Enforcement (planned)
+## Enforced by
 
-A guard or step binding whose path is absent from the `dataSchema` fails at `Load()`, not at runtime. An activity that writes a value violating a declared field's type is rejected on write and never persisted, while an additive undeclared field is allowed through unchanged. A second domain declares its `dataSchema` as data, with no new code, and its guards and activity bindings validate against it through the same loader.
+**A guard whose path is absent from the `dataSchema` fails at `Load()`, not at runtime.** `StatechartLoaderSchemaTests.Rejects_a_guard_that_references_a_field_absent_from_dataSchema` (`engine/tests/Shokunin.Statecharts.Tests/StatechartLoaderSchemaTests.cs`) is the direct proof; `Accepts_a_guard_whose_fields_are_all_declared` is the negative control, and `Scanner_extracts_simple_data_field_references` pins `GuardPathScanner`'s extraction of `data.<field>` references in isolation. `Rejects_a_dataSchema_that_is_not_valid_json_schema` covers the schema-authoring failure mode one level up — a malformed `dataSchema` itself fails fast at `Load()`.
+
+**An activity that writes a value violating a declared field's type is rejected on write and never persisted; an additive undeclared field is allowed through unchanged (open, not strict).** `DataSchemaValidatorTests` (`engine/tests/Shokunin.Statecharts.Tests/DataSchemaValidatorTests.cs`) pins the validator in isolation: `Rejects_a_declared_field_with_the_wrong_value`, `Accepts_data_matching_declared_fields`, `Allows_additional_undeclared_fields_open` (the open/not-strict claim directly), and `Null_schema_is_a_no_op` for a domain with no authored schema at all. End to end, `FeatureLifecycleTests.Creating_with_data_that_violates_the_schema_is_rejected` (`engine/tests/Shokunin.Statecharts.Tests/FeatureLifecycleTests.cs`) proves `StatechartRuntime.Create` rejects data violating the schema (`riskLevel: "critical"`, not in the declared enum) by throwing `DataValidationException`, through the real load-plus-runtime path rather than the validator called in isolation.
+
+**Two schema sources compose without competing.** ADR-0017's `Enforced by` section covers the `data.<field>` wrap-for-guards / no-wrap-for-schema-validation split this ADR and ADR-0017 share; `DataSchemaValidatorTests` validates the raw, unwrapped entity data directly, consistent with that split.
+
+**Not yet enforced.** "A second domain declares its `dataSchema` as data, with no new code, and its guards and activity bindings validate against it through the same loader" — per ADR-0015/0016's honest gap, no second domain definition exists in the test suite yet; every `dataSchema` exercised today is `feature.statechart.json`'s. The per-field validation mechanism is proven; cross-domain reusability of that mechanism is asserted by design, not yet demonstrated by a second fixture.

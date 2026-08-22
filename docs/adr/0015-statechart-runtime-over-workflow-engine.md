@@ -1,6 +1,6 @@
 # 15. Layer an event-driven statechart runtime over the workflow engine
 
-Status: proposed
+Status: accepted
 
 ## Context
 
@@ -22,6 +22,14 @@ The engine stays agent- and domain-agnostic; the statechart layer is a new consu
 
 Slice 1 is deliberately flat: an entity has no parent, and epic → feature roll-up (a parent state that is a function of its children's states) is deferred to a later slice, because roll-up is the single sub-problem most likely to tempt computed-state config back into the definition, and it is not needed to prove reusability.
 
-## Enforcement (planned)
+## Enforced by
 
-Gates the implementation must carry, asserted on observable state — the persisted entity row, the store contents, the published events — per the engine's standing discipline of testing behavior, not internal counters. A second, unrelated domain added as data only (a statechart definition plus activity definitions, no new engine or dispatcher code) drives a full lifecycle end to end. A transition workflow that crashes between writing the new state and launching its activity recovers without double-applying the transition or dropping the activity. A completed entity's transition-worker instances are prunable while the entity row and its transition log survive intact.
+Gates asserted on observable state — the persisted entity row, the store contents, the published events — per the engine's standing discipline of testing behavior, not internal counters.
+
+**The engine runs activities and transitions; the entity is a store row, not a workflow instance.** `StatechartRuntimeTests` (`engine/tests/Shokunin.Statecharts.Tests/StatechartRuntimeTests.cs`) is the in-memory core-loop proof: `Automated_activity_drives_to_terminal_and_marks_completed` and `State_without_an_activity_waits_on_a_human_then_resumes_on_the_event` both drive the entity purely through `IEntityStore` reads/writes and `IActivityInvoker`, with no workflow-core instance backing the entity itself. `FeatureLifecycleTests.High_risk_feature_walks_plan_build_retry_test_deploy_done` (`engine/tests/Shokunin.Statecharts.Tests/FeatureLifecycleTests.cs`) walks a full six-hop lifecycle — human approval, an automated retry loop, a guarded high-risk branch, two more automated hops — asserting the ordered transition log, not a call count.
+
+**Everything is an event; a human decision and an activity completion share one path.** The same `StatechartRuntimeTests.State_without_an_activity_waits_on_a_human_then_resumes_on_the_event` fact and `FeatureLifecycleTests`' `prd.approved` human-dispatched hop followed by scripted-activity-dispatched hops in the same ordered log prove there is no second code path for "manual" versus "automated."
+
+**A transition workflow that crashes between writing the new state and launching its activity recovers without double-applying or dropping the activity.** `TransitionCrashRecoveryTests.Transition_recovers_without_double_apply_or_dropped_activity_after_a_host_restart_mid_transition` and its Dispatch-driven sibling `Dispatch_driven_transition_recovers_without_double_apply_or_dropped_activity_after_a_host_restart_mid_transition` (both `engine/tests/Shokunin.Statecharts.Durable.Tests/TransitionCrashRecoveryTests.cs`) pin exactly this claim on real Postgres: host1 is abandoned mid-transition, host2 recovers with `seq == 1`, exactly one log entry, and the activity launched exactly once.
+
+**Not yet enforced.** Two claims from the original "Enforcement (planned)" section have no dedicated test yet and are recorded here honestly rather than papered over. First, "a second, unrelated domain added as data only drives a full lifecycle end to end" — every lifecycle test in both `Shokunin.Statecharts.Tests` and `Shokunin.Statecharts.Durable.Tests` loads the same `feature.statechart.json`/`fixtures` family; no second, structurally different domain definition exists in the suite yet to prove reusability rather than assert it. Second, "a completed entity's transition-worker instances are prunable while the entity row and its transition log survive intact" — `DispatcherLifecycleTests` and the crash-recovery tests prove the entity row and log survive a multi-hop, multi-instance lifecycle, but nothing in the suite asserts that completed `TransitionWorkflow` instances are actually pruned/sweepable. Both remain open follow-ons, not disproven claims.

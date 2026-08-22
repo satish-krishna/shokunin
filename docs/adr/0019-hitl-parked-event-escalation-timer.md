@@ -1,6 +1,6 @@
 # 19. Human-in-the-loop is a parked event plus an escalation timer; no task-management subsystem
 
-Status: proposed
+Status: accepted
 
 ## Context
 
@@ -18,9 +18,17 @@ Transitions in the statechart (ADR-0015) span a wide range: a fully automated bu
 
 One mechanism covers the automated, the manual, and the deadline-bounded transition, so there is no second code path for "manual" work to drift out of sync. The deadline primitive is reusable well beyond HITL — any activity that can hang gets a bounded wait — and it retires the kata spine's manual-termination-only failure mode. The cost of the thin choice is that nothing here offers a worklist UI, escalation hierarchy, or claim semantics; those are deliberately out of scope. A group-claim model with contention, if it is ever genuinely needed, is a real feature that reuses the per-entity lock (ADR-0018) and is deferred under YAGNI rather than anticipated.
 
-## Enforcement (planned)
+## Enforced by
 
-A parked human-gated state resumes on its external decision event and records the actor in the transition log. The same state under a deadline emits its timeout event and transitions when no decision arrives in time. The timer and the decision event racing together produce a single deterministic winner — never a double transition — asserted against real persistence the way the kata spine's publish-before-subscribe race already is (ADR-0014).
+**A parked human-gated state resumes on its external decision event and records the actor in the transition log.** `HitlResumeTests.Human_gated_entity_parks_on_host1_and_resumes_on_the_decision_event_on_a_fresh_host2` (`engine/tests/Shokunin.Statecharts.Durable.Tests/HitlResumeTests.cs`) is the direct proof: a human-gated state with no in-flight transition workflow resumes cleanly on a brand-new host via a fresh `Dispatch` call, and asserts `last.By.Should().Be("user:pm")` on the transition log's actor field. In-memory, `StatechartRuntimeTests.State_without_an_activity_waits_on_a_human_then_resumes_on_the_event` (`engine/tests/Shokunin.Statecharts.Tests/StatechartRuntimeTests.cs`) proves the same park/resume shape without a real backend.
+
+**HITL and no-HITL share one execution model.** The same `StatechartRuntimeTests` fact and `FeatureLifecycleTests.High_risk_feature_walks_plan_build_retry_test_deploy_done` (a human `prd.approved` dispatch followed by scripted-activity-driven dispatches, all landing in one ordered transition log) prove there is no second code path distinguishing "manual" from "automated" hops.
+
+**The timer and the decision event racing together produce a single deterministic winner.** `EscalationRaceTests.Deadline_races_decision_to_a_single_winner` (`engine/tests/Shokunin.Statecharts.Durable.Tests/EscalationRaceTests.cs`), a `[Theory]` over both orderings on real Postgres, is the direct proof: when the decision wins, the entity reaches `done` and the timer's later timeout never even reaches a write (epoch-gated at `Dispatch`, no stray log entry); when the timer wins, exactly one timeout transition lands and no decision hop is ever recorded.
+
+**Leaving a deadline state cancels its armed timer/bridge.** `EscalationCancelOnExitTests.Decision_before_deadline_terminates_the_leaving_states_armed_timer_and_bridge` and `Self_loop_re_entry_cancels_only_the_old_arming_not_the_new_one` (`engine/tests/Shokunin.Statecharts.Durable.Tests/EscalationCancelOnExitTests.cs`) prove a decision that wins before the deadline terminates both the timer and bridge instances, and that a self-loop cancels only the old arming, never the freshly re-armed one. `EscalationMultiDeadlineTests.Second_deadline_fires_when_an_entity_passes_through_two_deadline_states` (`engine/tests/Shokunin.Statecharts.Durable.Tests/EscalationMultiDeadlineTests.cs`) is the epoch-keying regression: an entity walking two deadline states in sequence still has its second deadline fire, which fails against a naive entity-only correlation key.
+
+**Reassignment is data, not a transition.** No dedicated test targets this narrowly (assignee is an ordinary field mutated through the same sequenced write path proven under ADR-0018's `SaveWithLog` facts); this remains a design convention enforced by review and by the absence of any assignment-specific code path, not by a standalone regression.
 
 ## 2026-08-21 note: the epoch gate lives in the dispatcher, not inside the timer
 

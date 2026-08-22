@@ -4,7 +4,7 @@ Status: accepted
 
 ## Context
 
-The kata-orchestration-spine slice (branch `feat/kata-orchestration-spine`) is `Shokunin.Workflows`' first real workload: a JSON-authored workflow launches a real `kata` agent run, reads its structured verdict, and branches on it — durably, without blocking a thread for the run's length (minutes) and without re-running the agent on a host crash. The design doc (`docs/superpowers/specs/2026-08-19-kata-orchestration-design.md`) drove the build; this ADR distills the settled decisions once implementation confirmed the design held.
+The kata-orchestration-spine slice (branch `feat/kata-orchestration-spine`) is `Shokunin.Workflows`' first real workload: a JSON-authored workflow launches a real `kata` agent run, reads its structured verdict, and branches on it — durably, without blocking a thread for the run's length (minutes) and without re-running the agent on a host crash. A design doc drove the build; this ADR distills the settled decisions once implementation confirmed the design held.
 
 Two constraints shaped the shape. First, kata's frozen contract hands back only an exit code and unstructured passthrough prose — there is no structured-result channel — so the agent's actual decision has to travel by some convention outside the engine's view. Second, a kata run is expensive and, for a mutating kata, side-effectful: a blocking step body would hold an execution slot for the run's whole length, and worse, workflow-core re-runs an *incomplete* step on recovery, so a crash mid-run would re-run the agent — double-spending tokens and repeating side effects.
 
