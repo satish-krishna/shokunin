@@ -1,0 +1,8 @@
+{
+  "id": "build-wf",
+  "version": 1,
+  "inputLanguage": "jmespath",
+  "steps": [
+    { "id": "emit", "stepType": "emit-outcome", "inputPath": "`{\"event\": \"build.succeeded\"}`" }
+  ]
+}
