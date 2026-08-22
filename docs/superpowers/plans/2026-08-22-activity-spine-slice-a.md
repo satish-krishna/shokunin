@@ -267,6 +267,8 @@ public async Task Normal_unmatched_event_still_no_ops()   // regression guard fo
 }
 ```
 
+Add a THIRD test — the no-relaunch guard (the defect this task's `PostWriteSeq = null` prevents): seed an entity in `build` (a state WITH an activity, `build-wf`) at `Seq=1`, wire a recording `IActivityLauncher` that counts launches, dispatch armed `activity.failed`, and assert BOTH that the entity is `Failed` AND that the launcher recorded ZERO launches — proving `EnterStateStep` did not re-launch the failed activity.
+
 - [ ] **Step 2: Run it, verify the first test fails** (entity stays unchanged — the current no-op).
 - [ ] **Step 3: Implement.** In `ApplyTransitionStep.RunAsync`, inside `if (transition is null)`, BEFORE the existing no-op body, add:
 
@@ -282,7 +284,11 @@ if (input.Type == ActivityConventions.FailedEvent)
     entity.ClosedAt = _clock();
     store.SaveWithLog(entity, new TransitionRecord(
         input.EntityId, failSeq, failFrom, input.Type, null, failFrom, input.By, _clock()));
-    input.PostWriteSeq = failSeq + 1;
+    // MUST be null, NOT failSeq+1: nothing new was ENTERED (the entity stays in the state it failed
+    // in), so EnterStateStep must no-op. Setting PostWriteSeq would make EnterStateStep RE-LAUNCH the
+    // failed state's activity on an entity now marked Failed — an infinite failure loop. Any escalation
+    // timer still armed for this state no-ops on the epoch gate (seq already advanced), so null is safe.
+    input.PostWriteSeq = null;
     _logger.LogWarning(
         "Activity failed for entity {EntityId} in state {State}; marked Failed (seq {Seq}->{New}).",
         input.EntityId, failFrom, failSeq, failSeq + 1);
