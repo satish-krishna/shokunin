@@ -4,9 +4,8 @@ using System.Threading.Tasks;
 namespace Shokunin.Statecharts.Locking;
 
 /// <summary>
-/// A held per-entity lock. Disposing releases it. Release is a compare-and-delete: it only frees the
-/// lease if this handle still owns it, so a handle whose TTL already expired and was re-taken by
-/// another holder is a harmless no-op on dispose (never frees someone else's lease).
+/// A held per-entity lock. Disposing releases the lock; releasing a lease this handle no longer owns
+/// is a harmless no-op (the provider guarantees a handle only releases its own lease).
 /// </summary>
 public interface IEntityLockHandle : IAsyncDisposable
 {

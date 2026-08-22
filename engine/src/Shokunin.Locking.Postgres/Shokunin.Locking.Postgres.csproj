@@ -1,9 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
-    <PackageReference Include="StackExchange.Redis" />
+    <PackageReference Include="DistributedLock.Postgres" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\Shokunin.Statecharts\Shokunin.Statecharts.csproj" />
+    <ProjectReference Include="..\Shokunin.Locking\Shokunin.Locking.csproj" />
   </ItemGroup>
 </Project>

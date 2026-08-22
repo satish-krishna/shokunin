@@ -132,7 +132,7 @@ public sealed class StatechartDispatcher : IStatechartDispatcher
 
         var key = $"{_def.EntityType}:{entityId}";
         await using var handle = await _entityLock.Acquire(
-            key, ttl: TimeSpan.FromSeconds(30), wait: TimeSpan.FromSeconds(30), CancellationToken.None)
+            key, wait: TimeSpan.FromSeconds(30), CancellationToken.None)
             .ConfigureAwait(false);
 
         // The epoch gate now lives INSIDE the lock (closes the ADR-0022 (c) TOCTOU: no concurrent

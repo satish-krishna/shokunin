@@ -7,9 +7,9 @@ using Microsoft.Extensions.DependencyInjection;
 using Newtonsoft.Json.Linq;
 using Shokunin.Persistence.EntityFramework;
 using Shokunin.Persistence.Postgres;
+using Shokunin.Locking.Postgres;
 using Shokunin.Statecharts.Definition;
 using Shokunin.Statecharts.Durable;
-using Shokunin.Statecharts.Redis;
 using Shokunin.Statecharts.Runtime;
 using Shokunin.Workflows.Binding;
 using WorkflowCore.Interface;
@@ -44,8 +44,9 @@ namespace Shokunin.Statecharts.Durable.Tests;
 /// shape DEADLOCKS once the lock serializes at <c>Dispatch</c>, because only one transition ever
 /// reaches <c>Load</c> at a time (the barrier's second party never arrives). This test forces
 /// contention differently: it dispatches both events concurrently (two un-awaited
-/// <c>dispatcher.Dispatch</c> calls, joined with <c>Task.WhenAll</c>) and lets the REAL Redis lock
-/// (<see cref="RedisEntityLock"/>, via <see cref="RedisLockRegistration.AddRedisEntityLock"/>) do the
+/// <c>dispatcher.Dispatch</c> calls, joined with <c>Task.WhenAll</c>) and lets the REAL distributed
+/// lock (Postgres advisory locks, via <see cref="PostgresLockingRegistration.AddPostgresLocking"/> --
+/// Task 8 of the distributed-lock-adoption plan swapped this substrate in for Redis) do the
 /// serializing -- the lock IS the thing under test, so no artificial rendezvous at <c>Load</c> is
 /// needed.
 /// </para>
@@ -59,15 +60,13 @@ namespace Shokunin.Statecharts.Durable.Tests;
 /// internal counters" rule applied to a launch count.
 /// </para>
 /// </remarks>
-public class DoubleLaunchSerializeTests : IClassFixture<PostgresFixture>, IClassFixture<RedisFixture>
+public class DoubleLaunchSerializeTests : IClassFixture<PostgresFixture>
 {
     private readonly PostgresFixture _fixture;
-    private readonly RedisFixture _redisFixture;
 
-    public DoubleLaunchSerializeTests(PostgresFixture fixture, RedisFixture redisFixture)
+    public DoubleLaunchSerializeTests(PostgresFixture fixture)
     {
         _fixture = fixture;
-        _redisFixture = redisFixture;
     }
 
     public const string LaunchMarkerPrefix = "activity.launched:";
@@ -97,7 +96,7 @@ public class DoubleLaunchSerializeTests : IClassFixture<PostgresFixture>, IClass
     }
 
     private static ServiceProvider BuildHost(
-        string connectionString, string redisConnectionString, StatechartDefinition def, IPathBinder binder)
+        string connectionString, StatechartDefinition def, IPathBinder binder)
     {
         var services = new ServiceCollection();
         services.AddLogging();
@@ -111,9 +110,10 @@ public class DoubleLaunchSerializeTests : IClassFixture<PostgresFixture>, IClass
         services.AddSingleton<IActivityLauncher, MarkerActivityLauncher>();
 
         // The real, distributed lock -- this is the lock-behavior test (per Task 3's ruling), not an
-        // incidental dispatcher test, so it uses AddRedisEntityLock + RedisFixture directly, never
-        // the in-process InMemoryEntityLock double.
-        services.AddRedisEntityLock(redisConnectionString);
+        // incidental dispatcher test, so it uses AddPostgresLocking against the real PostgresFixture
+        // connection directly (Task 8: swapped in for Redis), never the in-process InMemoryEntityLock
+        // double.
+        services.AddPostgresLocking(connectionString);
         services.AddSingleton<IStatechartDispatcher, StatechartDispatcher>();
 
         // The footgun (Task 4 of the durability plan): every hand-built, DI-dependent step type
@@ -137,7 +137,7 @@ public class DoubleLaunchSerializeTests : IClassFixture<PostgresFixture>, IClass
         var def = loader.Load(json);
         var binder = new BinderRegistry().Resolve("jmespath");
 
-        using var provider = BuildHost(connectionString, _redisFixture.ConnectionString, def, binder);
+        using var provider = BuildHost(connectionString, def, binder);
 
         using (var schemaScope = provider.CreateScope())
         {

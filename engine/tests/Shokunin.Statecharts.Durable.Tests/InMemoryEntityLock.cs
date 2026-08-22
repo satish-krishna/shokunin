@@ -18,7 +18,7 @@ public sealed class InMemoryEntityLock : IEntityLock
 {
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _semaphores = new();
 
-    public async Task<IEntityLockHandle> Acquire(string key, TimeSpan ttl, TimeSpan wait, CancellationToken ct)
+    public async Task<IEntityLockHandle> Acquire(string key, TimeSpan wait, CancellationToken ct)
     {
         var semaphore = _semaphores.GetOrAdd(key, _ => new SemaphoreSlim(1, 1));
         var acquired = await semaphore.WaitAsync(wait, ct).ConfigureAwait(false);

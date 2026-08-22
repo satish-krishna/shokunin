@@ -7,9 +7,9 @@ using Microsoft.Extensions.DependencyInjection;
 using Newtonsoft.Json.Linq;
 using Shokunin.Persistence.EntityFramework;
 using Shokunin.Persistence.Postgres;
+using Shokunin.Locking.Postgres;
 using Shokunin.Statecharts.Definition;
 using Shokunin.Statecharts.Durable;
-using Shokunin.Statecharts.Redis;
 using Shokunin.Statecharts.Runtime;
 using Shokunin.Workflows.Binding;
 using Shokunin.Workflows.Steps;
@@ -28,15 +28,13 @@ namespace Shokunin.Statecharts.Durable.Tests;
 /// activity's COMPLETION is the next event, and that call is the SAME programmatic sink Plan 4's
 /// HTTP intake will sit behind.
 /// </summary>
-public class DispatcherLifecycleTests : IClassFixture<PostgresFixture>, IClassFixture<RedisFixture>
+public class DispatcherLifecycleTests : IClassFixture<PostgresFixture>
 {
     private readonly PostgresFixture _fixture;
-    private readonly RedisFixture _redisFixture;
 
-    public DispatcherLifecycleTests(PostgresFixture fixture, RedisFixture redisFixture)
+    public DispatcherLifecycleTests(PostgresFixture fixture)
     {
         _fixture = fixture;
-        _redisFixture = redisFixture;
     }
 
     // ------------------------------------------------------------------------------------------
@@ -73,7 +71,7 @@ public class DispatcherLifecycleTests : IClassFixture<PostgresFixture>, IClassFi
     }
 
     private static ServiceProvider BuildHost(
-        string connectionString, string redisConnectionString, StatechartDefinition def, IPathBinder binder)
+        string connectionString, StatechartDefinition def, IPathBinder binder)
     {
         var services = new ServiceCollection();
         services.AddLogging();
@@ -87,7 +85,9 @@ public class DispatcherLifecycleTests : IClassFixture<PostgresFixture>, IClassFi
         services.AddSingleton<IActivityLauncher, ChainingActivityLauncher>();
         // The real, distributed lock -- this test proves the full lifecycle still walks to "done"
         // through the lock via off-stack dispatch (Task 3), not just against an in-process double.
-        services.AddRedisEntityLock(redisConnectionString);
+        // Task 8: backed by Postgres advisory locks (Medallion) instead of Redis -- same connection
+        // this project already runs its persistence against.
+        services.AddPostgresLocking(connectionString);
         services.AddSingleton<IStatechartDispatcher, StatechartDispatcher>();
 
         // The footgun (Task 4): every hand-built, DI-dependent step type TransitionWorkflow
@@ -119,7 +119,7 @@ public class DispatcherLifecycleTests : IClassFixture<PostgresFixture>, IClassFi
         var def = loader.Load(json);
         var binder = new BinderRegistry().Resolve("jmespath");
 
-        using var provider = BuildHost(connectionString, _redisFixture.ConnectionString, def, binder);
+        using var provider = BuildHost(connectionString, def, binder);
 
         using (var schemaScope = provider.CreateScope())
         {
