@@ -87,34 +87,38 @@ sequenceDiagram
 
 ## Slice B -- the second-domain acceptance test (`bonsai`)
 
-`bonsai` is a lifecycle deliberately unlike `feature`'s build/test/deploy, so it can catch a leak rather than retrace a proven path. A representative shape (exact JSON is the implementation plan's job):
+`bonsai` is a lifecycle deliberately unlike `feature`'s build/test/deploy, authored entirely as data on the now-merged Slice A spine, so it can catch a leak rather than retrace a proven path. Its concrete shape:
 
 ```mermaid
 stateDiagram-v2
   [*] --> seedling
-  seedling --> growing: potted
-  growing --> growing: prune.done (not ready)
-  growing --> shaped: prune.done (ready)
+  seedling --> growing: planted (human intake -- parks WaitingOnHuman)
+  growing --> growing: assess.pending (http: not ready -- self-loop, re-calls)
+  growing --> shaped: assess.ready (http: ready)
   shaped --> displayed: styled
-  displayed --> dormant: season.ended
-  dormant --> [*]
+  displayed --> [*]
 ```
 
-A distinct graph, a guard-branch (ready-for-display versus keep-growing), and a self-loop (the growing and pruning cycle), with activities composed from the step library. Because every kata activity today is an agent-run, `bonsai` is chosen to need a genuinely different kind of activity — a plain HTTP API call — so Slice B exercises the "grow the vocabulary as a generic step" path instead of merely asserting it is allowed. If `bonsai` only ever reused the kata step, the test would be too easy to mean anything.
+The load-bearing state is `growing`. Its activity `assess-wf` is an `http-call` to an assessment API returning `{ "ready": bool }`, and the activity branches on that response -- **as data, through the loader's existing outcome-routing (ADR-0007)** -- to emit either `assess.ready` (-> `shaped`) or `assess.pending` (-> loop back, re-calling). That single state exercises all three things that matter at once: the new `http-call` primitive, the **response->event mapping expressed as JSON** (the actual thesis crux -- if this cannot be authored as data, the crack is found here), and a self-loop that re-launches an activity. `shaped`'s `style-wf` is a deterministic emit activity (reusing Slice A's `EmitOutcomeStep`), and `seedling` parks `WaitingOnHuman` on the `planted` intake event -- the reused runtime feature (HITL/park) proving it is not feature-specific. The `dormant`/deadline from the earlier sketch is dropped: HITL is covered by `seedling`, a deadline is already proven on feature's `deploy`, and adding it stresses nothing new.
+
+### The `http-call` step (the one new generic primitive)
+
+`http-call` is a real, production-quality generic step in a **new opt-in assembly `Shokunin.Workflows.Http`** -- deliberately NOT the core engine, so `Shokunin.Workflows` stays transport-free and the core is provably untouched. It is a `SchemaStep<HttpCallIn, HttpCallOut>` (the `KataLaunchStep` DI-constructed pattern): binds `{ url, method, body?, headers? }`, injects a Flurl client (`IFlurlClientCache`/`IFlurlClient`) -- DI-constructed like every library step, not Flurl's static extensions -- calls, and writes `{ status, body }`. It is domain-neutral: any statechart could call it. Tested with Flurl's `HttpTest`, which intercepts the DI client in an async-scoped context (fine under the serialized suite): canned, stateful responses (`{ready:false}` then `{ready:true}`), no network, no flake. The dependency (Flurl.Http, MIT) lands only in this opt-in assembly.
 
 ### The assertion, and why it is honest
 
-The acceptance bar is not "zero new C#." It is: **the runtime assemblies do not change, while the shared step library grows by generic primitives only.** Concretely and observably:
+The bar is not "zero new C#." It is: **the runtime assemblies do not change, while the step library grows by generic primitives only.** The proof is two permanent, non-brittle facts -- NOT a meta-test that shells out to git:
 
-- **`Shokunin.Statecharts` (and the dispatcher, loader, launcher, guard evaluation, store) stay byte-for-byte.** The proof is a clean `git diff` on the runtime assemblies. Any change there is the thesis cracking, and that crack is the finding, not a nuisance to patch.
-- **New generic steps are allowed and expected.** `bonsai` may add an `http-call` step; it lands in the shared step library next to the kata step, justified by a new kind of work and named for the work (`http-call`), never for the domain. The discriminator is the one question above: could any statechart call this step? An `http-call` passes; a `validate-bonsai-style` fails.
-- **`bonsai` itself is data** — `bonsai.statechart.json`, its `dataSchema`, and its activity `-wf.json` definitions — plus a test that loads them. No `bonsai`-specific type appears under `src/`.
+- **The `bonsai` lifecycle test passes driven purely by JSON** -- `bonsai.statechart.json`, its `dataSchema`, its activity `-wf.json` definitions -- plus the generic `http-call` step. No `bonsai`-shaped type in any `.cs` file. If authoring bonsai forces a line into the runtime, the test cannot pass without it, and that is the finding, surfaced loud.
+- **The PR's `git diff --stat` on `engine/src/Shokunin.Statecharts` is empty** (and on the `Shokunin.Workflows` core too -- the only new production code is the `Shokunin.Workflows.Http` assembly). Verified at review, stated as the proof; it lives forever in the commit record. A brittle git-diff-in-a-test is deliberately NOT built -- it reads as a gimmick and breaks on unrelated same-PR edits.
+
+The discriminator for "generic primitive vs domain code" is one question: could any statechart call it? `http-call` passes; a `validate-bonsai-style` would fail.
 
 ### Kill switches
 
-- If driving `bonsai` forces a change to the runtime — a branch in the transition workflow, a special case in the dispatcher, a `bonsai`-aware store — the machinery is not yet reusable. Stop and fix the abstraction before any real domain is built on it; do not special-case.
+- If driving `bonsai` forces a change to the runtime -- a branch in the transition workflow, a special case in the dispatcher, a `bonsai`-aware store, or the loader unable to route `growing`'s response->event mapping as data -- the machinery is not yet reusable. Stop and fix the abstraction; do not special-case.
 - If `bonsai` needs a step that cannot be named without saying "bonsai," that is domain logic in a step costume, and the same signal fires.
-- A new generic primitive with a domain-neutral name is not a kill switch. It is the expected cost of a second domain and the library working as designed.
+- A new generic primitive with a domain-neutral name (`http-call`) is not a kill switch. It is the expected cost of a second domain and the library working as designed.
 
 ## Testing strategy (both slices, behavior only, real Postgres)
 
@@ -125,9 +129,10 @@ Behavior tests only: assert observable state — the persisted entity row, the s
 - **Slice A, sweep recovery** — the completing host's fast-path subscriber is suppressed (or its host disposed) before it can dispatch; the other host's periodic sweep finds the terminal activity via `GetWorkflowInstances(Complete)` and reconciles it — the entity still advances, proving the sweep is the real source of truth, not the hub.
 - **Slice A, idempotency under double-dispatch** — the same completion presented twice (subscriber and sweep, or two hosts) advances the entity once and drops the duplicate as stale (assert final `seq` and a single log hop), the epoch gate doing its job on armed outcomes.
 - **Slice A, failure detection** — an activity that terminates/errors marks its entity `EntityStatus.Failed` via an armed failure outcome and does NOT leave it silently stuck in its state.
-- **Slice B, bonsai lifecycle** — the full `bonsai` lifecycle end to end as data, on real persistence, including its guard-branch and self-loop, driven only by the JSON definitions and the generic runtime.
-- **Slice B, the untouched-runtime proof** — the assertion made observable: the new artifacts are `bonsai`'s JSON plus at most one generic step type; the runtime assemblies are unchanged.
-- **Slice B, a reused runtime feature** — one existing runtime feature (a deadline or a park) firing for `bonsai` with no new code, proving the features are not secretly feature-specific.
+- **Slice B, bonsai lifecycle (the acceptance test)** — the full `bonsai` lifecycle `seedling -> growing -> shaped -> displayed` end to end as data on real Postgres, through the merged Slice A spine: `seedling` parks `WaitingOnHuman`, the `planted` event advances it, `growing`'s `http-call` activity runs (Flurl `HttpTest` returns `{ready:false}` then `{ready:true}`), the loader routes the response to `assess.pending` (self-loop, re-call) then `assess.ready`, `shaped`'s emit activity fires, `displayed` completes. Assert the persisted entity row + the ordered transition log (including the `growing -> growing` self-loop hop).
+- **Slice B, response->event mapping is data** — the crux, isolated: `growing`'s activity produces different outcome events purely from the `http-call` response via loader outcome-routing, with no `bonsai`-shaped C#. If this cannot be authored as JSON, the acceptance test has found the crack (kill switch).
+- **Slice B, the untouched-runtime proof** — `git diff --stat engine/src/Shokunin.Statecharts` (and the `Shokunin.Workflows` core) is empty across the PR; the only new production code is the `Shokunin.Workflows.Http` assembly (the `http-call` primitive); `bonsai` is JSON fixtures only. Verified at review, not by a brittle in-suite git test.
+- **Slice B, the `http-call` step in isolation** — a unit test of `http-call` against Flurl `HttpTest`: it binds `{url, method, body}`, issues the call, and writes `{status, body}`; domain-neutral, reusable by any statechart.
 
 ## What this plan is not (deferred, recorded, not surprises)
 

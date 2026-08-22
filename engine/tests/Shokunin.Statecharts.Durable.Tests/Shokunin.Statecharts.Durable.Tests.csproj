@@ -16,6 +16,7 @@
     <PackageReference Include="Newtonsoft.Json" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
     <PackageReference Include="Microsoft.Extensions.Logging" />
+    <PackageReference Include="Flurl.Http" />
   </ItemGroup>
 
   <!--
@@ -30,6 +31,7 @@
     <ProjectReference Include="..\..\src\Shokunin.Locking.Postgres\Shokunin.Locking.Postgres.csproj" />
     <ProjectReference Include="..\..\src\Shokunin.Persistence.Postgres\Shokunin.Persistence.Postgres.csproj" />
     <ProjectReference Include="..\..\src\Shokunin.Workflows\Shokunin.Workflows.csproj" />
+    <ProjectReference Include="..\..\src\Shokunin.Workflows.Http\Shokunin.Workflows.Http.csproj" />
   </ItemGroup>
 
   <!--

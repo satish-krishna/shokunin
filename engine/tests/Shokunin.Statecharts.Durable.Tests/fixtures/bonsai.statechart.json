@@ -1,0 +1,19 @@
+{
+  "entityType": "bonsai",
+  "version": 1,
+  "dataSchema": {
+    "type": "object",
+    "properties": { "cultivar": { "type": "string" } },
+    "required": ["cultivar"]
+  },
+  "initial": "seedling",
+  "states": {
+    "seedling": { "on": { "planted": [ { "to": "growing" } ] } },
+    "growing":  { "activity": "assess-wf",
+                  "on": { "assess.ready":   [ { "to": "shaped" } ],
+                          "assess.pending": [ { "to": "growing" } ] } },
+    "shaped":   { "activity": "style-wf",
+                  "on": { "styled": [ { "to": "displayed" } ] } },
+    "displayed": { "terminal": true }
+  }
+}
