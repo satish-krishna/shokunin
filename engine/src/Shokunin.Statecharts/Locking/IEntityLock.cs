@@ -7,8 +7,9 @@ namespace Shokunin.Statecharts.Locking;
 /// <summary>
 /// A distributed, per-key mutual-exclusion lock (Plan 3). Deliberately generic — it knows nothing of
 /// entities or <c>seq</c> — so the later host-level cluster lock can reuse the same primitive. It
-/// provides mutual exclusion only, NOT monotonic fencing tokens (single-instance Redis; Kleppmann):
-/// correctness in the statechart runtime still rests on the <c>seq</c> fence, never on this lock.
+/// provides mutual exclusion only, NOT monotonic fencing tokens (Kleppmann's critique of lock services
+/// generally applies to Medallion's providers): correctness in the statechart runtime still rests on the
+/// <c>seq</c> fence, never on this lock.
 /// </summary>
 public interface IEntityLock
 {
