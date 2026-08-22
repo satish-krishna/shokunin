@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+    <PackageReference Include="FluentAssertions" />
+    <PackageReference Include="EphemeralMongo" />
+    <PackageReference Include="MongoDB.Driver" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Shokunin.Locking.Mongo\Shokunin.Locking.Mongo.csproj" />
+  </ItemGroup>
+
+  <!--
+    Task 7 (distributed-lock-adoption): MongoLockingTests proves AddMongoLocking against a real
+    ephemeral mongod (EphemeralMongo), mirroring Shokunin.Locking.Postgres.Tests' facts (mutual
+    exclusion, different-keys non-contention, wf-core lock roundtrip) on the Mongo substrate.
+    Serialize collections/assembly the same way Shokunin.Persistence.Mongo.Tests does; two mongod
+    instances contending under parallel load is a real flake source (CLAUDE.md).
+  -->
+  <ItemGroup>
+    <None Update="xunit.runner.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
+
+</Project>
