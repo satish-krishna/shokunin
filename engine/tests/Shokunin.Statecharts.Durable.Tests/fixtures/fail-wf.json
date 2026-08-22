@@ -1,0 +1,8 @@
+{
+  "id": "fail-wf",
+  "version": 1,
+  "inputLanguage": "jmespath",
+  "steps": [
+    { "id": "boom", "stepType": "throw", "onError": { "behavior": "terminate" } }
+  ]
+}
