@@ -7,8 +7,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Newtonsoft.Json.Linq;
 using Shokunin.Persistence.EntityFramework;
 using Shokunin.Persistence.Postgres;
+using Shokunin.Locking.Postgres;
 using Shokunin.Statecharts.Definition;
-using Shokunin.Statecharts.Redis;
 using Shokunin.Statecharts.Runtime;
 using Shokunin.Workflows.Binding;
 using WorkflowCore.Interface;
@@ -23,8 +23,8 @@ namespace Shokunin.Statecharts.Durable.Tests;
 /// completion under it (Plan 3 Tasks 2-4). That lock is NOT reentrant per key: an
 /// <see cref="IActivityLauncher.Launch"/> that calls back into <c>Dispatch</c> for the SAME entity
 /// SYNCHRONOUSLY -- on the launching transition's own call stack, while the outer <c>Dispatch</c>
-/// still holds the lock -- re-requests the same Redis key and self-deadlocks (the lock has no notion
-/// of "the current holder is calling again"; it just polls until its own TTL/wait elapses). Task 3
+/// still holds the lock -- re-requests the same lock key and self-deadlocks (the lock has no notion
+/// of "the current holder is calling again"; it just blocks until its own wait elapses). Task 3
 /// already fixed the real test doubles (<see cref="DispatcherLifecycleTests.ChainingActivityLauncher"/>,
 /// and the fixtures used elsewhere) to dispatch completions off-stack via a detached <c>Task.Run</c>
 /// instead. This class is the guard: it proves BOTH shapes directly against the SAME fixture, so a
@@ -36,7 +36,8 @@ namespace Shokunin.Statecharts.Durable.Tests;
 /// <b>Why the deadlock assertion must be bounded.</b> The on-stack fact never awaits the outer
 /// <c>Dispatch</c> call directly -- it races it against a 5-second <c>Task.Delay</c> via
 /// <c>Task.WhenAny</c> and asserts the delay wins. The outer <c>Dispatch</c> task is then abandoned:
-/// <see cref="Locking.RedisEntityLock.Acquire"/> polls every 25ms until its own 30-second <c>wait</c>
+/// <see cref="Shokunin.Locking.DistributedLockEntityLock.Acquire"/> (Task 8: Postgres advisory locks via
+/// Medallion, in for Redis) blocks until its own 30-second <c>wait</c>
 /// elapses and throws <see cref="TimeoutException"/>, which unwinds through
 /// <see cref="EnterStateStep"/> whose <see cref="WorkflowCore.Models.WorkflowStep.ErrorBehavior"/> is
 /// <see cref="WorkflowCore.Models.WorkflowErrorHandling.Terminate"/> (Task 10 of the durability plan)
@@ -47,15 +48,13 @@ namespace Shokunin.Statecharts.Durable.Tests;
 /// Task exactly the way a real process crash does not wait for graceful shutdown either.
 /// </para>
 /// </remarks>
-public class OffStackDispatchInvariantTests : IClassFixture<PostgresFixture>, IClassFixture<RedisFixture>
+public class OffStackDispatchInvariantTests : IClassFixture<PostgresFixture>
 {
     private readonly PostgresFixture _fixture;
-    private readonly RedisFixture _redisFixture;
 
-    public OffStackDispatchInvariantTests(PostgresFixture fixture, RedisFixture redisFixture)
+    public OffStackDispatchInvariantTests(PostgresFixture fixture)
     {
         _fixture = fixture;
-        _redisFixture = redisFixture;
     }
 
     // ------------------------------------------------------------------------------------------
@@ -76,7 +75,7 @@ public class OffStackDispatchInvariantTests : IClassFixture<PostgresFixture>, IC
             if (activityId != "build-wf") return;
 
             // THE REGRESSION THIS GUARDS: awaited directly, on the SAME call stack as the outer
-            // Dispatch that is still holding this entity's lock. Re-requests the same Redis key and
+            // Dispatch that is still holding this entity's lock. Re-requests the same lock key and
             // self-deadlocks (bounded by the lock's own 30s wait -- see the class remarks).
             await _dispatcher.Dispatch(entity.Id, new StateEvent("build.succeeded"));
         }
@@ -101,7 +100,7 @@ public class OffStackDispatchInvariantTests : IClassFixture<PostgresFixture>, IC
     }
 
     private static ServiceProvider BuildHost(
-        string connectionString, string redisConnectionString, StatechartDefinition def, IPathBinder binder,
+        string connectionString, StatechartDefinition def, IPathBinder binder,
         Action<IServiceCollection> registerLauncher)
     {
         var services = new ServiceCollection();
@@ -115,9 +114,10 @@ public class OffStackDispatchInvariantTests : IClassFixture<PostgresFixture>, IC
         services.AddSingleton<Func<DateTimeOffset>>(() => DateTimeOffset.UtcNow);
         registerLauncher(services);
 
-        // The REAL Redis lock, not InMemoryEntityLock: the invariant under test is specifically that
-        // lock's non-reentrancy, so a fake would prove nothing.
-        services.AddRedisEntityLock(redisConnectionString);
+        // The REAL distributed lock (Postgres advisory, Task 8), not InMemoryEntityLock: the
+        // invariant under test is specifically that lock's non-reentrancy, so a fake would prove
+        // nothing.
+        services.AddPostgresLocking(connectionString);
         services.AddSingleton<IStatechartDispatcher, StatechartDispatcher>();
 
         // The footgun (Task 4 of the durability plan): every hand-built, DI-dependent step type
@@ -142,7 +142,7 @@ public class OffStackDispatchInvariantTests : IClassFixture<PostgresFixture>, IC
         // DELIBERATELY not `using`: provider/host are abandoned at the end of this test -- see the
         // class remarks for why (mirrors TransitionCrashRecoveryTests' abandoned host1).
         var provider = BuildHost(
-            connectionString, _redisFixture.ConnectionString, def, binder,
+            connectionString, def, binder,
             s => s.AddSingleton<IActivityLauncher, OnStackActivityLauncher>());
 
         using (var schemaScope = provider.CreateScope())
@@ -182,10 +182,11 @@ public class OffStackDispatchInvariantTests : IClassFixture<PostgresFixture>, IC
         finished.Should().NotBeSameAs(dispatchTask); // proves the deadlock, without hanging the suite
 
         // host/provider are DELIBERATELY never Stop()ped/disposed and dispatchTask is DELIBERATELY
-        // never awaited again: dispatchTask is still genuinely parked inside RedisEntityLock.Acquire's
-        // poll loop, and IWorkflowHost.Stop() blocks forever on an in-flight step's Task exactly the
-        // way TransitionCrashRecoveryTests' abandoned host1 does -- see the class remarks for the full
-        // reasoning on why this is harmless (Terminate error behavior, isolated per-test database).
+        // never awaited again: dispatchTask is still genuinely parked inside
+        // DistributedLockEntityLock.Acquire's wait, and IWorkflowHost.Stop() blocks forever on an
+        // in-flight step's Task exactly the way TransitionCrashRecoveryTests' abandoned host1 does --
+        // see the class remarks for the full reasoning on why this is harmless (Terminate error
+        // behavior, isolated per-test database).
     }
 
     [Fact]
@@ -196,7 +197,7 @@ public class OffStackDispatchInvariantTests : IClassFixture<PostgresFixture>, IC
         var binder = new BinderRegistry().Resolve("jmespath");
 
         using var provider = BuildHost(
-            connectionString, _redisFixture.ConnectionString, def, binder,
+            connectionString, def, binder,
             s => s.AddSingleton<IActivityLauncher, OffStackActivityLauncher>());
 
         using (var schemaScope = provider.CreateScope())
@@ -211,8 +212,10 @@ public class OffStackDispatchInvariantTests : IClassFixture<PostgresFixture>, IC
             store.Create(new EntityInstance
             {
                 // A distinct entity id from the on-stack fact above: both facts run against this
-                // SAME class's shared RedisFixture container, and reusing "f1" here could have this
-                // fact's lock acquisition contend with the other fact's abandoned, still-held lease.
+                // SAME class's shared PostgresFixture container, and Postgres advisory locks are
+                // server-wide (not scoped to the isolated per-test database), so reusing "f1" here
+                // could have this fact's lock acquisition contend with the other fact's abandoned,
+                // still-held lease.
                 Id = "f2",
                 EntityType = "feature",
                 State = "plan",

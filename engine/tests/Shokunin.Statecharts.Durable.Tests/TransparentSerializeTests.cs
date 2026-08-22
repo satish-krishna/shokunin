@@ -7,9 +7,9 @@ using Microsoft.Extensions.DependencyInjection;
 using Newtonsoft.Json.Linq;
 using Shokunin.Persistence.EntityFramework;
 using Shokunin.Persistence.Postgres;
+using Shokunin.Locking.Postgres;
 using Shokunin.Statecharts.Definition;
 using Shokunin.Statecharts.Durable;
-using Shokunin.Statecharts.Redis;
 using Shokunin.Statecharts.Runtime;
 using Shokunin.Workflows.Binding;
 using WorkflowCore.Interface;
@@ -44,10 +44,10 @@ namespace Shokunin.Statecharts.Durable.Tests;
 /// <para>
 /// <b>Driven through the dispatcher, not <c>host.StartWorkflow</c>.</b> The per-entity lock lives in
 /// <see cref="StatechartDispatcher.Dispatch"/> (Task 3), so this test drives both events through
-/// <see cref="IStatechartDispatcher"/> -- exactly the surface real callers use -- with the REAL Redis
-/// lock (<see cref="Shokunin.Statecharts.Redis.RedisEntityLockExtensions.AddRedisEntityLock"/>), not
-/// the in-memory test double, since lock transparency under a real distributed lock is precisely what
-/// is under test.
+/// <see cref="IStatechartDispatcher"/> -- exactly the surface real callers use -- with the REAL
+/// distributed lock (<see cref="PostgresLockingRegistration.AddPostgresLocking"/> -- Task 8 of the
+/// distributed-lock-adoption plan swapped this substrate in for Redis), not the in-memory test
+/// double, since lock transparency under a real distributed lock is precisely what is under test.
 /// </para>
 /// <para>
 /// <b>Expected to pass immediately.</b> Task 3 already wired the lock into <c>Dispatch</c>; this test
@@ -57,15 +57,13 @@ namespace Shokunin.Statecharts.Durable.Tests;
 /// completion and whether <c>Task.WhenAll</c> is actually observing both.
 /// </para>
 /// </remarks>
-public class TransparentSerializeTests : IClassFixture<PostgresFixture>, IClassFixture<RedisFixture>
+public class TransparentSerializeTests : IClassFixture<PostgresFixture>
 {
     private readonly PostgresFixture _fixture;
-    private readonly RedisFixture _redisFixture;
 
-    public TransparentSerializeTests(PostgresFixture fixture, RedisFixture redisFixture)
+    public TransparentSerializeTests(PostgresFixture fixture)
     {
         _fixture = fixture;
-        _redisFixture = redisFixture;
     }
 
     /// <summary>A launcher that does nothing -- this test asserts on the entity row and transition
@@ -77,11 +75,11 @@ public class TransparentSerializeTests : IClassFixture<PostgresFixture>, IClassF
 
     // ------------------------------------------------------------------------------------------
     // Host construction -- mirrors DispatcherLifecycleTests.BuildHost (post-Task-3 shape): the
-    // real Redis lock, the real StatechartDispatcher, no test-double IEntityLock or IEntityStore.
+    // real distributed lock, the real StatechartDispatcher, no test-double IEntityLock or IEntityStore.
     // ------------------------------------------------------------------------------------------
 
     private static ServiceProvider BuildHost(
-        string connectionString, string redisConnectionString, StatechartDefinition def, IPathBinder binder)
+        string connectionString, StatechartDefinition def, IPathBinder binder)
     {
         var services = new ServiceCollection();
         services.AddLogging();
@@ -94,9 +92,9 @@ public class TransparentSerializeTests : IClassFixture<PostgresFixture>, IClassF
         services.AddSingleton<Func<DateTimeOffset>>(() => DateTimeOffset.UtcNow);
         services.AddSingleton<IActivityLauncher, NoOpActivityLauncher>();
 
-        // The real, distributed lock -- lock transparency is exactly what this test proves, so the
-        // in-memory test double is deliberately not used here.
-        services.AddRedisEntityLock(redisConnectionString);
+        // The real, distributed lock (Postgres advisory, Task 8) -- lock transparency is exactly
+        // what this test proves, so the in-memory test double is deliberately not used here.
+        services.AddPostgresLocking(connectionString);
         services.AddSingleton<IStatechartDispatcher, StatechartDispatcher>();
 
         // The footgun (Task 4 of Plan 2): every hand-built, DI-dependent step type
@@ -120,7 +118,7 @@ public class TransparentSerializeTests : IClassFixture<PostgresFixture>, IClassF
         var def = loader.Load(json);
         var binder = new BinderRegistry().Resolve("jmespath");
 
-        using var provider = BuildHost(connectionString, _redisFixture.ConnectionString, def, binder);
+        using var provider = BuildHost(connectionString, def, binder);
 
         using (var schemaScope = provider.CreateScope())
         {

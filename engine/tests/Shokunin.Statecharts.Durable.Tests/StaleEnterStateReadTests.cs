@@ -8,9 +8,9 @@ using Microsoft.Extensions.DependencyInjection;
 using Newtonsoft.Json.Linq;
 using Shokunin.Persistence.EntityFramework;
 using Shokunin.Persistence.Postgres;
+using Shokunin.Locking.Postgres;
 using Shokunin.Statecharts.Definition;
 using Shokunin.Statecharts.Durable;
-using Shokunin.Statecharts.Redis;
 using Shokunin.Statecharts.Runtime;
 using Shokunin.Workflows.Binding;
 using WorkflowCore.Interface;
@@ -75,15 +75,13 @@ namespace Shokunin.Statecharts.Durable.Tests;
 /// "test-wf" correctly, once. No redundant launch is possible BY CONSTRUCTION, not by luck.
 /// </para>
 /// </remarks>
-public class StaleEnterStateReadTests : IClassFixture<PostgresFixture>, IClassFixture<RedisFixture>
+public class StaleEnterStateReadTests : IClassFixture<PostgresFixture>
 {
     private readonly PostgresFixture _fixture;
-    private readonly RedisFixture _redisFixture;
 
-    public StaleEnterStateReadTests(PostgresFixture fixture, RedisFixture redisFixture)
+    public StaleEnterStateReadTests(PostgresFixture fixture)
     {
         _fixture = fixture;
-        _redisFixture = redisFixture;
     }
 
     public const string LaunchMarkerPrefix = "activity.launched:";
@@ -158,11 +156,12 @@ public class StaleEnterStateReadTests : IClassFixture<PostgresFixture>, IClassFi
     // Host construction. `wireDispatcher: false` (RED) omits IStatechartDispatcher/IEntityLock
     // entirely -- the test drives host.StartWorkflow directly, exactly mirroring the OLD
     // fire-and-forget Dispatch's own execution surface. `wireDispatcher: true` (GREEN) adds the
-    // real Redis lock + StatechartDispatcher on top of the same racing store.
+    // real distributed lock (Postgres advisory, Task 8) + StatechartDispatcher on top of the same
+    // racing store.
     // ------------------------------------------------------------------------------------------
 
     private static ServiceProvider BuildHost(
-        string connectionString, string? redisConnectionString, StatechartDefinition def, IPathBinder binder,
+        string connectionString, StatechartDefinition def, IPathBinder binder,
         StaleReadGate gate, bool wireDispatcher)
     {
         var services = new ServiceCollection();
@@ -186,7 +185,7 @@ public class StaleEnterStateReadTests : IClassFixture<PostgresFixture>, IClassFi
 
         if (wireDispatcher)
         {
-            services.AddRedisEntityLock(redisConnectionString!);
+            services.AddPostgresLocking(connectionString);
             services.AddSingleton<IStatechartDispatcher, StatechartDispatcher>();
         }
 
@@ -204,7 +203,7 @@ public class StaleEnterStateReadTests : IClassFixture<PostgresFixture>, IClassFi
         var binder = new BinderRegistry().Resolve("jmespath");
 
         var gate = new StaleReadGate("f1");
-        using var provider = BuildHost(connectionString, redisConnectionString: null, def, binder, gate, wireDispatcher: false);
+        using var provider = BuildHost(connectionString, def, binder, gate, wireDispatcher: false);
 
         using (var schemaScope = provider.CreateScope())
         {
@@ -317,7 +316,7 @@ public class StaleEnterStateReadTests : IClassFixture<PostgresFixture>, IClassFi
 
         var gate = new StaleReadGate("f1");
         using var provider = BuildHost(
-            connectionString, _redisFixture.ConnectionString, def, binder, gate, wireDispatcher: true);
+            connectionString, def, binder, gate, wireDispatcher: true);
 
         using (var schemaScope = provider.CreateScope())
         {
