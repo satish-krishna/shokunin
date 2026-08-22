@@ -33,6 +33,10 @@
     <!-- Service -->
     <PackageVersion Include="FastEndpoints" Version="8.2.0" />
     <PackageVersion Include="Microsoft.Extensions.Http" Version="9.0.0" />
+    <!-- Shokunin.Workflows.Http: generic http-call step (opt-in assembly, engine stays
+         transport-free otherwise). Verified 4.0.2 is the current stable on nuget.org at
+         implementation time. -->
+    <PackageVersion Include="Flurl.Http" Version="4.0.2" />
     <!-- Tests -->
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="17.9.0" />
     <PackageVersion Include="xunit" Version="2.7.0" />
