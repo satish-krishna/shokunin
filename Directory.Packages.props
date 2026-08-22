@@ -23,7 +23,6 @@
     <PackageVersion Include="Npgsql" Version="8.0.7" />
     <PackageVersion Include="MongoDB.Driver" Version="3.9.0" />
     <PackageVersion Include="Newtonsoft.Json" Version="13.0.3" />
-    <PackageVersion Include="StackExchange.Redis" Version="2.8.16" />
     <!-- Independently versioned per madelson/DistributedLock's split-package scheme (no shared
          umbrella version across Core/Postgres/MongoDB) — verified against nuget.org at
          implementation time as the latest 1.x for each package ID; DistributedLock.MongoDB
@@ -41,7 +40,6 @@
     <PackageVersion Include="FluentAssertions" Version="6.12.0" />
     <PackageVersion Include="EphemeralMongo" Version="3.0.0" />
     <PackageVersion Include="Testcontainers.PostgreSql" Version="4.0.0" />
-    <PackageVersion Include="Testcontainers.Redis" Version="4.0.0" />
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="9.0.0" />
     <PackageVersion Include="Microsoft.Extensions.Logging" Version="9.0.0" />
     <PackageVersion Include="Microsoft.Extensions.DependencyModel" Version="10.0.10" />

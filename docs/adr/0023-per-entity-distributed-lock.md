@@ -1,6 +1,8 @@
 # 23. A per-entity Redis lock wraps the dispatcher's synchronous transition run; the `seq` fence stays the correctness backstop
 
-Status: accepted
+Status: superseded by ADR-0025
+
+Superseded by [ADR-0025](0025-distributed-lock-adoption-unified-substrate.md), which replaces the Redis substrate this ADR chose with madelson/DistributedLock over the deployment's own Postgres/MongoDB store; the `seq` fence remains the correctness backstop unchanged.
 
 ## Context
 
