@@ -33,8 +33,12 @@ namespace Shokunin.Statecharts.Durable.Tests;
 /// state. That is the CORRECT, documented Plan 2 behavior: the entity row is never torn or
 /// double-written, but the loser's event is simply dropped, not silently re-applied. Plan 3's fenced
 /// lock is what turns this into transparent serialization (the loser blocks, then applies cleanly
-/// onto the new state, instead of failing) -- a throughput/UX improvement, not a correctness one.
-/// Correctness -- the thing this test proves -- already holds under the bare <c>seq</c> fence alone.
+/// onto the new state, instead of failing) -- a throughput/UX improvement, not a correctness one --
+/// and <see cref="TransparentSerializeTests"/> is the proof that it does: driven through the
+/// lock-wired <see cref="StatechartDispatcher"/> instead of raw <c>host.StartWorkflow</c>, the SAME
+/// shape of concurrent-valid-events race ends with BOTH applying (<c>seq=2</c>, two logged hops,
+/// neither instance <see cref="WorkflowStatus.Terminated"/>) instead of one dropping here.
+/// Correctness -- the thing THIS test proves -- already holds under the bare <c>seq</c> fence alone.
 /// </para>
 /// <para>
 /// <b>Forcing the race deterministically.</b> workflow-core's <c>WorkflowConsumer</c> dispatches
@@ -156,7 +160,8 @@ public class ConcurrentEventsSerializeTests : IClassFixture<PostgresFixture>
         // write is fenced or committed.
         services.AddSingleton(gate);
         services.AddScoped<IEntityStore>(sp => new RacingEntityStore(
-            new EfEntityStore(sp.GetRequiredService<StatechartDbContext>()), sp.GetRequiredService<RacingGate>()));
+            new EfEntityStore(sp.GetRequiredService<StatechartDbContext>(), new NpgsqlUniqueViolationClassifier()),
+            sp.GetRequiredService<RacingGate>()));
 
         // ValidateScopes: true -- proves IEntityStore is resolved through a fresh scope inside each
         // step (not captured as a singleton), since EfEntityStore/StatechartDbContext are Scoped.

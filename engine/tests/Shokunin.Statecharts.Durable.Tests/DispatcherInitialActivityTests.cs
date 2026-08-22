@@ -16,10 +16,11 @@ namespace Shokunin.Statecharts.Durable.Tests;
 /// </summary>
 public class DispatcherInitialActivityTests
 {
-    // host/scopeFactory are irrelevant to this behavior: the validation is the first thing the
-    // constructor does, before either is touched, so null is the clearest stand-in here.
+    // scopeFactory/syncRunner/entityLock/logger are irrelevant to this behavior: the validation is
+    // the first thing the constructor does, before any of them is touched, so null is the clearest
+    // stand-in here.
     private static StatechartDispatcher Construct(StatechartDefinition def) =>
-        new(host: null!, scopeFactory: null!, def, () => DateTimeOffset.UtcNow);
+        new(scopeFactory: null!, def, () => DateTimeOffset.UtcNow, syncRunner: null!, entityLock: null!, logger: null!);
 
     private static StatechartDefinition DefWithInitial(StateDefinition initial) => new()
     {

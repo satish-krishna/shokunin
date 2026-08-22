@@ -39,6 +39,7 @@ public static class PostgresPersistenceRegistration
         // the EfEntityStore itself. Module persistence assemblies (Task 5) bind to this same
         // StatechartDbContext rather than opening their own connection.
         services.AddDbContext<StatechartDbContext>(o => o.UseNpgsql(connectionString));
+        services.AddSingleton<IUniqueViolationClassifier, NpgsqlUniqueViolationClassifier>();
         services.AddScoped<IEntityStore, EfEntityStore>();
 
         return services;

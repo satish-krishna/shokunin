@@ -1,7 +1,10 @@
 using System;
 using System.Collections.Generic;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Newtonsoft.Json.Linq;
 using Shokunin.Statecharts.Definition;
+using Shokunin.Statecharts.Diagnostics;
 using Shokunin.Workflows.Binding;
 
 namespace Shokunin.Statecharts.Runtime;
@@ -14,9 +17,13 @@ public sealed class StatechartRuntime
     private readonly DataSchemaValidator _validator;
     private readonly IActivityInvoker _activities;
     private readonly Func<DateTimeOffset> _clock;
+    private readonly ILogger<StatechartRuntime> _logger;
 
+    // logger defaults to NullLogger so the 6 direct (non-DI) hand-constructions in the test suite --
+    // and any embedding host that predates telemetry -- keep compiling and running unchanged; a host
+    // that wants console/log visibility passes a real ILogger<StatechartRuntime>.
     public StatechartRuntime(StatechartDefinition def, IEntityStore store, IPathBinder binder,
-        IActivityInvoker activities, Func<DateTimeOffset> clock)
+        IActivityInvoker activities, Func<DateTimeOffset> clock, ILogger<StatechartRuntime>? logger = null)
     {
         _def = def;
         _store = store;
@@ -24,6 +31,7 @@ public sealed class StatechartRuntime
         _validator = new DataSchemaValidator(def.DataSchema);
         _activities = activities;
         _clock = clock;
+        _logger = logger ?? NullLogger<StatechartRuntime>.Instance;
     }
 
     public EntityInstance Create(string id, JObject initialData)
@@ -69,6 +77,22 @@ public sealed class StatechartRuntime
         while (queue.Count > 0)
         {
             var evt = queue.Dequeue();
+
+            // One span per dequeued event, mirroring the durable dispatcher's one-span-per-dispatch
+            // model so both runtimes emit one observability vocabulary (ADR). Correlation scope carries
+            // the same frozen keys to every log inside this iteration.
+            using var activity = StatechartDiagnostics.Source.StartActivity(StatechartDiagnostics.Spans.Dispatch);
+            activity?.SetTag(StatechartDiagnostics.Tags.EntityType, _def.EntityType);
+            activity?.SetTag(StatechartDiagnostics.Tags.EntityId, entityId);
+            activity?.SetTag(StatechartDiagnostics.Tags.EventType, evt.Type);
+            if (evt.By is not null) activity?.SetTag(StatechartDiagnostics.Tags.EventBy, evt.By);
+            using var logScope = _logger.BeginScope(new Dictionary<string, object?>
+            {
+                [StatechartDiagnostics.Tags.EntityType] = _def.EntityType,
+                [StatechartDiagnostics.Tags.EntityId] = entityId,
+                [StatechartDiagnostics.Tags.EventType] = evt.Type,
+            });
+
             var entity = _store.Load(entityId) ?? throw new InvalidOperationException($"Entity '{entityId}' not found.");
             var state = _def.States[entity.State];
 
@@ -78,7 +102,15 @@ public sealed class StatechartRuntime
             // Both calls take `merged` RAW (unwrapped) -- Resolve wraps it internally as
             // {"data": merged} for guard evaluation (ADR-0017); do not wrap it here too.
             var transition = _resolver.Resolve(state, evt.Type, merged);
-            if (transition is null) continue;   // unhandled event: drop (standard statechart behavior)
+            if (transition is null)
+            {
+                // Unhandled event: drop (standard statechart behavior) -- but no longer silently.
+                StatechartDiagnostics.StampUnhandled(activity, entity.State);
+                _logger.LogInformation(
+                    "Event {EventType} is unhandled in state {State} for entity {EntityId}; dropped (no transition).",
+                    evt.Type, entity.State, entityId);
+                continue;
+            }
 
             _validator.Validate(merged);         // reject a malformed write before it persists
 
@@ -88,6 +120,9 @@ public sealed class StatechartRuntime
                        : target.Activity is null ? EntityStatus.WaitingOnHuman
                        : EntityStatus.InProgress;
 
+            // The ATTEMPT now; the transitioned VERDICT only after SaveWithLog commits (issue #1).
+            StatechartDiagnostics.StampTransitionAttempt(activity, from, transition.To, status.ToString(), transition.When);
+
             entity.Data = merged;
             entity.State = transition.To;
             entity.Status = status;
@@ -96,6 +131,11 @@ public sealed class StatechartRuntime
             // of the statechart-durability plan closed the two-separate-commit defect here too).
             var record = new TransitionRecord(entityId, entity.Seq, from, evt.Type, transition.When, transition.To, evt.By, _clock());
             _store.SaveWithLog(entity, record);
+
+            StatechartDiagnostics.StampCommitted(activity, record.Seq);
+            _logger.LogInformation(
+                "Transition {From} --{EventType}--> {To} committed for entity {EntityId} (status {Status}).",
+                from, evt.Type, transition.To, entityId, status);
 
             // launch the activity AFTER the write (no entity write); its emitted events chain via the
             // queue. A terminal target never launches an activity.

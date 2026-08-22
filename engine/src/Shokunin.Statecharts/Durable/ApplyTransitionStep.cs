@@ -1,8 +1,11 @@
 using System;
+using System.Diagnostics;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Newtonsoft.Json.Linq;
 using Shokunin.Statecharts.Definition;
+using Shokunin.Statecharts.Diagnostics;
 using Shokunin.Statecharts.Runtime;
 using WorkflowCore.Interface;
 using WorkflowCore.Models;
@@ -35,19 +38,24 @@ public sealed class ApplyTransitionStep : StepBodyAsync
     private readonly TransitionResolver _resolver;
     private readonly DataSchemaValidator _validator;
     private readonly Func<DateTimeOffset> _clock;
+    private readonly IWorkflowHost _host;
+    private readonly ILogger<ApplyTransitionStep> _logger;
 
     public ApplyTransitionStep(
         IServiceScopeFactory scopeFactory, StatechartDefinition def,
-        TransitionResolver resolver, DataSchemaValidator validator, Func<DateTimeOffset> clock)
+        TransitionResolver resolver, DataSchemaValidator validator, Func<DateTimeOffset> clock,
+        IWorkflowHost host, ILogger<ApplyTransitionStep> logger)
     {
         _scopeFactory = scopeFactory;
         _def = def;
         _resolver = resolver;
         _validator = validator;
         _clock = clock;
+        _host = host;
+        _logger = logger;
     }
 
-    public override Task<ExecutionResult> RunAsync(IStepExecutionContext ctx)
+    public override async Task<ExecutionResult> RunAsync(IStepExecutionContext ctx)
     {
         var input = (StateEventInput)ctx.Workflow.Data;
 
@@ -71,9 +79,14 @@ public sealed class ApplyTransitionStep : StepBodyAsync
         if (transition is null)
         {
             // Unhandled event: no-op, no write -- mirrors StatechartRuntime.Drain's `continue`.
-            // Leave PostWriteSeq unset so EnterStateStep also no-ops (nothing was entered).
+            // Leave PostWriteSeq unset so EnterStateStep also no-ops (nothing was entered). Mark the
+            // ambient dispatch span so this silent drop ("the button did nothing") is queryable.
+            StatechartDiagnostics.StampUnhandled(Activity.Current, entity.State);
+            _logger.LogInformation(
+                "Event {EventType} is unhandled in state {State} for entity {EntityId}; dropped (no transition).",
+                input.Type, entity.State, input.EntityId);
             input.PostWriteSeq = null;
-            return Task.FromResult(ExecutionResult.Next());
+            return ExecutionResult.Next();
         }
 
         _validator.Validate(merged);   // reject a malformed write before it persists
@@ -84,6 +97,14 @@ public sealed class ApplyTransitionStep : StepBodyAsync
                    : target.Activity is null ? EntityStatus.WaitingOnHuman
                    : EntityStatus.InProgress;
 
+        // Stamp the transition ATTEMPT onto the ambient dispatch span (the dispatcher starts one span
+        // per inbound event, and this step runs synchronously under it via RunWorkflowSync, so
+        // Activity.Current is that span -- proven to flow across the sync-runner boundary by
+        // ActivityContextFlowProbeTests). The transitioned VERDICT is stamped AFTER the write below,
+        // never here, so a span cannot claim a transition that SaveWithLog then rejects.
+        var span = Activity.Current;
+        StatechartDiagnostics.StampTransitionAttempt(span, from, transition.To, status.ToString(), transition.When);
+
         entity.Data = merged;
         entity.State = transition.To;
         entity.Status = status;
@@ -91,9 +112,13 @@ public sealed class ApplyTransitionStep : StepBodyAsync
 
         // The record captures entity.Seq BEFORE SaveWithLog runs -- SaveWithLog is non-mutating on
         // the passed entity (same contract as Save), so entity.Seq here is still the pre-advance seq
-        // the write is fenced at, exactly like StatechartRuntime.Drain.
+        // the write is fenced at, exactly like StatechartRuntime.Drain. This is ALSO exactly the
+        // armedSeq EnterStateStep stamped when the entity entered `from` (Task 8, ADR-0022 (d)) --
+        // seq only ever advances by exactly one per transition, so the pre-write seq we captured
+        // when ENTERING `from` is the same value the entity still holds right before LEAVING it now.
+        var preWriteSeq = entity.Seq;
         var record = new TransitionRecord(
-            input.EntityId, entity.Seq, from, input.Type, transition.When, transition.To, input.By, _clock());
+            input.EntityId, preWriteSeq, from, input.Type, transition.When, transition.To, input.By, _clock());
 
         // ONE atomic commit: the seq-fenced entity write AND its transition-log append together --
         // a crash between them (the original two-call Save()+AppendLog() defect) is now structurally
@@ -104,6 +129,36 @@ public sealed class ApplyTransitionStep : StepBodyAsync
         // on a successful SaveWithLog (IEntityStore.SaveWithLog's documented contract, same as Save's).
         input.PostWriteSeq = entity.Seq + 1;
 
-        return Task.FromResult(ExecutionResult.Next());
+        // The verdict, stamped only now that SaveWithLog has committed (issue #1: never before it).
+        StatechartDiagnostics.StampCommitted(span, preWriteSeq);
+        _logger.LogInformation(
+            "Transition {From} --{EventType}--> {To} committed for entity {EntityId} (seq {Seq}->{NewSeq}, status {Status}).",
+            from, input.Type, transition.To, input.EntityId, preWriteSeq, input.PostWriteSeq, status);
+
+        // Task 8 (ADR-0022 (d)): the state we just LEFT (`state`, resolved above BEFORE entity.State
+        // was mutated to transition.To) may still have an armed escalation timer/bridge racing this
+        // very decision -- now that the decision has won and committed, cancel that pair so it does
+        // not sit parked for its (possibly hours-long) delay. Guarded ONLY on "the leaving state
+        // declared a deadline" -- NOT on transition.To != from: a self-loop re-enters the SAME state
+        // definition, but EnterStateStep is about to arm a BRAND NEW pair keyed on the NEW post-write
+        // seq (a distinct correlationKey from this one), so cancelling the OLD arming here can never
+        // race or collide with the pair about to be created.
+        //
+        // Review fix (IMPORTANT #2): EXCEPT when input.Type IS the leaving state's own deadline emit
+        // -- the "timer wins" path. There, EscalationDispatchStep calls IStatechartDispatcher.Dispatch
+        // synchronously from inside the bridge's own currently-executing step, while workflow-core's
+        // non-reentrant per-instance lock is still held for that SAME bridge instance id. Cancelling
+        // here would target the very instance that is running this call stack: TerminateWorkflow can
+        // never win that lock, so the bounded retry loop burns all its attempts (~500ms) EVERY
+        // escalation timeout while holding the per-entity lock the whole time. There is also nothing
+        // useful to cancel in that case -- the timer already fired and the bridge is in the middle of
+        // completing itself.
+        if (state.Deadline is not null && input.Type != state.Deadline.Emit)
+        {
+            var leavingCorrelationKey = EscalationTimerWorkflow.CorrelationKey(input.EntityId, preWriteSeq);
+            await EscalationCancellation.CancelArmedPair(_host, leavingCorrelationKey).ConfigureAwait(false);
+        }
+
+        return ExecutionResult.Next();
     }
 }

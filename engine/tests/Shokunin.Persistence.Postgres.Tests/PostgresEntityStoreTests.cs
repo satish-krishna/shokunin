@@ -1,5 +1,6 @@
 using Shokunin.Persistence.Contract.Tests;
 using Shokunin.Persistence.EntityFramework;
+using Shokunin.Persistence.Postgres;
 using Shokunin.Statecharts.Runtime;
 using Xunit;
 
@@ -21,6 +22,6 @@ public class PostgresEntityStoreTests : EntityStoreContractTests, IClassFixture<
     {
         var db = TestDb.NewStatechartDbContext(_pg.ConnectionString);
         db.Database.EnsureCreated();
-        return new EfEntityStore(db);
+        return new EfEntityStore(db, new NpgsqlUniqueViolationClassifier());
     }
 }

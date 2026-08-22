@@ -1,8 +1,11 @@
 using System;
+using System.Diagnostics;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Newtonsoft.Json.Linq;
 using Shokunin.Statecharts.Definition;
+using Shokunin.Statecharts.Diagnostics;
 using Shokunin.Statecharts.Runtime;
 using WorkflowCore.Interface;
 using WorkflowCore.Models;
@@ -23,14 +26,17 @@ public sealed class EnterStateStep : StepBodyAsync
     private readonly StatechartDefinition _def;
     private readonly IActivityLauncher _launcher;
     private readonly IWorkflowHost _host;
+    private readonly ILogger<EnterStateStep> _logger;
 
     public EnterStateStep(
-        IServiceScopeFactory scopeFactory, StatechartDefinition def, IActivityLauncher launcher, IWorkflowHost host)
+        IServiceScopeFactory scopeFactory, StatechartDefinition def, IActivityLauncher launcher, IWorkflowHost host,
+        ILogger<EnterStateStep> logger)
     {
         _scopeFactory = scopeFactory;
         _def = def;
         _launcher = launcher;
         _host = host;
+        _logger = logger;
     }
 
     public override async Task<ExecutionResult> RunAsync(IStepExecutionContext ctx)
@@ -77,22 +83,50 @@ public sealed class EnterStateStep : StepBodyAsync
             // own bridge.
             var correlationKey = EscalationTimerWorkflow.CorrelationKey(input.EntityId, armedSeq);
 
-            await _host.StartWorkflow(EscalationBridgeWorkflow.Id, new JObject
-            {
-                ["entityId"] = input.EntityId,
-                ["correlationKey"] = correlationKey,
-            }).ConfigureAwait(false);
+            // A child span under the ambient dispatch span (this step runs inside the dispatch slice)
+            // wrapping the two arming StartWorkflow I/O calls, so a slow/failed arm is visible in the
+            // trace; the log makes the same event visible at the console (ADR: escalation arm).
+            using var armSpan = StatechartDiagnostics.Source.StartActivity(StatechartDiagnostics.Spans.EscalationArm);
+            armSpan?.SetTag(StatechartDiagnostics.Tags.EntityId, input.EntityId);
+            armSpan?.SetTag(StatechartDiagnostics.Tags.State, entity.State);
+            armSpan?.SetTag(StatechartDiagnostics.Tags.ArmedSeq, armedSeq);
 
-            await _host.StartWorkflow(EscalationTimerWorkflow.Id, new JObject
+            // Task 8 (ADR-0022 (d)): both instances are stamped with reference = correlationKey --
+            // proven by TerminateByReferenceSpikeTests to round-trip onto WorkflowInstance.Reference
+            // and be queryable back out through IPersistenceProvider -- so ApplyTransitionStep can
+            // find and terminate this exact pair later if the entity leaves this state before the
+            // deadline fires (EscalationCancellation.CancelArmedPair).
+            try
             {
-                ["after"] = target.Deadline.After,
-                ["correlationKey"] = correlationKey,
-                ["timeoutPayload"] = new JObject
+                await _host.StartWorkflow(EscalationBridgeWorkflow.Id, new JObject
                 {
-                    ["type"] = target.Deadline.Emit,
-                    ["armedSeq"] = armedSeq,
-                },
-            }).ConfigureAwait(false);
+                    ["entityId"] = input.EntityId,
+                    ["correlationKey"] = correlationKey,
+                }, reference: correlationKey).ConfigureAwait(false);
+
+                await _host.StartWorkflow(EscalationTimerWorkflow.Id, new JObject
+                {
+                    ["after"] = target.Deadline.After,
+                    ["correlationKey"] = correlationKey,
+                    ["timeoutPayload"] = new JObject
+                    {
+                        ["type"] = target.Deadline.Emit,
+                        ["armedSeq"] = armedSeq,
+                    },
+                }, reference: correlationKey).ConfigureAwait(false);
+
+                _logger.LogInformation(
+                    "Armed escalation deadline {After} on state {State} for entity {EntityId} (armedSeq {ArmedSeq}, key {CorrelationKey}).",
+                    target.Deadline.After, entity.State, input.EntityId, armedSeq, correlationKey);
+            }
+            catch (Exception ex)
+            {
+                // A failed arm propagates (the step is ErrorBehavior=Terminate, so it surfaces via the
+                // dispatch span's error outcome too) -- mark the arm span itself so it does not dispose
+                // looking like a successful arm, then rethrow.
+                armSpan?.SetStatus(ActivityStatusCode.Error, ex.Message);
+                throw;
+            }
         }
 
         return ExecutionResult.Next();
