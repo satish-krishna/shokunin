@@ -53,8 +53,7 @@ namespace Shokunin.IntegrationTests;
 ///    <see cref="TriageDecision"/> lands in the "triage_decisions" collection whose
 ///    severity/recommendedAction reflect the real agent's actual verdict.
 ///
-/// That is the thesis proof for slice 1 (see <c>docs/superpowers/specs/2026-08-19-kata-
-/// orchestration-design.md</c>): a JSON-authored workflow launching a REAL kata, reading its
+/// That is the thesis proof for slice 1 (see ADR-0014): a JSON-authored workflow launching a REAL kata, reading its
 /// structured verdict, and branching on it, durably, without blocking a thread for the run.
 /// </summary>
 public class InProcessKataLauncherTests

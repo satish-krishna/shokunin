@@ -1,6 +1,6 @@
 # 17. Guards are pure JMESPath expressions, evaluated first-match-wins; richer logic is a step, not grammar
 
-Status: proposed
+Status: accepted
 
 ## Context
 
@@ -20,6 +20,12 @@ Guards cost a new domain zero code in the common case — conditional routing is
 
 Guards are authored rooted at `data.<field>` (for example `data.riskLevel == 'high'`). This is a fixed cross-seam convention, not an incidental choice: at load time, `GuardPathScanner` extracts the `data.<field>` references out of each authored guard and checks them against the authored `dataSchema.properties`, failing the load if a guard references a field the schema does not declare. At runtime, `TransitionResolver` evaluates a guard against a context that wraps the entity data as `{"data": <entity data>}`, so the `data.<field>` root the guard was authored against actually resolves against that wrapper rather than against the entity data directly. `DataSchemaValidator`, by contrast, validates the raw, unwrapped entity data against the same `dataSchema` — it never sees the `{"data": ...}` wrapper. The wrap-for-guards / no-wrap-for-schema-validation split is deliberate and must be preserved by any future change to either path.
 
-## Enforcement (planned)
+## Enforced by
 
-A guarded transition routes the same event to different target states purely by data. A guard is exercised in isolation against fixture `JObject`s, including the boundary cases that pick the default. The branch actually taken is recorded in the transition log (ADR-0018), so a misroute is observable after the fact rather than silent.
+**First-match-wins, with an unconditional default.** `TransitionResolverTests` (`engine/tests/Shokunin.Statecharts.Tests/TransitionResolverTests.cs`) exercises the resolver in isolation against fixture `JObject`s: `First_matching_guard_wins` proves the ordered-list, first-true-wins selection; `Falls_through_to_the_unconditional_default` proves the boundary case where no guard holds and the default entry is taken; `Unhandled_event_resolves_to_null` proves an event with no matching transition entry resolves to nothing rather than a false match.
+
+**A guarded transition routes the same event to different target states purely by data.** `FeatureLifecycleTests.High_risk_feature_walks_plan_build_retry_test_deploy_done` (`engine/tests/Shokunin.Statecharts.Tests/FeatureLifecycleTests.cs`) is the end-to-end proof: `riskLevel: "high"` routes `build.succeeded` to `test` rather than straight to `deploy`, purely from the entity's authored data, asserted via the transition log's ordered hops.
+
+**The branch actually taken is recorded in the transition log, so a misroute is observable, not silent.** The same `FeatureLifecycleTests` fact asserts the exact ordered hop sequence (`"build-build.succeeded->test"`, etc.) from `store.Log("f1")`; `ConcurrentEventsSerializeTests` and `TransparentSerializeTests` (`engine/tests/Shokunin.Statecharts.Durable.Tests/`) assert the same log-record shape (`From`/`Event`/`To`) durably on Postgres.
+
+**The `data.<field>` wrap-for-guards / no-wrap-for-schema-validation split.** `StatechartLoaderSchemaTests.Rejects_a_guard_that_references_a_field_absent_from_dataSchema`, `Accepts_a_guard_whose_fields_are_all_declared`, and `Scanner_extracts_simple_data_field_references` (`engine/tests/Shokunin.Statecharts.Tests/StatechartLoaderSchemaTests.cs`) pin the `GuardPathScanner` load-time check against `dataSchema.properties` described here and cross-referenced from ADR-0020.

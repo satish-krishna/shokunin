@@ -22,8 +22,8 @@
     Task 5 (statechart-durability): this project owns the statechart-DURABLE test suite (Tasks
     5 to 10): the transition workflow, dispatcher, escalation timer, and recovery scenarios all run
     on real Postgres. It is deliberately separate from Shokunin.Persistence.Postgres.Tests, which
-    tests the EF adapter itself, not statechart domain behavior (pre-flight ruling, see
-    .superpowers/sdd/2026-08-20-statechart-durability/progress.md).
+    tests the EF adapter itself, not statechart domain behavior (a deliberate pre-flight
+    decision made during the statechart-durability work).
   -->
   <ItemGroup>
     <ProjectReference Include="..\..\src\Shokunin.Statecharts\Shokunin.Statecharts.csproj" />
