@@ -229,4 +229,116 @@ public class ActivitySweepRecoveryTests : IClassFixture<PostgresFixture>
             host.Stop();
         }
     }
+
+    /// <summary>
+    /// The FAILURE-recovery mirror of <see cref="Sweep_dispatches_a_completion_the_dropped_fast_path_never_would_have"/>:
+    /// same "no <see cref="ActivityLifecycleSubscriber"/> at all" host, but the activity instance settles
+    /// <see cref="WorkflowStatus.Terminated"/> (per <c>FeatureOnRealActivitiesTests</c>'s
+    /// <c>failing.statechart.json</c>/<c>fail-wf.json</c>/<see cref="ThrowingStep"/> fixtures, whose
+    /// <c>onError.behavior: terminate</c> requires <see cref="StepErrorPolicyEnforcer"/> wired onto
+    /// <c>host.OnStepError</c> to actually terminate the instance) instead of Complete. Proves
+    /// <see cref="ActivitySweep"/>'s OTHER branch -- <c>ReconcileTerminal(WorkflowStatus.Terminated)</c>
+    /// calling <see cref="ActivityOutcomeDispatcher.DispatchFailure"/> -- is the durable source of truth
+    /// for a dropped failure, not merely for a dropped completion.
+    /// </summary>
+    [Fact]
+    public async Task Sweep_dispatches_a_failure_the_dropped_fast_path_never_would_have()
+    {
+        var connectionString = TestDb.NewIsolatedConnectionString(_fixture.ConnectionString);
+
+        var statechartLoader = new StatechartLoader();
+        var def = statechartLoader.Load(File.ReadAllText(Path.Combine("fixtures", "failing.statechart.json")));
+        var binder = new BinderRegistry().Resolve("jmespath");
+
+        using var provider = BuildHost(connectionString, def, binder, new Dictionary<string, Type>
+        {
+            ["throw"] = typeof(ThrowingStep),
+        });
+
+        using (var schemaScope = provider.CreateScope())
+        {
+            var db = schemaScope.ServiceProvider.GetRequiredService<StatechartDbContext>();
+            db.Database.EnsureCreated();
+        }
+
+        var host = provider.GetRequiredService<IWorkflowHost>();
+        var registry = provider.GetRequiredService<IWorkflowRegistry>();
+        var persistence = provider.GetRequiredService<IPersistenceProvider>();
+        var loaderSvc = provider.GetRequiredService<ShokuninDefinitionLoader>();
+        var launcher = provider.GetRequiredService<IActivityLauncher>();
+        var sweep = provider.GetRequiredService<ActivitySweep>();
+        var enforcer = provider.GetRequiredService<StepErrorPolicyEnforcer>();
+
+        registry.RegisterWorkflow(loaderSvc.Load(File.ReadAllText(Path.Combine("fixtures", "fail-wf.json"))));
+        registry.RegisterWorkflow(TransitionWorkflow.Build());
+
+        // Required for fail-wf's step to actually terminate (onError.behavior: terminate) -- without
+        // this, native workflow-core error handling never reaches WorkflowStatus.Terminated.
+        host.OnStepError += enforcer.Handle;
+
+        // Deliberately NOT registering ActivityLifecycleSubscriber, let alone calling Subscribe() --
+        // there is no fast path in this host at all (see BuildHost's remarks).
+
+        host.Start();
+        try
+        {
+            // Seed the entity directly IN "working" at a non-trivial launch epoch (Seq=5), as if a
+            // prior (unmodeled) transition already entered "working" and launched its activity --
+            // exactly the state EnterStateStep would have left it in.
+            const long launchEpoch = 5;
+            var entity = new EntityInstance
+            {
+                Id = "w1",
+                EntityType = "widget",
+                State = "working",
+                Status = EntityStatus.InProgress,
+                Data = new JObject(),
+                Seq = launchEpoch,
+            };
+            using (var seedScope = provider.CreateScope())
+            {
+                seedScope.ServiceProvider.GetRequiredService<IEntityStore>().Create(entity);
+            }
+
+            // Launch fail-wf for that entity -- referenced by (entityId, launchEpoch) per
+            // ActivityConventions.BuildReference, exactly as EnterStateStep would have.
+            await launcher.Launch("fail-wf", entity);
+
+            var terminated = await PollForInstance(
+                persistence,
+                r => r.WorkflowDefinitionId == "fail-wf" && r.Reference == $"activity:w1:{launchEpoch}"
+                     && r.Status == WorkflowStatus.Terminated,
+                TimeSpan.FromSeconds(15));
+            terminated.Should().NotBeNull("fail-wf must terminate (onError.behavior: terminate) even with no subscriber attached");
+
+            // DROPPED: nothing dispatched the failure -- the entity is still exactly where it was, and
+            // still InProgress (proving the fast path really is absent).
+            var beforeSweep = Load(provider, "w1");
+            beforeSweep.Should().NotBeNull();
+            beforeSweep!.State.Should().Be("working");
+            beforeSweep.Seq.Should().Be(launchEpoch);
+            beforeSweep.Status.Should().Be(EntityStatus.InProgress);
+
+            await sweep.SweepOnce();
+
+            // The sweep found the terminated activity, confirmed the entity is still at the launch
+            // epoch (idempotency check), and dispatched activity.failed through the same epoch-armed
+            // path the live subscriber would have used -- "working" has no domain transition for it,
+            // so Task 4's Failed-mark path applies: state unchanged, Status -> Failed.
+            var after = await PollUntil(provider, "w1", e => e.Status == EntityStatus.Failed, TimeSpan.FromSeconds(15));
+            after.State.Should().Be("working");
+            after.Seq.Should().Be(launchEpoch + 1);
+
+            using (var logScope = provider.CreateScope())
+            {
+                var log = logScope.ServiceProvider.GetRequiredService<IEntityStore>().Log("w1");
+                log.Should().ContainSingle(r =>
+                    r.From == "working" && r.Event == "activity.failed" && r.To == "working");
+            }
+        }
+        finally
+        {
+            host.Stop();
+        }
+    }
 }
