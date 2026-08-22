@@ -21,6 +21,8 @@ public static class PostgresLockingRegistration
         services.AddSingleton<IDistributedLockProvider>(
             _ => new PostgresDistributedSynchronizationProvider(connectionString));
         services.AddSingleton<IEntityLock, DistributedLockEntityLock>();
+        services.AddSingleton<WorkflowCore.Interface.IDistributedLockProvider>(
+            sp => new WorkflowCoreDistributedLockProvider(sp.GetRequiredService<Medallion.Threading.IDistributedLockProvider>()));
         return services;
     }
 }

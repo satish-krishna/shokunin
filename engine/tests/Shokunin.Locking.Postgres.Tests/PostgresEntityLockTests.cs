@@ -52,4 +52,23 @@ public class PostgresEntityLockTests : IClassFixture<PostgresFixture>
         await using var b = await l.Acquire("feature:b", TimeSpan.FromMilliseconds(300), default); // must NOT throw
         b.Should().NotBeNull();
     }
+
+    /// <summary>
+    /// Task 6: proves <see cref="PostgresLockingRegistration.AddPostgresLocking"/> ALSO registers
+    /// workflow-core's host-level <see cref="WorkflowCore.Interface.IDistributedLockProvider"/>, backed by
+    /// the SAME Postgres store as <see cref="IEntityLock"/> (ADR-0025) -- resolved from the built
+    /// ServiceProvider, proving the wiring, not just the underlying class.
+    /// </summary>
+    [Fact]
+    public async Task Workflow_host_lock_uses_the_same_store_and_mutually_excludes()
+    {
+        var services = new ServiceCollection().AddPostgresLocking(_fixture.ConnectionString);
+        using var sp = services.BuildServiceProvider();
+        var wf = sp.GetRequiredService<WorkflowCore.Interface.IDistributedLockProvider>();
+
+        (await wf.AcquireLock("instance-1", default)).Should().BeTrue();
+        (await wf.AcquireLock("instance-1", default)).Should().BeFalse();
+        await wf.ReleaseLock("instance-1");
+        (await wf.AcquireLock("instance-1", default)).Should().BeTrue();
+    }
 }
