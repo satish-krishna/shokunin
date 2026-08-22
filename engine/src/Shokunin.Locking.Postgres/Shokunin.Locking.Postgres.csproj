@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <PackageReference Include="DistributedLock.Postgres" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Shokunin.Locking\Shokunin.Locking.csproj" />
+  </ItemGroup>
+</Project>
