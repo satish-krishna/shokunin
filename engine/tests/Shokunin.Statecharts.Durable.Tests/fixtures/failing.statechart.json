@@ -1,0 +1,9 @@
+{
+  "entityType": "widget",
+  "version": 1,
+  "initial": "start",
+  "states": {
+    "start":   { "on": { "go": [ { "to": "working" } ] } },
+    "working": { "activity": "fail-wf" }
+  }
+}
