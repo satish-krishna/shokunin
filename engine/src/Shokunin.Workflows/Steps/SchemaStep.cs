@@ -190,9 +190,62 @@ public abstract class SchemaStep<TInput, TOutput> : StepBodyAsync
         if (!string.IsNullOrEmpty(OutcomeFrom))
         {
             var value = ResolveReadBinder().Select(data, OutcomeFrom);
-            return ExecutionResult.Outcome(value?.ToObject<object>()!);
+            return ExecutionResult.Outcome(NormalizeOutcomeValue(value)!);
         }
 
         return ExecutionResult.Next();
+    }
+
+    /// <summary>
+    /// Normalizes a resolved <see cref="OutcomeFrom"/> token to the value the loader's
+    /// <c>outcomes</c>-key matching (<c>object.Equals</c> against the JSON-object-key strings the
+    /// loader wires as <see cref="WorkflowCore.Models.ValueOutcome.Value"/> constants -- see
+    /// <see cref="Loading.SchemaStepBuilder.BuildBranchOutcomes"/>) can actually match against.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A JSON <b>string</b> passes through unquoted, unchanged from the prior
+    /// <c>value.ToObject&lt;object&gt;()</c> behavior -- routing on a string <c>outcomeFrom</c>
+    /// result is untouched by this method.
+    /// </para>
+    /// <para>
+    /// A non-string JSON scalar (bool/number) is stringified to its JSON-consistent text via
+    /// <c>JToken.ToString(Newtonsoft.Json.Formatting.None)</c> -- <b>not</b> a naive C#
+    /// <c>.ToString()</c>. Empirically, <c>JValue(true).ToString()</c> yields the CLR-cased
+    /// <c>"True"</c>, while <c>JValue(true).ToString(Formatting.None)</c> yields the JSON-cased
+    /// <c>"true"</c> that a JSON <c>outcomes: { "true": ... }</c> key can actually match; a JMESPath
+    /// <c>length(...)</c> result (<see cref="Newtonsoft.Json.Linq.JTokenType.Integer"/>) formats as
+    /// <c>"3"</c>, with no quotes and no trailing <c>.0</c>. Before this normalization, nothing
+    /// could route on a non-string outcome value at all: a raw boxed <see langword="bool"/>/
+    /// <see langword="long"/>/<see langword="double"/> never <c>object.Equals</c>s a JSON string
+    /// key, so it always fell through to <c>default</c> (or the runtime unmatched-outcome guard) --
+    /// this change is purely additive, enabling routing that previously could never match.
+    /// </para>
+    /// <para>
+    /// <see langword="null"/> -- either a real C# <see langword="null"/> (no match; both binders'
+    /// no-match contract) or a present <see cref="Newtonsoft.Json.Linq.JTokenType.Null"/> token
+    /// (JSONPath's "present but explicitly null") -- normalizes to a real C#
+    /// <see langword="null"/> <see cref="WorkflowCore.Models.ExecutionResult.OutcomeValue"/>,
+    /// matching the prior <c>value?.ToObject&lt;object&gt;()</c> behavior for both cases.
+    /// </para>
+    /// <para>
+    /// Array/object tokens are not an expected routing key shape; they stringify to their JSON text
+    /// (e.g. <c>[1,2,3]</c>) rather than throwing -- no <c>outcomes</c> key is expected to match
+    /// one, so this is a "does not crash" allowance, not a supported routing path.
+    /// </para>
+    /// </remarks>
+    private static object? NormalizeOutcomeValue(JToken? value)
+    {
+        if (value is null || value.Type == Newtonsoft.Json.Linq.JTokenType.Null)
+        {
+            return null;
+        }
+
+        if (value.Type == Newtonsoft.Json.Linq.JTokenType.String)
+        {
+            return value.Value<string>();
+        }
+
+        return value.ToString(Newtonsoft.Json.Formatting.None);
     }
 }

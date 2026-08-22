@@ -262,4 +262,116 @@ public class LoaderBranchingTests : IClassFixture<MongoFixture>
             host.Stop();
         }
     }
+
+    // ------------------------------------------------------------------------------------------
+    // jmespath inputLanguage: outcomeFrom as a BARE dotted JMESPath location (no "$." prefix) --
+    // the loader's enum-exhaustiveness resolution used to parse outcomeFrom through a
+    // JSONPath-ONLY grammar regardless of inputLanguage and THROW (MissingDollarPrefix) on a bare
+    // JMESPath path, even though it is valid JMESPath the runtime binder evaluates fine. Reuses
+    // the same step bodies as the jsonpath BranchingJson case above -- inputPath/outcomeFrom are
+    // bare (jmespath has no "$." root convention); outputPath stays JSONPath-prefixed (always
+    // JSONPath regardless of inputLanguage, per ShokuninDefinition.InputLanguage's remarks).
+    // ------------------------------------------------------------------------------------------
+
+    private const string JmesPathBranchingJson = """
+    {
+      "id": "loader-branching-decision-jmespath",
+      "version": 1,
+      "inputLanguage": "jmespath",
+      "steps": [
+        {
+          "id": "decide",
+          "stepType": "decide-branch",
+          "inputPath": "seed",
+          "outputPath": "$.decision",
+          "outcomes": { "approve": "ship", "reject": "cancel" },
+          "outcomeFrom": "decision.Choice",
+          "default": "manual-review"
+        },
+        { "id": "ship", "stepType": "mark-ship", "outputPath": "$.shipped" },
+        { "id": "cancel", "stepType": "mark-cancel", "outputPath": "$.cancelled" },
+        { "id": "manual-review", "stepType": "mark-manual-review", "outputPath": "$.escalated" }
+      ]
+    }
+    """;
+
+    /// <summary>
+    /// Proves the fix end to end for a <c>jmespath</c> workflow: <c>Load()</c> does NOT throw on
+    /// the bare <c>outcomeFrom</c> ("decision.Choice", no leading "$."), and the loaded definition
+    /// routes each of the three cases (matched-to-first-target, matched-to-second-target,
+    /// unmatched-to-default) to its correct distinct terminal step -- exactly mirroring
+    /// <see cref="Branching_json_workflow_routes_matched_and_default_outcomes"/>'s jsonpath
+    /// assertions, so this is a same-strength behavioral proof, not a weaker "it loads" smoke test.
+    /// RED before the fix (Load() throws InvalidOperationException / MissingDollarPrefix); GREEN
+    /// after.
+    /// </summary>
+    [Theory]
+    [InlineData("approve", "shipped")]
+    [InlineData("reject", "cancelled")]
+    [InlineData("escalate", "escalated")]
+    public async Task Jmespath_bare_outcomeFrom_branching_workflow_loads_and_routes_matched_and_default_outcomes(
+        string seedChoice, string expectedMarkerPath)
+    {
+        var registry = new BinderRegistry();
+        var stepTypes = new StepTypeRegistry(new Dictionary<string, Type>
+        {
+            ["decide-branch"] = typeof(DecideBranchStep),
+            ["mark-ship"] = typeof(MarkShipStep),
+            ["mark-cancel"] = typeof(MarkCancelStep),
+            ["mark-manual-review"] = typeof(MarkManualReviewStep),
+        });
+
+        using var provider = BuildHost(
+            _fixture, "shokunin_loader_branching_jmespath", registry, stepTypes,
+            typeof(DecideBranchStep), typeof(MarkShipStep), typeof(MarkCancelStep), typeof(MarkManualReviewStep));
+        var host = provider.GetRequiredService<IWorkflowHost>();
+        var workflowRegistry = provider.GetRequiredService<IWorkflowRegistry>();
+        var persistence = provider.GetRequiredService<IPersistenceProvider>();
+
+        var loader = provider.GetRequiredService<ShokuninDefinitionLoader>();
+
+        // The critical load-time assertion: a bare JMESPath outcomeFrom must NOT throw at Load().
+        var definition = loader.Load(JmesPathBranchingJson);
+
+        workflowRegistry.RegisterWorkflow(definition);
+
+        host.Start();
+        try
+        {
+            var seed = new JObject { ["seed"] = new JObject { ["Choice"] = seedChoice } };
+            var workflowId = await host.StartWorkflow("loader-branching-decision-jmespath", seed);
+
+            var instance = await WaitForCompletionOrTimeout(persistence, workflowId, TimeSpan.FromSeconds(10));
+            instance.Status.Should().Be(WorkflowStatus.Complete);
+
+            var persisted = await persistence.GetWorkflowInstance(workflowId);
+            var data = persisted.Data.Should().BeOfType<JObject>().Subject;
+
+            data[expectedMarkerPath].Should().NotBeNull(
+                $"the '{seedChoice}' branch should have routed to the step writing '$.{expectedMarkerPath}'");
+            data[expectedMarkerPath]!["Marker"]!.Value<string>().Should().Be(expectedMarkerPath switch
+            {
+                "shipped" => "ship",
+                "cancelled" => "cancel",
+                "escalated" => "manual-review",
+                _ => throw new InvalidOperationException($"Unexpected marker path '{expectedMarkerPath}'."),
+            });
+
+            foreach (var otherPath in AllMarkerPaths)
+            {
+                if (otherPath == expectedMarkerPath)
+                {
+                    continue;
+                }
+
+                data[otherPath].Should().BeNull(
+                    $"only the '{expectedMarkerPath}' branch should have run, not '{otherPath}' too " +
+                    "(double-routing regression guard)");
+            }
+        }
+        finally
+        {
+            host.Stop();
+        }
+    }
 }
