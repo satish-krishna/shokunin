@@ -18,6 +18,8 @@
 - **The engine (`Shokunin.Workflows`) and `Shokunin.Statecharts` stay infra-agnostic.** No `DistributedLock`/`Medallion`/`Npgsql`/`MongoDB.Driver` reference may enter `engine/src/Shokunin.Workflows` or `engine/src/Shokunin.Statecharts`. The lock adapters live in their own libraries, chosen at the composition root, never auto-discovered (ADR-0021 philosophy).
 - **The `seq` fence is the only correctness backstop.** No task may make correctness depend on the lock. Every lock test asserts observable behavior (mutual exclusion via real handoff, persisted state), never internal counters (repo discipline).
 - **Package IDs are exact:** `DistributedLock.Core`, `DistributedLock.Postgres`, `DistributedLock.MongoDB` (NOT `DistributedLock.Mongo`, which is a different third-party package). Medallion types live in namespace `Medallion.Threading`.
+- **Sub-packages are versioned INDEPENDENTLY, not as a shared 2.x** (the umbrella `DistributedLock` meta-package is 2.x; the providers are their own 1.x lines). At authoring time: `DistributedLock.Core` 1.0.9, `DistributedLock.Postgres` 1.3.1, `DistributedLock.MongoDB` 1.0.2 — confirm latest at build time and pin each to its own version.
+- **`DistributedLock.MongoDB` requires `MongoDB.Driver >= 3.9.0`.** The repo pins `MongoDB.Driver 3.4.0` centrally (6 projects incl. production `Shokunin.Persistence.Mongo`) with a load-bearing `Snappier 1.3.1` security pin. Task 0 bumps the driver and is a hard gate: no other task runs until it is green.
 - **Naming collision:** `IDistributedLockProvider` exists in BOTH `Medallion.Threading` and `WorkflowCore.Interface`. In any file that touches both, alias Medallion's: `using MedallionLockProvider = Medallion.Threading.IDistributedLockProvider;`.
 
 ---
@@ -25,6 +27,26 @@
 ## Natural delivery seam
 
 Tasks 1–4 + 8–9 (reshape the port, adopt DistributedLock for the **entity** lock, delete Redis, ADR) are the direct replacement and ship working software on their own. Tasks 5–7 (the **workflow-core host** lock on the same substrate) are additive. If delivery needs splitting, cut between Task 4 and Task 5 — but the whole is one plan because "same store for both locks" is one decision.
+
+---
+
+### Task 0: Bump MongoDB.Driver to DistributedLock.MongoDB's floor (HARD GATE)
+
+`DistributedLock.MongoDB` requires `MongoDB.Driver >= 3.9.0`; the repo pins `3.4.0`. Nothing else in this plan can restore until this lands, and it touches production persistence + a security pin — so it is its own gated task, verified before Task 1.
+
+**Files:**
+- Modify: `Directory.Packages.props` (`MongoDB.Driver` 3.4.0 → 3.9.0; re-verify the `Snappier` pin)
+
+**Interfaces:**
+- Produces: `MongoDB.Driver 3.9.0` centrally, all Mongo suites green, Snappier security posture intact.
+
+- [ ] **Step 1: Bump the pin.** In `Directory.Packages.props` change `<PackageVersion Include="MongoDB.Driver" Version="3.4.0" />` to `Version="3.9.0"`.
+
+- [ ] **Step 2: Reconcile the Snappier security pin.** After restore, run `dotnet list <a Mongo project>.csproj package --include-transitive | grep -i snappier` and confirm the effective Snappier is `>= 1.3.1` (the patched version for GHSA-pggp-6c3x-2xmx). If `MongoDB.Driver 3.9.0` pulls a Snappier newer than the `1.3.1` pin, RAISE the pin to that version (still patched); never let it drop below 1.3.1. Update the pin's comment if the version changes.
+
+- [ ] **Step 3: Run every Mongo-touching suite** — the real gate. Run: `dotnet test Shokunin.sln -maxcpucount:1` (or minimally the Mongo projects: `Shokunin.Persistence.Mongo.Tests`, `Shokunin.Statecharts.Durable.Tests`, and the service integration tests). Expected: PASS. The custom `JObject` Bson serializer (ADR-0006) and the fan-out `ObjectSerializer` allow-list (ADR-0013) are the sensitive surfaces — if any Mongo persistence/serialization test fails under 3.9.0, STOP and report BLOCKED with the failure; do not paper over it.
+
+- [ ] **Step 4: Commit.** `git add -A && git commit -m "build(deps): bump MongoDB.Driver 3.4.0->3.9.0 for DistributedLock.MongoDB (Snappier pin held)"`
 
 ---
 
@@ -40,13 +62,15 @@ Tasks 1–4 + 8–9 (reshape the port, adopt DistributedLock for the **entity** 
 **Interfaces:**
 - Produces: three new assemblies. `Shokunin.Locking` references `DistributedLock.Core`, `Shokunin.Statecharts` (for `IEntityLock`), and `WorkflowCore` (for its `IDistributedLockProvider`). `Shokunin.Locking.Postgres` references `Shokunin.Locking` + `DistributedLock.Postgres`. `Shokunin.Locking.Mongo` references `Shokunin.Locking` + `DistributedLock.MongoDB` + `MongoDB.Driver`.
 
-- [ ] **Step 1: Add package versions** to `Directory.Packages.props` under the `<!-- Library -->` group (look up current stable versions at implementation time; DistributedLock is at 2.8.x):
+- [ ] **Step 1: Add package versions** to `Directory.Packages.props` under the `<!-- Library -->` group (each provider is independently versioned — confirm latest at build time):
 
 ```xml
-<PackageVersion Include="DistributedLock.Core" Version="<latest 2.x>" />
-<PackageVersion Include="DistributedLock.Postgres" Version="<latest 2.x>" />
-<PackageVersion Include="DistributedLock.MongoDB" Version="<latest 2.x>" />
+<PackageVersion Include="DistributedLock.Core" Version="1.0.9" />
+<PackageVersion Include="DistributedLock.Postgres" Version="1.3.1" />
+<PackageVersion Include="DistributedLock.MongoDB" Version="1.0.2" />
 ```
+
+> Depends on Task 0 having already bumped `MongoDB.Driver` to `>= 3.9.0`; without it, adding `DistributedLock.MongoDB` fails restore.
 
 - [ ] **Step 2: Create the three csproj files.** Each targets `net10.0`, `<Nullable>enable</Nullable>`, `<ImplicitUsings>enable</ImplicitUsings>` to match the repo. `Shokunin.Locking.csproj`:
 
