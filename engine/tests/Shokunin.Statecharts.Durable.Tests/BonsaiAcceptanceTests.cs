@@ -11,6 +11,7 @@ using Flurl.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Newtonsoft.Json.Linq;
 using Shokunin.Persistence.Postgres;
+using Shokunin.Statecharts.Definition;
 using Shokunin.Workflows.Binding;
 using Shokunin.Workflows.ErrorHandling;
 using Shokunin.Workflows.Http;
@@ -166,6 +167,86 @@ public class BonsaiAcceptanceTests : IClassFixture<PostgresFixture>
             var data = instance.Data.Should().BeOfType<JObject>().Subject;
             data["event"].Should().NotBeNull();
             data["event"]!.Value<string>().Should().Be(expectedEvent);
+        }
+        finally
+        {
+            host.Stop();
+        }
+    }
+
+    /// <summary>
+    /// Task 3: <c>bonsai.statechart.json</c> loads as pure data through the same
+    /// <see cref="StatechartLoader"/> used for <c>feature.statechart.json</c> -- no domain-shaped
+    /// C#. Asserts the shape the brief calls out: <c>seedling</c> has no activity (it parks
+    /// <c>WaitingOnHuman</c>), <c>growing</c> runs <c>assess-wf</c> with both its outcome edges,
+    /// and <c>displayed</c> is terminal.
+    /// </summary>
+    [Fact]
+    public void Bonsai_statechart_loads_with_the_expected_shape()
+    {
+        var json = File.ReadAllText(Path.Combine("fixtures", "bonsai.statechart.json"));
+
+        var def = new StatechartLoader().Load(json);
+
+        def.EntityType.Should().Be("bonsai");
+        def.Initial.Should().Be("seedling");
+
+        def.States.Should().ContainKeys("seedling", "growing", "shaped", "displayed");
+
+        def.States["seedling"].Activity.Should().BeNull();
+
+        var growing = def.States["growing"];
+        growing.Activity.Should().Be("assess-wf");
+        growing.On.Should().ContainKey("assess.ready");
+        growing.On["assess.ready"].Should().ContainSingle(t => t.To == "shaped");
+        growing.On.Should().ContainKey("assess.pending");
+        growing.On["assess.pending"].Should().ContainSingle(t => t.To == "growing");
+
+        def.States["shaped"].Activity.Should().Be("style-wf");
+        def.States["shaped"].On.Should().ContainKey("styled");
+        def.States["shaped"].On["styled"].Should().ContainSingle(t => t.To == "displayed");
+
+        def.States["displayed"].Terminal.Should().BeTrue();
+    }
+
+    /// <summary>
+    /// Task 3: <c>style-wf.json</c> is a one-step emit activity (mirrors <c>build-wf.json</c>) --
+    /// it runs to completion and stamps the terminal <c>styled</c> event with no HTTP involved.
+    /// Reuses the Task 2 <see cref="BuildHost"/> wiring (which registers <c>emit-outcome</c>
+    /// regardless); the DI <see cref="IFlurlClient"/> it requires is supplied but never invoked.
+    /// </summary>
+    [Fact]
+    public async Task Style_wf_runs_to_completion_emitting_the_styled_event()
+    {
+        var connectionString = TestDb.NewIsolatedConnectionString(_fixture.ConnectionString);
+
+        var flurlClient = new FlurlClient(new HttpClient(new QueueHandler("{}")));
+
+        using var provider = BuildHost(connectionString, flurlClient);
+
+        var host = provider.GetRequiredService<IWorkflowHost>();
+        var registry = provider.GetRequiredService<IWorkflowRegistry>();
+        var persistence = provider.GetRequiredService<IPersistenceProvider>();
+        var loader = provider.GetRequiredService<ShokuninDefinitionLoader>();
+        var enforcer = provider.GetRequiredService<StepErrorPolicyEnforcer>();
+
+        var json = File.ReadAllText(Path.Combine("fixtures", "style-wf.json"));
+        var definition = loader.Load(json);
+        registry.RegisterWorkflow(definition);
+
+        host.OnStepError += enforcer.Handle;
+        host.Start();
+        try
+        {
+            var workflowId = await host.StartWorkflow("style-wf", new JObject());
+
+            var instance = await Poll.UntilComplete(persistence, workflowId, TimeSpan.FromSeconds(20));
+
+            instance.Status.Should().Be(WorkflowStatus.Complete);
+
+            var data = instance.Data.Should().BeOfType<JObject>().Subject;
+            data["event"].Should().NotBeNull();
+            data["event"]!.Value<string>().Should().Be("styled");
         }
         finally
         {
