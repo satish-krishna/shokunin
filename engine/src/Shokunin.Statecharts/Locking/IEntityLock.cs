@@ -13,10 +13,11 @@ namespace Shokunin.Statecharts.Locking;
 public interface IEntityLock
 {
     /// <summary>
-    /// Acquires the lock for <paramref name="key"/>, waiting up to <paramref name="wait"/> for a
-    /// current holder to release. The lease self-expires after <paramref name="ttl"/> so a crashed
-    /// holder cannot wedge the key forever. Throws <see cref="TimeoutException"/> if the wait elapses
-    /// without acquiring.
+    /// Acquires the lock for <paramref name="key"/>, waiting up to <paramref name="wait"/> for a current
+    /// holder to release. Throws <see cref="TimeoutException"/> if the wait elapses without acquiring.
+    /// Lease lifetime and expiry are managed by the underlying provider (auto-extended while held); a
+    /// crashed holder's lease is reclaimed by the provider's own mechanism. Mutual exclusion only, NOT
+    /// fencing tokens — correctness in the statechart runtime rests on the <c>seq</c> fence, never here.
     /// </summary>
-    Task<IEntityLockHandle> Acquire(string key, TimeSpan ttl, TimeSpan wait, CancellationToken ct);
+    Task<IEntityLockHandle> Acquire(string key, TimeSpan wait, CancellationToken ct);
 }

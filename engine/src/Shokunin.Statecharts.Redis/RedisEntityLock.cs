@@ -21,10 +21,15 @@ public sealed class RedisEntityLock : IEntityLock
 
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(25);
 
+    // The port dropped the per-call ttl (madelson's DistributedLock manages lease/expiry itself; a
+    // per-call ttl is meaningless there). This file is deleted in Task 8 regardless -- a fixed internal
+    // lease keeps this throwaway implementation compiling and behaving in the meantime.
+    private static readonly TimeSpan LeaseDuration = TimeSpan.FromSeconds(30);
+
     private readonly IConnectionMultiplexer _redis;
     public RedisEntityLock(IConnectionMultiplexer redis) => _redis = redis;
 
-    public async Task<IEntityLockHandle> Acquire(string key, TimeSpan ttl, TimeSpan wait, CancellationToken ct)
+    public async Task<IEntityLockHandle> Acquire(string key, TimeSpan wait, CancellationToken ct)
     {
         var db = _redis.GetDatabase();
         var redisKey = (RedisKey)$"lock:{key}";
@@ -33,7 +38,7 @@ public sealed class RedisEntityLock : IEntityLock
 
         while (true)
         {
-            if (await db.StringSetAsync(redisKey, token, ttl, When.NotExists).ConfigureAwait(false))
+            if (await db.StringSetAsync(redisKey, token, LeaseDuration, When.NotExists).ConfigureAwait(false))
                 return new Handle(db, redisKey, token);
 
             if (DateTime.UtcNow >= giveUp)
