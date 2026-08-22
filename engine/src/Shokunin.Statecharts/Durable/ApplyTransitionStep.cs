@@ -78,6 +78,24 @@ public sealed class ApplyTransitionStep : StepBodyAsync
         var transition = _resolver.Resolve(state, input.Type, merged);
         if (transition is null)
         {
+            if (input.Type == ActivityConventions.FailedEvent)
+            {
+                // Activity died with no domain transition for it: mark the entity Failed (detection +
+                // terminal mark) rather than leave it silently stuck. Seq-fenced write + log, same
+                // pattern as the happy path below; the entity stays in the state it failed in.
+                var failFrom = entity.State;
+                var failSeq = entity.Seq;
+                entity.Status = EntityStatus.Failed;
+                entity.ClosedAt = _clock();
+                store.SaveWithLog(entity, new TransitionRecord(
+                    input.EntityId, failSeq, failFrom, input.Type, null, failFrom, input.By, _clock()));
+                input.PostWriteSeq = failSeq + 1;
+                _logger.LogWarning(
+                    "Activity failed for entity {EntityId} in state {State}; marked Failed (seq {Seq}->{New}).",
+                    input.EntityId, failFrom, failSeq, failSeq + 1);
+                return ExecutionResult.Next();
+            }
+
             // Unhandled event: no-op, no write -- mirrors StatechartRuntime.Drain's `continue`.
             // Leave PostWriteSeq unset so EnterStateStep also no-ops (nothing was entered). Mark the
             // ambient dispatch span so this silent drop ("the button did nothing") is queryable.
