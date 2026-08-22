@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Text;
@@ -10,13 +11,17 @@ using FluentAssertions;
 using Flurl.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Newtonsoft.Json.Linq;
+using Shokunin.Locking.Postgres;
+using Shokunin.Persistence.EntityFramework;
 using Shokunin.Persistence.Postgres;
 using Shokunin.Statecharts.Definition;
+using Shokunin.Statecharts.Runtime;
 using Shokunin.Workflows.Binding;
 using Shokunin.Workflows.ErrorHandling;
 using Shokunin.Workflows.Http;
 using Shokunin.Workflows.Loading;
 using Shokunin.Workflows.Schemas;
+using Shokunin.Workflows.Steps;
 using WorkflowCore.Interface;
 using WorkflowCore.Models;
 using Xunit;
@@ -124,6 +129,173 @@ public class BonsaiAcceptanceTests : IClassFixture<PostgresFixture>
         services.AddTransient<EmitOutcomeStep>();
 
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+    }
+
+    /// <summary>
+    /// Task 4 -- THE acceptance test's host. Mirrors <see cref="FeatureOnRealActivitiesTests.BuildHost"/>'s
+    /// full spine (loader plumbing, statechart durable plumbing, the REAL <see cref="WorkflowActivityLauncher"/>,
+    /// the real Postgres-backed lock, <see cref="ActivityOutcomeDispatcher"/>/<see cref="ActivityLifecycleSubscriber"/>,
+    /// and the escalation step/workflow registrations -- harmless here since <c>bonsai</c> declares no
+    /// deadline) plus this class's <c>http-call</c>/<c>emit-outcome</c> stepType registrations and the DI
+    /// <see cref="IFlurlClient"/> singleton <see cref="HttpCallStep"/> resolves.
+    /// </summary>
+    private static ServiceProvider BuildFullSpineHost(
+        string connectionString, StatechartDefinition def, IPathBinder binder, IFlurlClient flurlClient)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddPostgresPersistence(connectionString, pollInterval: TimeSpan.FromMilliseconds(250));
+
+        // Loader plumbing -- used to load the real activity JSON definitions (assess-wf/style-wf).
+        services.AddSingleton<IBinderRegistry>(new BinderRegistry());
+        services.AddSingleton<IStepTypeRegistry>(new StepTypeRegistry(new Dictionary<string, Type>
+        {
+            ["http-call"] = typeof(HttpCallStep),
+            ["emit-outcome"] = typeof(EmitOutcomeStep),
+        }));
+        services.AddSingleton<IStepSchemaProvider>(new StepSchemaProvider());
+        services.AddSingleton<IStepErrorPolicyStore>(new StepErrorPolicyStore());
+        services.AddSingleton<ShokuninDefinitionLoader>();
+        services.AddSingleton<StepErrorPolicyEnforcer>();
+
+        services.AddSingleton(flurlClient);
+        services.AddTransient<HttpCallStep>();
+        services.AddTransient<EmitOutcomeStep>();
+
+        // Statechart durable plumbing.
+        services.AddSingleton(def);
+        services.AddSingleton(binder);
+        services.AddSingleton(new TransitionResolver(binder));
+        services.AddSingleton(new DataSchemaValidator(def.DataSchema));
+        services.AddSingleton<Func<DateTimeOffset>>(() => DateTimeOffset.UtcNow);
+
+        // The REAL launcher -- starts each activity as its own durable workflow-core instance.
+        services.AddSingleton<IActivityLauncher, WorkflowActivityLauncher>();
+
+        // The real, distributed lock -- same reason DispatcherLifecycleTests/FeatureOnRealActivitiesTests
+        // use it: the off-stack dispatch invariant relies on THIS lock's non-reentrancy.
+        services.AddPostgresLocking(connectionString);
+        services.AddSingleton<IStatechartDispatcher, StatechartDispatcher>();
+
+        services.AddSingleton<ActivityOutcomeDispatcher>();
+        services.AddSingleton<ActivityLifecycleSubscriber>();
+
+        // The footgun (Task 4 of the durability plan): every hand-built, DI-dependent step type
+        // TransitionWorkflow references MUST be registered explicitly, or workflow-core silently
+        // stalls the instance.
+        services.AddTransient<ApplyTransitionStep>();
+        services.AddTransient<EnterStateStep>();
+
+        // Escalation registrations -- harmless here since bonsai declares no deadline, but mirrored
+        // from FeatureOnRealActivitiesTests.BuildHost for parity with the full spine.
+        services.AddTransient<PublishEventStep>();
+        services.AddTransient<EscalationDispatchStep>();
+
+        return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+    }
+
+    /// <summary>
+    /// THE acceptance test: <c>bonsai</c> -- a statechart domain authored entirely as JSON
+    /// (<c>bonsai.statechart.json</c>, <c>assess-wf.json</c>, <c>style-wf.json</c>) -- walks its full
+    /// lifecycle (<c>seedling -&gt; growing -&gt; (self-loop) -&gt; growing -&gt; shaped -&gt; displayed</c>)
+    /// end to end through the MERGED Slice A spine on real Postgres. The only manual
+    /// <see cref="IStatechartDispatcher.Dispatch"/> call is the human "planted" event; every hop after
+    /// that is driven by real activity completions through <see cref="ActivityLifecycleSubscriber"/> --
+    /// including the <c>growing</c> self-loop, which the shared, DI-registered <see cref="IFlurlClient"/>
+    /// singleton makes work: <see cref="QueueHandler"/> answers the first <c>assess-wf</c> launch (from
+    /// the initial <c>planted</c> transition) with <c>{"status":"pending"}</c>, routing
+    /// <c>assess.pending</c> back into <c>growing</c>, which re-enters and re-launches <c>assess-wf</c>
+    /// (a fresh epoch) -- the SECOND launch then dequeues <c>{"status":"ready"}</c>, routing
+    /// <c>assess.ready</c> -&gt; <c>shaped</c>. No bonsai-shaped C# is added anywhere in this test: only
+    /// fixture JSON, the generic <see cref="HttpCallStep"/>/<see cref="EmitOutcomeStep"/> step types, and
+    /// the existing spine.
+    /// </summary>
+    [Fact]
+    public async Task Bonsai_walks_full_lifecycle_as_data_through_the_spine()
+    {
+        var connectionString = TestDb.NewIsolatedConnectionString(_fixture.ConnectionString);
+
+        var statechartLoader = new StatechartLoader();
+        var def = statechartLoader.Load(File.ReadAllText(Path.Combine("fixtures", "bonsai.statechart.json")));
+        var binder = new BinderRegistry().Resolve("jmespath");
+
+        // The shared, singleton queue: the first assess-wf launch dequeues "pending", the second
+        // (re-launched on the growing self-loop) dequeues "ready".
+        var handler = new QueueHandler("{\"status\":\"pending\"}", "{\"status\":\"ready\"}");
+        var flurlClient = new FlurlClient(new HttpClient(handler));
+
+        using var provider = BuildFullSpineHost(connectionString, def, binder, flurlClient);
+
+        using (var schemaScope = provider.CreateScope())
+        {
+            var db = schemaScope.ServiceProvider.GetRequiredService<StatechartDbContext>();
+            db.Database.EnsureCreated();
+        }
+
+        var host = provider.GetRequiredService<IWorkflowHost>();
+        var registry = provider.GetRequiredService<IWorkflowRegistry>();
+        var dispatcher = provider.GetRequiredService<IStatechartDispatcher>();
+        var loaderSvc = provider.GetRequiredService<ShokuninDefinitionLoader>();
+        var subscriber = provider.GetRequiredService<ActivityLifecycleSubscriber>();
+
+        // The two REAL activity workflow definitions (Task 2 fixtures) -- not a scripted launcher.
+        registry.RegisterWorkflow(loaderSvc.Load(File.ReadAllText(Path.Combine("fixtures", "assess-wf.json"))));
+        registry.RegisterWorkflow(loaderSvc.Load(File.ReadAllText(Path.Combine("fixtures", "style-wf.json"))));
+
+        registry.RegisterWorkflow(TransitionWorkflow.Build());
+        registry.RegisterWorkflow(EscalationTimerWorkflow.Build());
+        registry.RegisterWorkflow(EscalationBridgeWorkflow.Build());
+
+        // Subscribe BEFORE Start(): a completion that fires before a subscriber is attached is lost.
+        subscriber.Subscribe();
+
+        host.Start();
+        try
+        {
+            // Create: sits in 'seedling' (no activity) waiting on the human "planted" event.
+            await dispatcher.Create("b1", new JObject { ["cultivar"] = "juniper" });
+
+            using (var seedCheckScope = provider.CreateScope())
+            {
+                var store = seedCheckScope.ServiceProvider.GetRequiredService<IEntityStore>();
+                var seeded = store.Load("b1");
+                seeded.Should().NotBeNull();
+                seeded!.State.Should().Be("seedling");
+                seeded.Status.Should().Be(EntityStatus.WaitingOnHuman);
+            }
+
+            // The ONLY manual Dispatch in this test. Every hop after this one is driven entirely by a
+            // real activity completing and the subscriber routing that completion back through
+            // ActivityOutcomeDispatcher.
+            await dispatcher.Dispatch("b1", new StateEvent("planted", By: "user:gardener"));
+
+            EntityInstance? loaded = null;
+            string[] hops = Array.Empty<string>();
+            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(60);
+            while (DateTime.UtcNow < deadline)
+            {
+                using var pollScope = provider.CreateScope();
+                var store = pollScope.ServiceProvider.GetRequiredService<IEntityStore>();
+                loaded = store.Load("b1");
+                hops = store.Log("b1").Select(r => $"{r.From}-{r.Event}->{r.To}").ToArray();
+                if (loaded is { State: "displayed" } && hops.Length >= 4) break;
+                await Task.Delay(200);
+            }
+
+            loaded.Should().NotBeNull();
+            loaded!.State.Should().Be("displayed");
+            loaded.Status.Should().Be(EntityStatus.Completed);
+
+            hops.Should().ContainInOrder(
+                "seedling-planted->growing",
+                "growing-assess.pending->growing",
+                "growing-assess.ready->shaped",
+                "shaped-styled->displayed");
+        }
+        finally
+        {
+            host.Stop();
+        }
     }
 
     /// <summary>
