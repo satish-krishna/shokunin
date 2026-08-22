@@ -26,10 +26,10 @@ The discriminator is one question: is the new code a domain-agnostic primitive a
 ```mermaid
 flowchart TB
   subgraph A["Slice A -- the real activity spine (build the missing runtime piece)"]
-    L["WorkflowActivityLauncher : IActivityLauncher<br/>first production launcher"]
-    BR["generic activity bridge<br/>completion -> read outcome -> Dispatch"]
+    L["WorkflowActivityLauncher : IActivityLauncher<br/>first production launcher; stamps launch epoch"]
+    SW["periodic sweep (source of truth) + per-host<br/>subscriber (fast path); epoch-armed dispatch"]
     FA["feature activities as data<br/>build-wf / test-wf / deploy-wf"]
-    SP["spike first: prove completion detection<br/>through workflow-core public API"]
+    MH["multi-host + sweep-recovery + failure tests<br/>(>=2 pods is the deployment reality)"]
   end
   subgraph B["Slice B -- the second-domain acceptance test (put it on trial)"]
     BD["bonsai domain as data<br/>statechart + dataSchema + activities"]
@@ -39,7 +39,7 @@ flowchart TB
   A --> B
 ```
 
-Slice A builds the domain-agnostic launcher and bridge and proves them by running the `feature` domain's activities as real workflows, retiring the scripted launcher from the production path. Slice B adds the `bonsai` domain as data and asserts the runtime is untouched while the step library grows by exactly one reusable primitive. Slice A must land first: a `bonsai` failure only means something once the spine underneath it is proven on `feature`, so that a failure is unambiguously "the abstraction leaked," never "the launcher was half-built."
+Slice A builds the domain-agnostic launcher plus the completion mechanism — a per-host lifecycle subscriber (fast path) over a periodic persistence sweep (source of truth), with epoch-armed idempotent dispatch through the distributed lock — and proves it by running the `feature` domain's activities as real workflows across multiple hosts, retiring the scripted launcher from the production path. Slice B adds the `bonsai` domain as data and asserts the runtime is untouched while the step library grows by exactly one reusable primitive. Slice A must land first: a `bonsai` failure only means something once the spine underneath it is proven on `feature`, so that a failure is unambiguously "the abstraction leaked," never "the launcher was half-built."
 
 ## Slice A -- the real activity spine
 
@@ -47,16 +47,18 @@ The insertion point already exists, which is what keeps this slice contained. `E
 
 ### Components
 
-- **`WorkflowActivityLauncher : IActivityLauncher`** — the first production implementation. `Launch(activityId, entity)` starts the activity's own Shokunin workflow via `IWorkflowHost.StartWorkflow(activityId, seed)` and arms a bridge correlated by key, mirroring exactly how `EnterStateStep` already arms the escalation timer-and-bridge pair.
-- **The activity input contract** — the seed data an activity workflow receives. At minimum the entity id and the entity's `data` (its facts and references), so an activity can read what it needs and remains an ordinary Shokunin workflow with no statechart-specific shape.
-- **The generic activity bridge** — waits for the activity instance to finish, reads its terminal output's `event` and `payload`, and calls `IStatechartDispatcher.Dispatch(new StateEvent(entityId, event, payload))`. One bridge shape for every domain. The activity's terminal output carries its own outcome event name by convention (`{ "event": "build.succeeded", "payload": { ... } }`); the event name is the primary router (the `on` key), and JMESPath guards do sub-routing within an event, consistent with the existing fixture model and ADR-0016/0017.
-- **`feature`'s activities as data** — `build-wf`, `test-wf`, and `deploy-wf` authored as real Shokunin workflow definitions. Today these exist only as the string activity names a fake intercepts; here they become real definitions, and `FeatureLifecycleTests` (or a durable variant) is re-pointed to run them for real.
+- **`WorkflowActivityLauncher : IActivityLauncher`** — the first production implementation. `Launch(activityId, entity)` starts the activity's own Shokunin workflow via `IWorkflowHost.StartWorkflow(activityId, seed)`. It slots into the existing `EnterStateStep` seam (line 59) unchanged, and stamps the entity's current `Seq` — the **launch epoch**, which is exactly the entry epoch `EnterStateStep` already computes for the escalation timer — onto the activity so the outcome can later be armed with it.
+- **The activity input contract** — the seed an activity workflow receives: the entity id, the entity's `data` (facts and references), and the launch epoch. The activity stays an ordinary Shokunin workflow with no statechart-specific behavior; it reads what it needs and, on completion, leaves its outcome as terminal output `{ "event": ..., "payload": ... }`. The event name is the primary router (the `on` key); JMESPath guards do sub-routing within an event (ADR-0016/0017).
+- **The completion mechanism — a fast path over a source of truth (the load-bearing correction).** Deployment is multi-pod from day one, and workflow-core's lifecycle hub (`SingleNodeEventHub`) is per-pod and in-memory — proven lossy across a crash (spike probe A2). So the hub cannot BE the mechanism; the mechanism is the shared database, with the hub as an accelerator over it:
+  - **Source of truth — a periodic persistence sweep.** On an interval, every host queries terminal activity instances (`GetWorkflowInstances(Complete)` and the `Terminated`/`Error` siblings) whose entity has not advanced past the activity's launch epoch, and dispatches their outcome. The database is the only thing all pods share, so the sweep is the one path that works across pods and across crashes. Periodic, not startup-only: a healthy cluster that never restarts must still reconcile a completion the fast path dropped.
+  - **Fast path — a per-host lifecycle subscriber.** Each host subscribes to `ILifeCycleEventHub`; on `WorkflowCompleted` for an activity it reads the instance (polling until `Status == Complete` — the notification fires *before* the terminal commit, spike §2) and dispatches at once, so the common case does not wait a sweep interval. `WorkflowTerminated`/`WorkflowError` dispatch the failure outcome. The hub is best-effort acceleration, never the guarantee.
+- **Epoch-armed outcomes — the idempotency linchpin.** Every outcome, from the subscriber or the sweep, is dispatched **armed with the launch epoch**. `StatechartDispatcher.Dispatch` already runs under the per-entity **distributed** lock (ADR-0025) and epoch-gates armed events, so double-dispatch is idempotent by construction: the first application advances the entity's `seq` past the launch epoch, and every duplicate — a second pod, the sweep racing the live path, a sweep re-running after a crash — is dropped as stale. This reuses the escalation timer's exact mechanism. A *normal* (unarmed) outcome is NOT gated and WOULD double-apply under scale, so arming is mandatory, not optional.
+- **The minimal `Failed` path.** A `Terminated`/`Error` activity dispatches an armed failure outcome that marks the entity `EntityStatus.Failed`, so a dead activity is surfaced, never left silently stuck in its state. Full failure-*routing*-as-data (a domain declaring transitions on failure) stays deferred; failure *detection and terminal mark* are in Slice A because their absence is a stall bug (surfaced in review of this design).
+- **`feature`'s activities as data** — `build-wf`, `test-wf`, `deploy-wf` authored as real Shokunin workflow definitions emitting deterministic success outcomes. Today they are only string names a fake intercepts; here they run for real, driven by a durable **multi-host** lifecycle test.
 
-### The one real risk, and the spike that retires it first
+### What the spike settled (Task 1, resolved)
 
-The generic bridge is the only unproven mechanism in this plan, and it must be de-risked before the plan is written. "A workflow waits for another workflow instance to finish and reads its terminal `Data`" is not a stock workflow-core primitive we have used. The escalation bridge works because the timer explicitly publishes an event it waits on; an activity finishing publishes nothing by itself. So the bridge needs a domain-agnostic way to learn "activity instance X completed, here is its output." The leading candidate is workflow-core's `ILifeCycleEventHub` completion events — one generic subscriber, no per-activity code — reading the completed instance's `Data`; a fallback is a generic completion-emit the launcher attaches. Both are plausible through the public API; neither is proven.
-
-Slice A therefore opens with a throwaway spike (per ADR-0002's no-fork rule and the repo's failure-injection-first discipline): prove completion detection against real Postgres before a line of the plan is committed. If `ILifeCycleEventHub` delivers completion plus a handle to read `Data`, the bridge is easy and the rest of Slice A is mechanical. If the public API cannot cleanly deliver another instance's terminal data, that is a wall to design the launch-and-write path around — discovered now, cheaply — not a fork to cut and not a fact to learn three tasks deep.
+The completion-detection spike ran four probes on real Postgres against workflow-core 3.14.0's public API (type names reflection-verified, no fork). The findings that shaped the design above: `ILifeCycleEventHub.Subscribe(Action<LifeCycleEvent>)` delivers `WorkflowCompleted`/`WorkflowTerminated` with a usable instance id but **no `Data` on the event** — the instance is read from `IPersistenceProvider` (A1); the notification **precedes** the terminal-state commit, so a read-then-poll-until-`Complete` is required (§2); the in-memory hub is **lossy across a crash** — a completion with no live subscriber is never re-delivered (A2, RED) — but the completed instance and its terminal `Data` are **fully reconcilable** from persistence on a fresh host via `GetWorkflowInstances(Complete)` (A3, GREEN). That RED/GREEN pair is precisely why the sweep is the source of truth and the hub only the fast path. Probe B confirmed the durable-published-event bridge is also reachable (the fallback), but it does not survive a crash *before* the publish step runs, so it was not chosen.
 
 ### The launch-to-dispatch lifecycle
 
@@ -64,21 +66,24 @@ Slice A therefore opens with a throwaway spike (per ADR-0002's no-fork rule and 
 sequenceDiagram
   participant ES as EnterStateStep (existing seam)
   participant LA as WorkflowActivityLauncher
-  participant AC as Activity workflow (Shokunin, real)
-  participant BR as Generic activity bridge
-  participant DI as IStatechartDispatcher
+  participant AC as Activity workflow (real, any pod)
+  participant HUB as Lifecycle subscriber (per host, fast path)
+  participant SW as Periodic sweep (every host, source of truth)
+  participant DI as Dispatch (per-entity distributed lock + epoch gate)
   ES->>LA: Launch(activityId, entity)
-  LA->>AC: StartWorkflow(activityId, seed{entityId, data})
-  LA->>BR: arm bridge (correlationKey)
-  AC->>AC: run steps (agent / API / ...)
-  AC->>AC: terminal output {event, payload}
-  Note over AC,BR: completion detected via public API (spike decides the exact hook)
-  BR->>BR: read terminal output {event, payload}
-  BR->>DI: Dispatch(StateEvent{entityId, event, payload})
-  Note over DI: the outcome is the next event -> a fresh transition
+  LA->>AC: StartWorkflow(activityId, seed{entityId, data, launchEpoch})
+  Note over AC: runs on whichever pod picks it up; terminal output {event, payload}
+  AC-->>HUB: WorkflowCompleted/Terminated (in-process, best-effort)
+  HUB->>HUB: read instance, poll until Complete
+  HUB->>DI: Dispatch(outcome, armedSeq = launchEpoch)
+  AC-->>SW: if the hub missed it, found by GetWorkflowInstances(Complete)
+  SW->>DI: Dispatch(outcome, armedSeq = launchEpoch)
+  Note over DI: lock serializes, epoch gate applies the first and drops every duplicate as stale
 ```
 
-Crash safety reuses the ADR-0014 split-step reasoning already in place: `EnterStateStep` launching the activity is its own side-effecting pointer downstream of `ApplyTransitionStep`'s single seq-fenced write, so recovery re-runs only the launch, never the write. The bridge's dispatch of the outcome event is itself an ordinary `Dispatch`, subject to the same seq fence and epoch gate every event obeys, so a crash between activity completion and dispatch recovers without a double transition. Activity side-effect exactly-once remains the activity's own idempotency concern (ADR-0014, ADR-0018), unchanged by this slice.
+### Crash and concurrency safety
+
+`EnterStateStep` launching the activity remains its own side-effecting pointer downstream of `ApplyTransitionStep`'s single seq-fenced write (ADR-0014), so recovery re-runs only the launch. The new guarantee is idempotency under scale: because every outcome is armed with the launch epoch and every dispatch passes through the per-entity distributed lock and epoch gate, a completion dispatched twice — two pods, the sweep racing the subscriber, or a sweep re-running after a crash — advances the entity exactly once and drops the rest as stale. Leader-elected sweeping is a deferred efficiency optimization (a renewing lease on the same ADR-0025 lock), safe to defer precisely because the sweep is idempotent: redundant sweeps waste a scan, they never corrupt. Activity side-effect exactly-once remains the activity's own idempotency concern (ADR-0014, ADR-0018), unchanged by this slice.
 
 ## Slice B -- the second-domain acceptance test (`bonsai`)
 
@@ -115,8 +120,11 @@ The acceptance bar is not "zero new C#." It is: **the runtime assemblies do not 
 
 Behavior tests only: assert observable state — the persisted entity row, the store and transition-log contents, the published events — never internal counters. A green suite here has shipped a fake-green before, and the safety-critical claims stay guarded by behavior. Real persistence throughout, on Postgres via `EfEntityStore`, mirroring the durable suite's `PostgresFixture`.
 
-- **Slice A, feature on real activities** — `feature` driven through the real launcher and real bridge across `plan -> build -> test -> deploy -> done`, including the `build.failed` loop, asserting the persisted entity row and transition log, with the scripted launcher gone from that path.
-- **Slice A, bridge behavior** — an activity that can finish two ways routes to the correct event; a crash between activity completion and dispatch recovers without a double transition (reusing the ADR-0014 split-step recovery proof).
+- **Slice A, feature on real activities (single-host baseline)** — `feature` driven through the real launcher, the lifecycle subscriber, and real activity definitions across `plan -> build -> test -> deploy -> done` (the straight-line success path; the `build.failed` retry loop was a scripted-launcher artifact and stays proven by the existing `DispatcherLifecycleTests`), asserting the persisted entity row and transition log, with the scripted launcher gone from that path.
+- **Slice A, multi-host (the test that matters, since deployment is >=2 pods)** — two workflow-core hosts on one Postgres: an activity completes on host B and its outcome is applied to the entity exactly once (assert `seq` advances by one, one log hop), proving the epoch-armed dispatch through the distributed lock is safe across pods.
+- **Slice A, sweep recovery** — the completing host's fast-path subscriber is suppressed (or its host disposed) before it can dispatch; the other host's periodic sweep finds the terminal activity via `GetWorkflowInstances(Complete)` and reconciles it — the entity still advances, proving the sweep is the real source of truth, not the hub.
+- **Slice A, idempotency under double-dispatch** — the same completion presented twice (subscriber and sweep, or two hosts) advances the entity once and drops the duplicate as stale (assert final `seq` and a single log hop), the epoch gate doing its job on armed outcomes.
+- **Slice A, failure detection** — an activity that terminates/errors marks its entity `EntityStatus.Failed` via an armed failure outcome and does NOT leave it silently stuck in its state.
 - **Slice B, bonsai lifecycle** — the full `bonsai` lifecycle end to end as data, on real persistence, including its guard-branch and self-loop, driven only by the JSON definitions and the generic runtime.
 - **Slice B, the untouched-runtime proof** — the assertion made observable: the new artifacts are `bonsai`'s JSON plus at most one generic step type; the runtime assemblies are unchanged.
 - **Slice B, a reused runtime feature** — one existing runtime feature (a deadline or a park) firing for `bonsai` with no new code, proving the features are not secretly feature-specific.
@@ -124,9 +132,9 @@ Behavior tests only: assert observable state — the persisted entity row, the s
 ## What this plan is not (deferred, recorded, not surprises)
 
 - **No HTTP intake surface.** The visible API edge for external events sits behind the same `Dispatch` seam and is the next piece of Plan 4, built on the now-proven spine — not in these two slices.
-- **No `Failed` / `TimedOut` wiring.** Those `EntityStatus` values are declared and referenced nowhere; they are terminal-outcome semantics best designed against a real, genuinely-failing activity (which the real activity spine now makes possible), and are deferred to the intake slice rather than guessed here.
+- **`Failed` — minimal terminal mark only; `TimedOut` and failure-*routing* deferred.** Slice A wires the minimal `Failed` path (a dead activity marks its entity `Failed`), because its absence is a silent-stall bug. What stays deferred to the intake slice: `TimedOut`, and failure-*routing*-as-data (a domain declaring `on` transitions for a failure event rather than terminating at `Failed`).
 - **No roll-up, worklist, or real triggers** — unchanged from the statechart design spec's deferrals.
 
 ## ADR follow-up
 
-Written after the build confirms the design held, exactly as ADR-0014 was written after its build. Slice A fills in ADR-0015's activity seam with a concrete launcher-and-bridge design and the outcome-event-in-terminal-output convention; expect a new ADR recording that seam and the completion-detection mechanism the spike settles. Slice B's result — runtime unchanged, library grown by one generic primitive — is the evidence that flips the reusability thesis from asserted to proven, and updates the statechart design spec's item 8 status note accordingly. This spec is scaffolding and is deleted once the work lands; the ADRs outlive the branch.
+Written after the build confirms the design held, exactly as ADR-0014 was written after its build. Slice A fills in ADR-0015's activity seam with a concrete launcher + fast-path-subscriber + periodic-sweep design, epoch-armed idempotent dispatch through the ADR-0025 distributed lock, and the outcome-event-in-terminal-output convention; expect a new ADR recording that seam, the multi-pod completion mechanism the spike settled, and the deferred leader-elected-sweep optimization. Slice B's result — runtime unchanged, library grown by one generic primitive — is the evidence that flips the reusability thesis from asserted to proven, and updates the statechart design spec's item 8 status note accordingly. This spec is scaffolding and is deleted once the work lands; the ADRs outlive the branch.
