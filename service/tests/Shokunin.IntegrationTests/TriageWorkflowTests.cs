@@ -1,4 +1,5 @@
 using System;
+using System.Net;
 using System.Net.Http.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -30,7 +31,7 @@ namespace Shokunin.IntegrationTests;
 /// </summary>
 public class TriageWorkflowTests
 {
-    private sealed record StatusResponse(string InstanceId, string Status, string Data);
+    private sealed record StatusResponse(string Status);
 
     /// <summary>Extends <see cref="SkeletonAppFactory"/> to additionally replace
     /// <see cref="IKataLauncher"/> with a <see cref="FakeKataLauncher"/> configured to publish this
@@ -102,7 +103,7 @@ public class TriageWorkflowTests
             string? status = null;
             while (DateTime.UtcNow < deadline)
             {
-                var resp = await client.GetAsync($"/instances/{instanceId}");
+                var resp = await client.GetAsync($"/v1/instances/{instanceId}");
                 if (resp.IsSuccessStatusCode)
                 {
                     var body = await resp.Content.ReadFromJsonAsync<StatusResponse>();
@@ -134,6 +135,27 @@ public class TriageWorkflowTests
             // must never appear, regardless of which branch this case took.
             var otherDecision = expectedDecision == "would-escalate" ? "would-remediate" : "would-escalate";
             records.Should().NotContain(r => r.Decision == otherDecision);
+        }
+        finally
+        {
+            await ((IAsyncLifetime)factory).DisposeAsync();
+        }
+    }
+
+    /// <summary>Proves the version segment is real routing, not an additive alias: the
+    /// pre-Task-4 unversioned path must no longer resolve to anything.</summary>
+    [Fact]
+    public async Task Unversioned_instance_route_is_not_served()
+    {
+        var factory = new SkeletonAppFactory();
+        await ((IAsyncLifetime)factory).InitializeAsync();
+        try
+        {
+            var client = factory.CreateClient();
+
+            var response = await client.GetAsync("/instances/does-not-matter");
+
+            response.StatusCode.Should().Be(HttpStatusCode.NotFound);
         }
         finally
         {

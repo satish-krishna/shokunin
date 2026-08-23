@@ -1,0 +1,16 @@
+<Project>
+  <!-- MSBuild does NOT chain Directory.Build.props files automatically: it imports only the
+       NEAREST one walking up from a project and then stops. Without this explicit import, every
+       project under service/src would silently lose TargetFramework, Nullable, ImplicitUsings,
+       UseArtifactsOutput, and RunSettingsFilePath from the repository-root Directory.Build.props. -->
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
+
+  <!-- Scoped to service/src deliberately: the endpoint contract has nothing to say about the
+       engine libraries under engine/, and attaching the analyzer at the repository root would run
+       it against every one of them. -->
+  <ItemGroup>
+    <ProjectReference Include="$(MSBuildThisFileDirectory)..\..\tools\analyzers\Shokunin.Analyzers\Shokunin.Analyzers.csproj"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false" />
+  </ItemGroup>
+</Project>

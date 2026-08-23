@@ -1,4 +1,5 @@
 using System;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
@@ -18,7 +19,11 @@ public sealed class InstanceStatusResponse
 {
     public string InstanceId { get; set; } = "";
     public string Status { get; set; } = "";
-    public string Data { get; set; } = "";
+
+    /// <summary>The instance's workflow data as JSON, not as a string containing JSON. A caller
+    /// should not have to parse a field twice, and a stringified payload is invisible to the
+    /// generated client's types.</summary>
+    public JsonElement? Data { get; set; }
 }
 
 internal sealed class GetInstanceStatusEndpoint(IPersistenceProvider persistence)
@@ -26,7 +31,7 @@ internal sealed class GetInstanceStatusEndpoint(IPersistenceProvider persistence
 {
     public override void Configure()
     {
-        Get("/instances/{id}");
+        Get("/v1/instances/{id}");
         AllowAnonymous();
     }
 
@@ -53,8 +58,14 @@ internal sealed class GetInstanceStatusEndpoint(IPersistenceProvider persistence
             {
                 InstanceId = instance.Id,
                 Status = instance.Status.ToString(),
-                Data = (instance.Data as JObject)?.ToString(Newtonsoft.Json.Formatting.None) ?? "",
+                Data = ToJsonElement(instance.Data as JObject),
             };
         await SendResultAsync(result, r => r, ct);
     }
+
+    /// <summary>Workflow data is a Newtonsoft JObject (ADR-0003) and the response is serialized by
+    /// System.Text.Json, so the two are bridged once, here, rather than by putting Newtonsoft on
+    /// the wire path.</summary>
+    private static JsonElement? ToJsonElement(JObject? data) =>
+        data is null ? null : JsonDocument.Parse(data.ToString(Newtonsoft.Json.Formatting.None)).RootElement.Clone();
 }

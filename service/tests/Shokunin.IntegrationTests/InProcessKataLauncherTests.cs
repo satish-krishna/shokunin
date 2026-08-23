@@ -58,7 +58,7 @@ namespace Shokunin.IntegrationTests;
 /// </summary>
 public class InProcessKataLauncherTests
 {
-    private sealed record StatusResponse(string InstanceId, string Status, string Data);
+    private sealed record StatusResponse(string Status);
 
     private static readonly string FakeKataBinaryPath =
         Path.Combine(AppContext.BaseDirectory, "fixtures", "fake-kata.cmd");
@@ -112,7 +112,7 @@ public class InProcessKataLauncherTests
             string? status = null;
             while (DateTime.UtcNow < deadline)
             {
-                var resp = await client.GetAsync($"/instances/{instanceId}");
+                var resp = await client.GetAsync($"/v1/instances/{instanceId}");
                 if (resp.IsSuccessStatusCode)
                 {
                     var body = await resp.Content.ReadFromJsonAsync<StatusResponse>();
