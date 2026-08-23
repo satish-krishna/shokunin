@@ -1,31 +1,43 @@
 # Shokunin Roadmap
 
-The engine library's forward view — what is built, what is committed to follow, and what belongs to the service phase. The load-bearing *decisions* live in `docs/adr/`; this file is the *sequence* and the intent behind it.
+The forward view — what is built, what is committed to follow, and where the current arc stands. The load-bearing *decisions* live in `docs/adr/`; this file is the *sequence* and the intent behind it.
 
 ## Where v1 stands
 
-`Shokunin.Workflows` v1 is shipped: a schema-driven orchestration engine on unmodified workflow-core 3.14.0 (no fork). A custom JSON-to-`WorkflowDefinition` loader replaces `WorkflowCore.DSL`; workflow data is a Newtonsoft `JObject`; steps bind typed DTOs over it via JSONPath/JMESPath; branching, error handling with engine-enforced `maxRetries`, load-time validation, and a runtime unmatched-outcome fail-fast are all in. See `NOTES.md` for what it does and how a host wires it.
+`Shokunin.Workflows` v1 is shipped: a schema-driven orchestration engine on unmodified workflow-core 3.14.0 (no fork), under `engine/src/Shokunin.Workflows`. A custom JSON-to-`WorkflowDefinition` loader replaces `WorkflowCore.DSL`; workflow data is a Newtonsoft `JObject`; steps bind typed DTOs over it via JSONPath/JMESPath; branching, error handling with engine-enforced `maxRetries`, load-time validation, and a runtime unmatched-outcome fail-fast are all in. See `NOTES.md` for what it does and how a host wires it.
+
+On top of that, the statechart runtime has landed as a second, sibling engine library — `engine/src/Shokunin.Statecharts` — with its own arc of accepted ADRs (0015–0026): SCXML/XState-derived semantics, JMESPath-first-match guards, a lean-projection entity store with serialized writes, the parked-event escalation timer for human-in-the-loop steps, a per-entity distributed lock (now unified with workflow-core's own host-level lock under madelson/DistributedLock, ADR-0025, with Redis removed from the architecture entirely), BCL `Activity`-and-`ILogger` observability with one trace per dispatch, and DI-primary step construction with a load-time fail-fast (ADR-0026).
+
+Persistence is no longer Mongo-and-in-memory only. Per-provider adapter libraries (ADR-0021) put Mongo, Postgres (EF), and in-memory behind the same engine-level ports, and all three are verified backends: a shared contract test (`EntityStoreContractTests`) runs against each real implementation, not just one.
 
 ## The library / service split (ADR-0001)
 
-This repo is the **engine library**. The deployable **`Shokunin` service** — dotnet-jig-templated, carrying the UI and the full orchestration product, consuming this library as its Workflows module — is the **next phase and does not exist yet**. Anything hosting-, UI-, or cluster-shaped belongs to that service, not here.
+The engine libraries under `engine/src/` remain the reusable orchestration core, provider-agnostic and framework-agnostic. The deployable **`Shokunin` service now exists**, under `service/`: `service/src/Shokunin.Host` is the composition root, `service/src/Shokunin.Modules.Workflows` is its first module, `service/src/Shokunin.Web` and `service/src/Shokunin.SharedKernel` are its shared transport and cross-module contracts, and `service/tests/Shokunin.IntegrationTests` proves it end to end through `SkeletonAppFactory`. Anything hosting-, UI-, or cluster-shaped belongs here, not in `engine/`.
 
-## Committed follow-ons (not in v1)
+The **distributed lock no longer belongs to the service alone.** ADR-0023 and ADR-0025 landed it in the engine, under `engine/src/Shokunin.Locking` plus its per-provider adapters `Shokunin.Locking.Postgres` and `Shokunin.Locking.Mongo` — the statechart runtime needed per-entity locking to be correct on its own terms, well before any HTTP surface existed to ask for one. The service consumes it the same way it consumes any other engine port; it does not own it.
+
+## Committed follow-ons (engine, not yet built)
 
 Roughly in priority order:
 
-1. **Control structures on the binding model → then delete `WorkflowCore.DSL`. DONE.** The *branching* control structures — `foreach`, `if`, `while`, `parallel` — are **built and merged** (each an `IStepShapeStrategy` on an unmodified stock workflow-core primitive; decisions in ADR-0010/0011). The rest of the arc has now landed too:
-   - **Timer primitives** (`delay` / `schedule` / `recur`) — **built and merged**, all durable on Mongo (parks the instance in the store; a background worker wakes it after the interval; `recur` stops when its condition flips; `schedule` proven both detached — the main flow does not wait on it — and surviving a host restart while parked).
-   - **`WorkflowCore.DSL` is deleted** from the solution (package reference and CVE-2024-51417 mitigation both removed; the coexistence test and throwaway spikes that exercised it are gone). `SelectNextStep` was confirmed unused (zero references outside build artifacts) before deletion. The custom JSON loader is now the sole path from a JSON workflow definition to a registrable `WorkflowDefinition`.
-2. **Multi-step saga / compensation blocks.** v1 supports a single `compensateWith` step only.
-3. **Full path-vs-schema compatibility validation.** v1 checks `outputPath` syntax only; `inputPath` is unchecked (no tractable path-into-schema API found yet).
-4. **Numeric-enum routing.** v1 requires string-serialized routing enums (`StringEnumConverter`) and rejects numeric ones at load.
+1. **Multi-step saga / compensation blocks.** v1 supports a single `compensateWith` step only.
+2. **Full path-vs-schema compatibility validation.** v1 checks `outputPath` syntax only; `inputPath` is unchecked (no tractable path-into-schema API found yet).
+3. **Numeric-enum routing.** v1 requires string-serialized routing enums (`StringEnumConverter`) and rejects numeric ones at load.
 
-## The service phase
+## The service phase: the API surface arc
 
-When service #1 begins: scaffold `Shokunin` from dotnet-jig, consume this library, and add the monitoring UI (jig / Angular, reading workflow-core's Mongo — poll, do not stream, for v1). The **distributed lock** — fenced + renewing, for cluster-mode HPA safety — belongs to the service, never the engine; it exists as a throwaway spike (`workflow-lock-spike`) and a written plan (`2026-08-14-fenced-renewing-workflow-lock.md` in the planning repo), with the real build parked. Working discipline for that phase (carried from the chassis work): build service #1 by hand, do not build template parameterization until service #2, stand up the failure-injection harness first, and remember the toy "call-an-API-and-write-a-record" workflow validates plumbing but does not count as one of the three real services.
+The service is being built as a five-slice arc, each slice a real, shippable increment rather than scaffolding for the next one.
+
+- **Slice 0 — request pipeline chassis. Complete.** The transport substrate every later slice depends on: `ResultEndpoint<TRequest, TResponse>` mapping `Result`/`Error` to HTTP status, `FallbackExceptionHandler` plus one ProblemDetails contract for every failure class, `ICurrentUser` as the ambient-caller seam, versioned routes enforced at compile time (`SK0001`–`SK0003`, `docs/adr/0027-request-pipeline.md`), OpenAPI plus Scalar, the OpenAPI-to-TypeScript codegen pipeline, and CI (build-test, codegen-drift, commit-lint). Its one shipped endpoint is `GET /v1/instances/{id}`, alongside test-support-only endpoints under `service/tests/Shokunin.Modules.TestSupport` that prove the chassis without reaching the deployed host.
+- **Slice 1 — definition catalog.** List and read workflow/statechart definitions through HTTP, so a caller can discover what is deployable before asking to run it.
+- **Slice 2 — runtime hosting and point reads.** Start an instance, and read a single instance's state — `GET /v1/instances/{id}` generalizes from the one hand-built read Slice 0 shipped into a proper module surface, alongside the write side that creates an instance in the first place.
+- **Slice 3 — command intake.** Send an event to a running instance (the statechart `Dispatch` seam, ADR-0022/0024, exposed over HTTP) — the write path that actually moves a durable instance forward from outside the process.
+- **Slice 4 — query surface.** List and filter instances, and expose the transition log (ADR-0018) for a given entity, so an operator or a UI can see what happened, not just what state something is in now.
+
+Working discipline for this arc, carried from the chassis slice: build the real service by hand before reaching for template parameterization, and treat the toy `kata-launch`/triage workflow as plumbing validation, not as one of the real workloads this arc must ultimately prove itself against.
 
 ## Honest caveats
 
-- **Test-proven, not workload-proven.** The only consumer today is the test suite. The binding model — read-slice → typed step → write-slice → branch-on-enum — is an assumption the first real service will stress. Expect to learn where it bends then.
-- **Persistence is verified only on Mongo and in-memory.** The `JObject` Bson serializer is Mongo-specific and quarantined to `Persistence/`. Any other provider (SQL/EF, etc.) needs its own `Data`-serialization hook and is unverified — a contained add, not a rewrite.
+- **Test-proven, not workload-proven.** The only consumers today are the test suite and the toy triage/kata workflow. The binding model — read-slice → typed step → write-slice → branch-on-enum — and the new HTTP surface are both assumptions the first real service consumer will stress. Expect to learn where they bend then.
+- **Persistence is verified on Mongo, Postgres, and in-memory — not on every conceivable backend.** The `JObject` Bson serializer (ADR-0006) remains Mongo-specific and quarantined to the Mongo adapter; the EF/Postgres adapter needs no analogous hook, because EF stores that data as a JSON blob Json.NET round-trips natively. A fourth backend is a contained add behind the existing port shape, not a rewrite — see ADR-0021.
+- **CI is unverified until the first pull request goes through it.** `.github/workflows/ci.yml`'s three jobs (build-test, codegen-drift, commit-lint) have been written and reasoned through, but none has yet run against a real GitHub Actions pull request event. Treat it as unproven until it has.
