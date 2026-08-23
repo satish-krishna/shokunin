@@ -96,9 +96,12 @@ public sealed class LayerDependencyAnalyzer : DiagnosticAnalyzer
         }
 
         var assemblyName = context.Compilation.AssemblyName ?? string.Empty;
+        // The product's first dot-segment, derived rather than hardcoded, so this analyzer keeps
+        // working unmodified if the tree is ever cloned under a different product name.
+        var productPrefix = assemblyName.Split('.')[0];
 
         context.RegisterSyntaxNodeAction(
-            node => Inspect(node, rules, assemblyName),
+            node => Inspect(node, rules, productPrefix),
             SyntaxKind.IdentifierName,
             SyntaxKind.GenericName,
             SyntaxKind.QualifiedName);
@@ -109,7 +112,7 @@ public sealed class LayerDependencyAnalyzer : DiagnosticAnalyzer
             .FirstOrDefault(file => Path.GetFileName(file.Path) == RulesetFileName)
             ?.GetText()?.ToString();
 
-    private static void Inspect(SyntaxNodeAnalysisContext context, ImmutableArray<LayerRule> rules, string compilationAssemblyName)
+    private static void Inspect(SyntaxNodeAnalysisContext context, ImmutableArray<LayerRule> rules, string productPrefix)
     {
         // A QualifiedNameSyntax chain (type position, e.g.
         // "Shokunin.Modules.Workflows.Infrastructure.Kata.KataStep") produces one node per
@@ -133,16 +136,25 @@ public sealed class LayerDependencyAnalyzer : DiagnosticAnalyzer
         var type = symbol as ITypeSymbol ?? symbol?.ContainingType;
         if (type is null) return;
 
-        // Only a first-party type declared in this compilation's own assembly can violate the
-        // layer map. A metadata-only reference — any NuGet package, the BCL, or a sibling
-        // Shokunin.Modules.* assembly this compilation merely references — belongs to some
-        // other assembly and is excluded here, even if its namespace happens to end in a
-        // layer-shaped segment (a workflow-core internal named "*.Infrastructure", say).
-        // Gating on assembly identity rather than type.Locations.Any(IsInSource) matters for a
-        // future cross-module rule: a type from another module's assembly is metadata to this
-        // compilation and IsInSource would always be false for it, which is exactly the wrong
-        // answer once module number two needs that reference inspected instead of skipped.
-        if (!SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, context.Compilation.Assembly)) return;
+        // Only a FIRST-PARTY type can violate the layer map, where first-party means "an assembly
+        // sharing this product's first dot-segment". A NuGet package or the BCL is excluded even
+        // when its namespace happens to end in a layer-shaped segment — a workflow-core internal
+        // named "*.Infrastructure", say.
+        //
+        // Deliberately NOT gated on "declared in this compilation's own assembly", which is the
+        // narrower test and the tempting one. Layers are folders inside one assembly today, so the
+        // two agree, and they stop agreeing in exactly the cases that matter: a module whose layers
+        // are split into separate projects, and module B's Transport reaching module A's
+        // Infrastructure. Both are first-party violations that a same-assembly gate silently skips,
+        // and the second is the cross-module case ADR-0028 defers the dedicated rule for. Matching
+        // dotnet-jig's product-prefix gate keeps the rule honest as the tree grows.
+        var referencedAssembly = type.ContainingAssembly?.Name;
+        if (referencedAssembly is null) return;
+        if (!referencedAssembly.Equals(productPrefix, StringComparison.Ordinal)
+            && !referencedAssembly.StartsWith(productPrefix + ".", StringComparison.Ordinal))
+        {
+            return;
+        }
 
         var to = type.ContainingNamespace?.ToDisplayString();
         if (to is null) return;
