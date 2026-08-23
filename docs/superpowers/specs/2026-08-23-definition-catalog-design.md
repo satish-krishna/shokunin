@@ -120,7 +120,7 @@ ADR-0028 gains a note recording that its stated trigger fired and the rule lande
 
 Any new bounded poll in these integration tests needs `TestTimeouts.ToFinish(...)` treatment, and the classification rule in `CLAUDE.md` governs which waits scale and which must not.
 
-## ADR-0029
+## ADR-0030
 
 Records the immutable-versioned catalog, soft deprecation, and the pin-for-life contract. Slice 2 builds directly on all three, and a decision Slice 2 depends on should not live only in a spec file.
 

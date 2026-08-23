@@ -22,7 +22,7 @@ Three facts, each verified against the code rather than recalled:
 1. **Schema is owned by the assembly that owns the data.** Each provider adapter creates and migrates its own tables, collections, and indexes. No assembly declares another's schema.
 2. **The port is `ISchemaInitializer`, not a migration runner.** One method, `Task Initialize(CancellationToken ct)` — *make this store ready*. "Ordered migrations with a history table" is an EF concept; forcing Mongo into it would mean inventing a fake migrations collection to satisfy an abstraction. Each provider satisfies the port in its own idiom: EF calls `MigrateAsync()`, Mongo ensures indexes.
 3. **Migrations run automatically at startup, in every pod.** This matches what workflow-core already does in this same process (`UsePostgreSQL(canCreateDB: true, canMigrateDB: true)`), so provider-owned runtime migration is the existing pattern here rather than a new one.
-4. **EF Core is upgraded from 8.0.17 to 10.x.** Migration locking — which is what makes decision 3 safe with more than one pod — was introduced in EF Core 9. Microsoft Learn is explicit about pre-9 behavior: "if multiple instances of your application are running, both applications could attempt to apply the migration concurrently and fail (or worse, cause data corruption)." The repo already targets .NET 10; EF 8 is the odd pin out.
+4. **How concurrent migrations are serialized is decided by a spike, not by this document.** Something must serialize the DDL, because EF Core 8 has no migration lock — Microsoft Learn on pre-9 behavior: "if multiple instances of your application are running, both applications could attempt to apply the migration concurrently and fail (or worse, cause data corruption)." Two candidates, and the spike picks between them on evidence. **Upgrading to EF Core 10** brings migration locking and `has-pending-model-changes` for free, but `dotnet list package --include-transitive` shows `WorkflowCore.Persistence.PostgreSQL 3.14.0` pulling `WorkflowCore.Persistence.EntityFramework 3.14.0` and `Microsoft.EntityFrameworkCore 8.0.17` into this same process — the pin comment in `Directory.Packages.props` exists to keep our `DbContext` on workflow-core's own graph. Bumping unifies the graph upward and runs workflow-core's provider against an EF it was never compiled against, across two majors of breaking changes, with a runtime `MissingMethodException` as the failure mode inside a library CLAUDE.md forbids forking. **Staying on EF 8 and wrapping each initializer in a `Shokunin.Locking` lease** touches nothing workflow-core depends on and uses a substrate ADR-0025 already landed and proved on both providers. Task 1 of the implementation plan runs the bump and decides.
 5. **Existing `EnsureCreated`-shaped databases are migrated, not discarded.** A baseline migration is stamped into history when a database has tables but no `__EFMigrationsHistory`.
 6. **Mongo documents are translated through explicit document types.** `MongoTriageDecisionStore` currently maps the domain type `TriageDecision` directly as the stored document, while the Postgres side translates through `TriageDecisionRow`. The domain class is therefore the persistence schema, and a property rename silently orphans stored documents. Retrofitted in this slice.
 7. **`TriageDecision` stays.** It is superseded as *the worked example of a module-shaped store*, which the definition catalog takes over. It is not superseded as the sink for `TriageWorkflowTests`' double-routing regression guard, which asserts the untaken branch's decision never landed. That assertion needs an observable outside the engine's own document; CLAUDE.md is explicit that the branching safety claims must be proven by observable behavior "because a green suite here has shipped a fake-green before." It is deleted when a real workload replaces the toy triage/kata workflow, not in a slice about schema.
@@ -69,11 +69,13 @@ Slice 1 adds a third, `DefinitionsDbContext` in `Shokunin.Modules.Definitions.Pe
 
 Initialization therefore moves to after `builder.Build()` and before `app.Run()`, resolved in a scope and awaited. That point is deterministic and ordered ahead of every `IHostedService` — including `WorkflowsInitializer`, which starts the workflow host — which preserves the ordering guarantee `EnsureCreated` had by running pre-`Build()`.
 
-## The EF Core 10 bump
+## The EF Core 10 bump, and why it is a spike rather than a decision
 
-`Directory.Packages.props` moves `Microsoft.EntityFrameworkCore`, `Npgsql.EntityFrameworkCore.PostgreSQL`, and `Npgsql` to 10.x.
+`Directory.Packages.props` would move `Microsoft.EntityFrameworkCore`, `Npgsql.EntityFrameworkCore.PostgreSQL`, and `Npgsql` to 10.x.
 
-What it buys:
+**The blocking question is workflow-core, not our own code.** Its EF-based Postgres persistence provider is in this process and was compiled against EF Core 8. Central package management unifies the graph, so bumping our pins bumps what workflow-core loads. Whether that works is an empirical question, and the answer decides the mechanism: green means EF 10 and its built-in lock, red means EF 8 and a `Shokunin.Locking` lease around each initializer. Everything else in this design is identical either way — only the mechanism paragraph and the CI job change.
+
+What the bump buys, if it survives:
 
 - **Migration locking.** `Migrate()`/`MigrateAsync()` acquire a database-wide lock for the duration, which is what makes automatic startup migration safe across pods.
 - **Pending-model-changes detection.** EF 9+ throws when the model has drifted from the last migration, and `dotnet ef migrations has-pending-model-changes` makes that a CI check — the same shape as the existing `codegen-drift` job, guarding against the same class of drifted-artifact defect.
@@ -109,10 +111,12 @@ Indexes created in this slice, closing the parity gap with what the EF model alr
 
 | Collection | Index | Why |
 |---|---|---|
-| `transition_log` | `(entityId, rowId)` | Mirrors `StatechartDbContext`'s `HasIndex(r => new { r.EntityId, r.RowId })`; the append-order read path depends on it |
+| `transition_log` | `(EntityId, Seq)` | Serves `MongoEntityStore`'s actual read path, `Filter.Eq(r => r.EntityId)` with `SortBy(r => r.Seq)` |
 | `triage_decisions` | `createdUtc` | Mirrors the EF index; `All()` sorts on it explicitly |
 
-The `triage_decisions` index is keyed on the element name the document-type retrofit below establishes, not on the property name the driver infers today. Both land in this slice, and the index definition must be written against the retrofitted document — an index on the wrong element name is not an error, it is simply an index nothing uses.
+**The two rows use different casing, and that is correct, not a typo.** `transition_log` stores `TransitionRecord` mapped directly by the driver, so its elements are PascalCase — and it is keyed on `Seq`, not on the `RowId` the EF model uses, because `RowId` is a store-owned EF column that has no Mongo counterpart. Indexing a field that does not exist is not an error; it is simply an index nothing ever uses. `triage_decisions` is keyed on the lower-case element name the document-type retrofit below establishes, because that retrofit lands in this same slice.
+
+Retrofitting `EntityInstance` and `TransitionRecord` to explicit document types is the same latent wart and is deliberately **not** in this slice: those are engine types on the statechart hot path, and changing their stored shape is a data migration rather than a schema one.
 
 Two asymmetries against Postgres, recorded here so nobody "simplifies" them away later:
 
@@ -155,7 +159,7 @@ A new job, alongside `build-test`, `codegen-drift`, and `commit-lint`: `dotnet e
 
 ## Risks
 
-**The EF 10 upgrade is the largest single risk in this slice**, and it is not confined to migrations — it touches the entity store, the value converter, the lock adapter, and the timing-sensitive durable suite. The kill switch: if the upgrade cannot be made green within the slice, fall back to staying on EF 8 and wrapping every `ISchemaInitializer` in a `Shokunin.Locking` lease. That preserves every other decision here, at the cost of hand-rolling what EF gives away one major version up. Everything else in this design is independent of the EF version.
+**The EF 10 upgrade is the largest single risk in this slice**, and it is not confined to migrations — it touches the entity store, the value converter, the lock adapter, the timing-sensitive durable suite, and above all workflow-core's own EF persistence provider. It is therefore quarantined into Task 1 as a go/no-go spike with a fully specified fallback, rather than left as a risk spread across the slice. Nothing else here depends on the outcome. The failure mode to watch for specifically is a runtime `MissingMethodException` or `TypeLoadException` raised from inside workflow-core rather than a build error, so the spike's exit criteria must include actually exercising workflow-core's Postgres persistence end to end, not merely compiling.
 
 **The stamping path is exercised by exactly one test.** If that test is weakened or deleted, nothing else in the suite will notice that upgrading an existing database is broken, because every other fixture starts empty. Treat it the way `CLAUDE.md` treats the other behavior-asserting safety tests.
 
