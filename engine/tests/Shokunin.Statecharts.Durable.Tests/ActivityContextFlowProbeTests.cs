@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Threading;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Newtonsoft.Json.Linq;
@@ -72,7 +73,8 @@ public class ActivityContextFlowProbeTests : IClassFixture<PostgresFixture>
         using (var schemaScope = provider.CreateScope())
         {
             var db = schemaScope.ServiceProvider.GetRequiredService<StatechartDbContext>();
-            db.Database.EnsureCreated();
+            await new EfSchemaInitializer<StatechartDbContext>(db, StatechartSchema.ProbeTable)
+                .Initialize(CancellationToken.None);
         }
 
         using (var seedScope = provider.CreateScope())

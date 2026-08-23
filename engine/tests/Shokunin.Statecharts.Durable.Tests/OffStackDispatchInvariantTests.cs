@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -148,7 +149,8 @@ public class OffStackDispatchInvariantTests : IClassFixture<PostgresFixture>
         using (var schemaScope = provider.CreateScope())
         {
             var db = schemaScope.ServiceProvider.GetRequiredService<StatechartDbContext>();
-            db.Database.EnsureCreated();
+            await new EfSchemaInitializer<StatechartDbContext>(db, StatechartSchema.ProbeTable)
+                .Initialize(CancellationToken.None);
         }
 
         using (var seedScope = provider.CreateScope())
@@ -203,7 +205,8 @@ public class OffStackDispatchInvariantTests : IClassFixture<PostgresFixture>
         using (var schemaScope = provider.CreateScope())
         {
             var db = schemaScope.ServiceProvider.GetRequiredService<StatechartDbContext>();
-            db.Database.EnsureCreated();
+            await new EfSchemaInitializer<StatechartDbContext>(db, StatechartSchema.ProbeTable)
+                .Initialize(CancellationToken.None);
         }
 
         using (var seedScope = provider.CreateScope())

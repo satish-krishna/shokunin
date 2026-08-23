@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -224,7 +225,8 @@ public class TransitionCrashRecoveryTests : IClassFixture<PostgresFixture>
         using (var schemaScope = provider1.CreateScope())
         {
             var db = schemaScope.ServiceProvider.GetRequiredService<StatechartDbContext>();
-            db.Database.EnsureCreated();
+            await new EfSchemaInitializer<StatechartDbContext>(db, StatechartSchema.ProbeTable)
+                .Initialize(CancellationToken.None);
         }
 
         using (var seedScope = provider1.CreateScope())
@@ -374,7 +376,8 @@ public class TransitionCrashRecoveryTests : IClassFixture<PostgresFixture>
         using (var schemaScope = provider1.CreateScope())
         {
             var db = schemaScope.ServiceProvider.GetRequiredService<StatechartDbContext>();
-            db.Database.EnsureCreated();
+            await new EfSchemaInitializer<StatechartDbContext>(db, StatechartSchema.ProbeTable)
+                .Initialize(CancellationToken.None);
         }
 
         using (var seedScope = provider1.CreateScope())

@@ -39,7 +39,8 @@ public class ConcurrentCreateTests : IClassFixture<PostgresFixture>
         using (var schemaScope = provider.CreateScope())
         {
             var db = schemaScope.ServiceProvider.GetRequiredService<StatechartDbContext>();
-            db.Database.EnsureCreated();
+            await new EfSchemaInitializer<StatechartDbContext>(db, StatechartSchema.ProbeTable)
+                .Initialize(CancellationToken.None);
         }
 
         var barrier = new Barrier(2);

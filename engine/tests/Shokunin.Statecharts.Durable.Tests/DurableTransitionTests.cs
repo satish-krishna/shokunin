@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
@@ -137,12 +138,13 @@ public class DurableTransitionTests : IClassFixture<PostgresFixture>
         using var provider = BuildHost(connectionString, def, binder);
 
         // The StatechartDbContext schema (entities/transition_log) isn't created by
-        // AddPostgresPersistence itself -- EnsureCreated it once against this test's isolated
+        // AddPostgresPersistence itself -- run its migrations once against this test's isolated
         // database, mirroring PostgresEntityStoreTests.
         using (var schemaScope = provider.CreateScope())
         {
             var db = schemaScope.ServiceProvider.GetRequiredService<StatechartDbContext>();
-            db.Database.EnsureCreated();
+            await new EfSchemaInitializer<StatechartDbContext>(db, StatechartSchema.ProbeTable)
+                .Initialize(CancellationToken.None);
         }
 
         // Seed the entity directly in the store, in the human-gated "plan" state.

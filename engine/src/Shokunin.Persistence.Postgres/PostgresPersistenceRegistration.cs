@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Shokunin.Persistence.Abstractions;
 using Shokunin.Persistence.EntityFramework;
 using Shokunin.Statecharts.Runtime;
 using System;
@@ -17,9 +18,8 @@ namespace Shokunin.Persistence.Postgres;
 /// here, mirroring the non-Mongo half of <c>WorkflowsModule.Register</c>.
 /// </summary>
 /// <remarks>
-/// Task 2 extends this method to also register the shared EF <c>DbContext</c> and
-/// <c>EfEntityStore</c> for the statechart runtime's entity store -- keep this method and
-/// <c>PostgresFixture</c> (in the test project) clean and reusable for that extension.
+/// It also registers <see cref="StatechartDbContext"/>, its <c>ISchemaInitializer</c>, and
+/// <c>EfEntityStore</c> for the statechart runtime's entity store.
 /// </remarks>
 public static class PostgresPersistenceRegistration
 {
@@ -35,10 +35,19 @@ public static class PostgresPersistenceRegistration
             }
         });
 
-        // The shared EF store resource (ADR-0021) for the statechart runtime's IEntityStore, and
-        // the EfEntityStore itself. Module persistence assemblies (Task 5) bind to this same
-        // StatechartDbContext rather than opening their own connection.
-        services.AddDbContext<StatechartDbContext>(o => o.UseNpgsql(connectionString));
+        // The EF store resource (ADR-0021) for the statechart runtime's IEntityStore, and the
+        // EfEntityStore itself. This context owns only the engine's own tables: since ADR-0029,
+        // a module persistence assembly registers its own DbContext, with its own migrations and
+        // its own history table, against the same physical database rather than binding to this
+        // one.
+        services.AddDbContext<StatechartDbContext>(o => o.UseNpgsql(connectionString, npgsql =>
+        {
+            npgsql.MigrationsAssembly(StatechartSchema.MigrationsAssembly);
+            npgsql.MigrationsHistoryTable(StatechartSchema.HistoryTable);
+        }));
+        services.AddScoped<ISchemaInitializer>(sp =>
+            new EfSchemaInitializer<StatechartDbContext>(
+                sp.GetRequiredService<StatechartDbContext>(), StatechartSchema.ProbeTable));
         services.AddSingleton<IUniqueViolationClassifier, NpgsqlUniqueViolationClassifier>();
         services.AddScoped<IEntityStore, EfEntityStore>();
 

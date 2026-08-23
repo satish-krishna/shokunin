@@ -100,19 +100,22 @@ public sealed class EfEntityStore(StatechartDbContext db, IUniqueViolationClassi
 
     public void AppendLog(TransitionRecord record)
     {
-        db.TransitionLog.Add(new TransitionLogRow
-        {
-            EntityId = record.EntityId,
-            Seq = record.Seq,
-            From = record.From,
-            Event = record.Event,
-            Guard = record.Guard,
-            To = record.To,
-            By = record.By,
-            At = record.At
-        });
+        db.TransitionLog.Add(ToRow(record));
         db.SaveChanges();
     }
+
+    private static TransitionLogRow ToRow(TransitionRecord record) => new()
+    {
+        Id = record.Id.Value,
+        EntityId = record.EntityId,
+        Seq = record.Seq,
+        From = record.From,
+        Event = record.Event,
+        Guard = record.Guard,
+        To = record.To,
+        By = record.By,
+        At = record.At
+    };
 
     /// <summary>
     /// The entity update (the same atomic, conditional <c>ExecuteUpdate</c> fence as <see cref="Save"/>
@@ -144,27 +147,21 @@ public sealed class EfEntityStore(StatechartDbContext db, IUniqueViolationClassi
             ThrowStaleOrMissing(entity.Id, entity.Seq);
         }
 
-        db.TransitionLog.Add(new TransitionLogRow
-        {
-            EntityId = record.EntityId,
-            Seq = record.Seq,
-            From = record.From,
-            Event = record.Event,
-            Guard = record.Guard,
-            To = record.To,
-            By = record.By,
-            At = record.At
-        });
+        db.TransitionLog.Add(ToRow(record));
 
         db.SaveChanges();   // the log insert, inside the SAME transaction as the conditional update
         tx.Commit();
     }
 
+    /// <summary>Ordered by <c>Seq</c> -- the domain-owned sequence, identical to
+    /// <c>MongoEntityStore.Log</c>. It previously ordered by a store-assigned auto-increment column,
+    /// which made one port return two different orders depending on the provider.</summary>
     public IReadOnlyList<TransitionRecord> Log(string id) =>
         db.TransitionLog.AsNoTracking()
             .Where(r => r.EntityId == id)
-            .OrderBy(r => r.RowId)
-            .Select(r => new TransitionRecord(r.EntityId, r.Seq, r.From, r.Event, r.Guard, r.To, r.By, r.At))
+            .OrderBy(r => r.Seq)
+            .Select(r => new TransitionRecord(
+                new PseudoKey(r.Id), r.EntityId, r.Seq, r.From, r.Event, r.Guard, r.To, r.By, r.At))
             .ToList();
 
     private static EntityInstance ToInstance(EntityRow r) => new()

@@ -85,7 +85,7 @@ public abstract class EntityStoreContractTests
         s.Create(new EntityInstance { Id = "e1", EntityType = "f", State = "a", Data = new JObject(), Seq = 0 });
         var e = s.Load("e1")!;
         e.State = "b";
-        s.SaveWithLog(e, new TransitionRecord("e1", 0, "a", "go", null, "b", null, DateTimeOffset.UnixEpoch));
+        s.SaveWithLog(e, new TransitionRecord(PseudoKey.New(), "e1", 0, "a", "go", null, "b", null, DateTimeOffset.UnixEpoch));
 
         var stored = s.Load("e1")!;
         stored.State.Should().Be("b");
@@ -104,7 +104,7 @@ public abstract class EntityStoreContractTests
         s.Save(first);                // one wins (plain Save, no log entry), seq -> 1
         second.State = "c";
         var act = () => s.SaveWithLog(
-            second, new TransitionRecord("e1", 0, "a", "go", null, "c", null, DateTimeOffset.UnixEpoch));  // stale seq 0
+            second, new TransitionRecord(PseudoKey.New(), "e1", 0, "a", "go", null, "c", null, DateTimeOffset.UnixEpoch));  // stale seq 0
 
         act.Should().Throw<ConcurrencyException>();
         s.Load("e1")!.State.Should().Be("b");   // loser's entity write did not land -- unchanged from the winner's Save
@@ -115,8 +115,32 @@ public abstract class EntityStoreContractTests
     public void Log_appends_and_reads_back_in_order()
     {
         var s = NewStore();
-        s.AppendLog(new TransitionRecord("e1", 0, "a", "go", null, "b", "user:x", DateTimeOffset.UnixEpoch));
-        s.AppendLog(new TransitionRecord("e1", 1, "b", "go", null, "c", null, DateTimeOffset.UnixEpoch));
+        s.AppendLog(new TransitionRecord(PseudoKey.New(), "e1", 0, "a", "go", null, "b", "user:x", DateTimeOffset.UnixEpoch));
+        s.AppendLog(new TransitionRecord(PseudoKey.New(), "e1", 1, "b", "go", null, "c", null, DateTimeOffset.UnixEpoch));
         s.Log("e1").Select(r => r.To).Should().ContainInOrder("b", "c");
+    }
+
+    /// <summary>
+    /// Appends records whose INSERTION order differs from their <c>Seq</c> order, so a store that
+    /// returns append order passes the test above and fails this one. That gap was real: the EF
+    /// adapter ordered by a store-assigned auto-increment column while the Mongo adapter ordered by
+    /// <c>Seq</c>, and no fact here inserted records where the two could disagree. Also asserts the
+    /// domain-minted <see cref="PseudoKey"/> round-trips, which nothing else proves.
+    /// </summary>
+    [Fact]
+    public void Log_returns_records_in_seq_order_not_insertion_order()
+    {
+        var s = NewStore();
+        var second = PseudoKey.New();
+        var zeroth = PseudoKey.New();
+        var first = PseudoKey.New();
+
+        s.AppendLog(new TransitionRecord(second, "e1", 2, "c", "go", null, "d", null, DateTimeOffset.UnixEpoch));
+        s.AppendLog(new TransitionRecord(zeroth, "e1", 0, "a", "go", null, "b", null, DateTimeOffset.UnixEpoch));
+        s.AppendLog(new TransitionRecord(first, "e1", 1, "b", "go", null, "c", null, DateTimeOffset.UnixEpoch));
+
+        var log = s.Log("e1");
+        log.Select(r => r.Seq).Should().ContainInOrder(0L, 1L, 2L);
+        log.Select(r => r.Id).Should().ContainInOrder(zeroth, first, second);
     }
 }

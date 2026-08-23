@@ -21,12 +21,35 @@ jobs:
       # launches one vstest invocation per test project via MSBuild's own parallelism, and the
       # engine's Mongo-backed tests contend with the service's Testcontainers-backed integration
       # tests. Reproduced as 1 failure in 18 solution-wide runs. See CLAUDE.md.
-      - run: dotnet test Shokunin.sln --no-build --configuration Release -maxcpucount:1
+      # The filter excludes tests traited Stability=Flaky -- today that is issue #26's
+      # StaleEnterStateReadTests case and nothing else. They are NOT skipped: the flaky-quarantine
+      # job below runs exactly that set, so the evidence keeps accruing while a known intermittent
+      # stops blocking unrelated merges. A quarantined test that no job runs is a deleted test with
+      # extra steps, and this repository does not get to pretend otherwise.
+      - run: dotnet test Shokunin.sln --no-build --configuration Release -maxcpucount:1 --filter "Stability!=Flaky"
         env:
           # This 2-core runner is materially slower than the workstation the completion-wait
           # deadlines in Shokunin.Statecharts.Durable.Tests were tuned on (see issue #23). Scaling
           # only the completion waits keeps the suite's absence/negative assertions and domain
           # timing values exactly as tuned -- see TestTimeouts.cs.
+          SHOKUNIN_TEST_TIMEOUT_SCALE: '3'
+
+  flaky-quarantine:
+    # Runs ONLY the quarantined tests, and never blocks the pull request. Its purpose is evidence:
+    # a known intermittent needs a sample size, and a red run here is data for its issue rather than
+    # a reason to stop. Promote a test out of quarantine by deleting its Stability=Flaky trait once
+    # its issue is closed; if this job goes reliably green over many runs, that is the signal.
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet restore Shokunin.sln
+      - run: dotnet build Shokunin.sln --no-restore --configuration Release -maxcpucount:1
+      - run: dotnet test Shokunin.sln --no-build --configuration Release -maxcpucount:1 --filter "Stability=Flaky"
+        env:
           SHOKUNIN_TEST_TIMEOUT_SCALE: '3'
 
   codegen-drift:

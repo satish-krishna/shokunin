@@ -1,6 +1,7 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
@@ -40,7 +41,7 @@ namespace Shokunin.Statecharts.Durable.Tests;
 /// </para>
 /// <para>
 /// <b>Forcing contention at the LOCK, not at Load.</b> <c>ConcurrentEventsSerializeTests</c>'
-/// <c>RacingGate</c> blocks the first two <c>Load</c> calls on a two-party <c>Barrier</c> -- that
+/// <c>RacingGate</c> holds the first two <c>Load</c> calls on a two-party <c>Barrier</c> -- that
 /// shape DEADLOCKS once the lock serializes at <c>Dispatch</c>, because only one transition ever
 /// reaches <c>Load</c> at a time (the barrier's second party never arrives). This test forces
 /// contention differently: it dispatches both events concurrently (two un-awaited
@@ -89,8 +90,8 @@ public class DoubleLaunchSerializeTests : IClassFixture<PostgresFixture>
             using var scope = _scopeFactory.CreateScope();
             var store = scope.ServiceProvider.GetRequiredService<IEntityStore>();
             store.AppendLog(new TransitionRecord(
-                entity.Id, entity.Seq, "LAUNCH", $"{LaunchMarkerPrefix}{activityId}", null, "LAUNCH",
-                null, DateTimeOffset.UtcNow));
+                PseudoKey.New(), entity.Id, entity.Seq, "LAUNCH", $"{LaunchMarkerPrefix}{activityId}", null,
+                "LAUNCH", null, DateTimeOffset.UtcNow));
             return Task.CompletedTask;
         }
     }
@@ -142,7 +143,8 @@ public class DoubleLaunchSerializeTests : IClassFixture<PostgresFixture>
         using (var schemaScope = provider.CreateScope())
         {
             var db = schemaScope.ServiceProvider.GetRequiredService<StatechartDbContext>();
-            db.Database.EnsureCreated();
+            await new EfSchemaInitializer<StatechartDbContext>(db, StatechartSchema.ProbeTable)
+                .Initialize(CancellationToken.None);
         }
 
         var host = provider.GetRequiredService<IWorkflowHost>();

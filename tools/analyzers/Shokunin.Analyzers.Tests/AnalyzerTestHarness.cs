@@ -98,4 +98,64 @@ internal static class AnalyzerTestHarness
             solution.GetProject(projectId)!.WithAssemblyName("Shokunin.Modules.Sample").Solution);
         await test.RunAsync();
     }
+
+    /// <summary>Stub declarations for the SK0007 tests: just enough of EF Core's model-building
+    /// surface and of the Mongo driver's BSON types for the analyzer to resolve real symbols in the
+    /// namespaces it gates on. A source-declared type resolves exactly as a referenced one does, so
+    /// these tests need neither EF Core nor the Mongo driver on the reference list.</summary>
+    public const string IdentityStubs = """
+        namespace Microsoft.EntityFrameworkCore.Metadata.Builders
+        {
+            public class PropertyBuilder
+            {
+                public PropertyBuilder ValueGeneratedOnAdd() => this;
+                public PropertyBuilder ValueGeneratedOnAddOrUpdate() => this;
+                public PropertyBuilder ValueGeneratedNever() => this;
+                public PropertyBuilder HasMaxLength(int length) => this;
+            }
+        }
+
+        namespace Microsoft.EntityFrameworkCore
+        {
+            using Microsoft.EntityFrameworkCore.Metadata.Builders;
+
+            public static class RelationalPropertyBuilderExtensions
+            {
+                public static PropertyBuilder UseIdentityColumn(this PropertyBuilder builder) => builder;
+                public static PropertyBuilder UseSerialColumn(this PropertyBuilder builder) => builder;
+                public static PropertyBuilder UseHiLo(this PropertyBuilder builder) => builder;
+            }
+        }
+
+        namespace MongoDB.Bson
+        {
+            public struct ObjectId { }
+        }
+
+        namespace MongoDB.Bson.Serialization.Attributes
+        {
+            public sealed class BsonIdAttribute : System.Attribute { }
+            public sealed class BsonElementAttribute : System.Attribute
+            {
+                public BsonElementAttribute(string name) { }
+            }
+        }
+        """;
+
+    /// <summary>Runs DomainMintedIdentityAnalyzer over IdentityStubs + source and asserts the
+    /// reported diagnostics match exactly. The assembly is named like an engine persistence adapter,
+    /// because that is where SK0007's real targets live since ADR-0030 extended analyzer coverage to
+    /// engine/src.</summary>
+    public static async Task VerifyIdentity(string source, params DiagnosticResult[] expected)
+    {
+        var test = new CSharpAnalyzerTest<DomainMintedIdentityAnalyzer, DefaultVerifier>
+        {
+            // See Verify above: source precedes stubs so its leading using directives satisfy CS1529.
+            TestCode = source + "\n" + IdentityStubs,
+        };
+        test.ExpectedDiagnostics.AddRange(expected);
+        test.SolutionTransforms.Add((solution, projectId) =>
+            solution.GetProject(projectId)!.WithAssemblyName("Shokunin.Persistence.Sample").Solution);
+        await test.RunAsync();
+    }
 }

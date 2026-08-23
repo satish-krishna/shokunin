@@ -53,8 +53,11 @@ public sealed class InMemoryEntityStore : IEntityStore
         _log.Add(record);
     }
 
+    // Ordered by Seq, matching EfEntityStore.Log and MongoEntityStore.Log -- a test double that
+    // returned insertion order instead would let a Seq-ordering defect pass here and fail against a
+    // real store.
     public IReadOnlyList<TransitionRecord> Log(string id) =>
-        _log.Where(r => r.EntityId == id).ToList();
+        _log.Where(r => r.EntityId == id).OrderBy(r => r.Seq).ToList();
 
     // Clone so callers cannot mutate stored state without going through Save (models a real store).
     private static EntityInstance Clone(EntityInstance e) => new()

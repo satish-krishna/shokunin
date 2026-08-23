@@ -1,0 +1,30 @@
+<Project>
+  <!-- MSBuild does NOT chain Directory.Build.props files automatically: it imports only the
+       NEAREST one walking up from a project and then stops. Without this explicit import, every
+       project under engine/src would silently lose TargetFramework, Nullable, ImplicitUsings,
+       UseArtifactsOutput, and RunSettingsFilePath from the repository-root Directory.Build.props.
+       Same mechanism as service/src/Directory.Build.props, for the same reason. -->
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
+
+  <!-- The analyzers reach engine/src as of docs/adr/0030-domain-minted-identity.md. SK0007 is a rule
+       about persistence adapters, and the persistence adapters live here — a rule that cannot reach
+       its own targets enforces nothing. SK0001-SK0003 stay inert (they gate on Shokunin.Modules.*
+       assemblies, and the engine declares no endpoints) and SK0004 stays inert (no engine namespace
+       carries a Domain/Application/Transport/Infrastructure segment); both were verified by building
+       the engine with the analyzer attached, not assumed.
+
+       ReferenceOutputAssembly="false": this is a build-time analyzer attachment, not a runtime
+       dependency. Nothing in the engine's shipped output references Shokunin.Analyzers. -->
+  <ItemGroup>
+    <ProjectReference Include="$(MSBuildThisFileDirectory)..\..\tools\analyzers\Shokunin.Analyzers\Shokunin.Analyzers.csproj"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <!-- Required, not optional, once the analyzer is attached: SK0005 is a CompilationEnd diagnostic
+       that fails the build when ArchLayers.txt cannot be found through AnalyzerOptions. Attach the
+       analyzer without this item and every engine project fails to build. -->
+  <ItemGroup>
+    <AdditionalFiles Include="$(MSBuildThisFileDirectory)..\..\tools\analyzers\Shokunin.Analyzers\ArchLayers.txt" />
+  </ItemGroup>
+</Project>

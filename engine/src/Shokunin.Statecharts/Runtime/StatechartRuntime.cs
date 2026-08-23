@@ -129,7 +129,9 @@ public sealed class StatechartRuntime
             if (target.Terminal) entity.ClosedAt = _clock();
             // ONE atomic commit: the seq-fenced write and its transition-log append together (Task 8
             // of the statechart-durability plan closed the two-separate-commit defect here too).
-            var record = new TransitionRecord(entityId, entity.Seq, from, evt.Type, transition.When, transition.To, evt.By, _clock());
+            var record = new TransitionRecord(
+                PseudoKey.New(), entityId, entity.Seq, from, evt.Type, transition.When, transition.To, evt.By,
+                _clock());
             _store.SaveWithLog(entity, record);
 
             StatechartDiagnostics.StampCommitted(activity, record.Seq);

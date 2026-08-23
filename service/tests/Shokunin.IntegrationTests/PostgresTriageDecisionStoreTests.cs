@@ -1,7 +1,8 @@
+using System.Threading;
 using Microsoft.EntityFrameworkCore;
 using Shokunin.Modules.Workflows.Domain;
 using Shokunin.Modules.Workflows.Persistence.Postgres;
-using Shokunin.Persistence.EntityFramework;
+using Shokunin.Persistence.Postgres;
 using Xunit;
 
 namespace Shokunin.IntegrationTests;
@@ -21,11 +22,16 @@ public class PostgresTriageDecisionStoreTests : TriageDecisionStoreContractTests
 
     protected override ITriageDecisionStore NewStore()
     {
-        var options = new DbContextOptionsBuilder<StatechartDbContext>()
-            .UseNpgsql(_pg.ConnectionString)
+        var options = new DbContextOptionsBuilder<TriageDbContext>()
+            .UseNpgsql(_pg.ConnectionString, npgsql =>
+            {
+                npgsql.MigrationsAssembly(TriageSchema.MigrationsAssembly);
+                npgsql.MigrationsHistoryTable(TriageSchema.HistoryTable);
+            })
             .Options;
-        var db = new StatechartDbContext(options);
-        db.Database.EnsureCreated();
+        var db = new TriageDbContext(options);
+        new EfSchemaInitializer<TriageDbContext>(db, TriageSchema.ProbeTable)
+            .Initialize(CancellationToken.None).GetAwaiter().GetResult();
         db.Database.ExecuteSqlRaw("TRUNCATE TABLE triage_decisions");
         return new PgTriageDecisionStore(db);
     }

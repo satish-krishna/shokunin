@@ -81,6 +81,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Shokunin.Analyzers.Tests", 
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Shokunin.Modules.TestSupport", "service\tests\Shokunin.Modules.TestSupport\Shokunin.Modules.TestSupport.csproj", "{13CD201C-F497-4B5A-84DF-B3883A37E165}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Shokunin.Persistence.Abstractions", "engine\src\Shokunin.Persistence.Abstractions\Shokunin.Persistence.Abstractions.csproj", "{2BD14B70-7F5B-478C-AB49-4B4B783690C1}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -451,6 +453,18 @@ Global
 		{13CD201C-F497-4B5A-84DF-B3883A37E165}.Release|x64.Build.0 = Release|Any CPU
 		{13CD201C-F497-4B5A-84DF-B3883A37E165}.Release|x86.ActiveCfg = Release|Any CPU
 		{13CD201C-F497-4B5A-84DF-B3883A37E165}.Release|x86.Build.0 = Release|Any CPU
+		{2BD14B70-7F5B-478C-AB49-4B4B783690C1}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{2BD14B70-7F5B-478C-AB49-4B4B783690C1}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{2BD14B70-7F5B-478C-AB49-4B4B783690C1}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{2BD14B70-7F5B-478C-AB49-4B4B783690C1}.Debug|x64.Build.0 = Debug|Any CPU
+		{2BD14B70-7F5B-478C-AB49-4B4B783690C1}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{2BD14B70-7F5B-478C-AB49-4B4B783690C1}.Debug|x86.Build.0 = Debug|Any CPU
+		{2BD14B70-7F5B-478C-AB49-4B4B783690C1}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{2BD14B70-7F5B-478C-AB49-4B4B783690C1}.Release|Any CPU.Build.0 = Release|Any CPU
+		{2BD14B70-7F5B-478C-AB49-4B4B783690C1}.Release|x64.ActiveCfg = Release|Any CPU
+		{2BD14B70-7F5B-478C-AB49-4B4B783690C1}.Release|x64.Build.0 = Release|Any CPU
+		{2BD14B70-7F5B-478C-AB49-4B4B783690C1}.Release|x86.ActiveCfg = Release|Any CPU
+		{2BD14B70-7F5B-478C-AB49-4B4B783690C1}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -491,5 +505,6 @@ Global
 		{8FB509DF-7016-4C5C-8F44-7C41A4687717} = {CC965A5C-8B94-A24C-46F1-8C6E80725C20}
 		{BD77DDAD-8226-4092-8031-3CC6701B8A23} = {CC965A5C-8B94-A24C-46F1-8C6E80725C20}
 		{13CD201C-F497-4B5A-84DF-B3883A37E165} = {4F1304B2-B57B-A645-7D38-6AA7CF8CCD3B}
+		{2BD14B70-7F5B-478C-AB49-4B4B783690C1} = {F4A69A46-AF86-AB4E-7D23-4CCCB7B9A519}
 	EndGlobalSection
 EndGlobal

@@ -1,3 +1,4 @@
+using System.Threading;
 using Shokunin.Persistence.Contract.Tests;
 using Shokunin.Persistence.EntityFramework;
 using Shokunin.Persistence.Postgres;
@@ -21,7 +22,11 @@ public class PostgresEntityStoreTests : EntityStoreContractTests, IClassFixture<
     protected override IEntityStore NewStore()
     {
         var db = TestDb.NewStatechartDbContext(_pg.ConnectionString);
-        db.Database.EnsureCreated();
+        // NewStore is a sync override on the shared contract base -- GetAwaiter().GetResult() is
+        // the async-over-sync path this repo already uses for the same reason in
+        // PostgresTriageDecisionStoreTests.NewStore.
+        new EfSchemaInitializer<StatechartDbContext>(db, StatechartSchema.ProbeTable)
+            .Initialize(CancellationToken.None).GetAwaiter().GetResult();
         return new EfEntityStore(db, new NpgsqlUniqueViolationClassifier());
     }
 }

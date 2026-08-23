@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using FluentAssertions;
 using Newtonsoft.Json.Linq;
 using Shokunin.Statecharts.Runtime;
@@ -64,7 +65,7 @@ public class InMemoryEntityStoreTests
         store.Create(New("e1"));
         var e = store.Load("e1")!;
         e.State = "b";
-        store.SaveWithLog(e, new TransitionRecord("e1", 0, "a", "go", null, "b", null, DateTimeOffset.UnixEpoch));
+        store.SaveWithLog(e, new TransitionRecord(PseudoKey.New(), "e1", 0, "a", "go", null, "b", null, DateTimeOffset.UnixEpoch));
 
         store.Load("e1")!.State.Should().Be("b");
         store.Load("e1")!.Seq.Should().Be(1);
@@ -81,7 +82,7 @@ public class InMemoryEntityStoreTests
         fresh.State = "b"; store.Save(fresh);           // advances stored seq to 1, no log entry
         stale.State = "c";
         var act = () => store.SaveWithLog(
-            stale, new TransitionRecord("e1", 0, "a", "go", null, "c", null, DateTimeOffset.UnixEpoch));  // stale.Seq == 0
+            stale, new TransitionRecord(PseudoKey.New(), "e1", 0, "a", "go", null, "c", null, DateTimeOffset.UnixEpoch));  // stale.Seq == 0
 
         act.Should().Throw<ConcurrencyException>();
         store.Load("e1")!.State.Should().Be("b");   // unchanged from the winner's Save
@@ -92,9 +93,23 @@ public class InMemoryEntityStoreTests
     public void Log_returns_appended_records_in_order()
     {
         var store = new InMemoryEntityStore();
-        store.AppendLog(new TransitionRecord("e1", 1, "a", "go", null, "b", null, DateTimeOffset.UnixEpoch));
-        store.AppendLog(new TransitionRecord("e1", 2, "b", "next", null, "c", null, DateTimeOffset.UnixEpoch));
+        store.AppendLog(new TransitionRecord(PseudoKey.New(), "e1", 1, "a", "go", null, "b", null, DateTimeOffset.UnixEpoch));
+        store.AppendLog(new TransitionRecord(PseudoKey.New(), "e1", 2, "b", "next", null, "c", null, DateTimeOffset.UnixEpoch));
         store.Log("e1").Select(r => r.To).Should().ContainInOrder("b", "c");
+    }
+
+    /// <summary>Mirrors the shared <c>EntityStoreContractTests</c> fact of the same shape: this
+    /// double must order the log by Seq like the real stores, or a Seq-ordering defect passes here
+    /// and fails against Postgres and Mongo.</summary>
+    [Fact]
+    public void Log_returns_records_in_seq_order_not_insertion_order()
+    {
+        var store = new InMemoryEntityStore();
+        store.AppendLog(new TransitionRecord(PseudoKey.New(), "e1", 2, "c", "go", null, "d", null, DateTimeOffset.UnixEpoch));
+        store.AppendLog(new TransitionRecord(PseudoKey.New(), "e1", 0, "a", "go", null, "b", null, DateTimeOffset.UnixEpoch));
+        store.AppendLog(new TransitionRecord(PseudoKey.New(), "e1", 1, "b", "go", null, "c", null, DateTimeOffset.UnixEpoch));
+
+        store.Log("e1").Select(r => r.Seq).Should().ContainInOrder(0L, 1L, 2L);
     }
 
     [Fact]

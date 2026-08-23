@@ -13,7 +13,6 @@ using Newtonsoft.Json.Linq;
 using Shokunin.Modules.Workflows.Domain;
 using Shokunin.Modules.Workflows.Infrastructure.Kata;
 using Shokunin.Modules.Workflows.Persistence.Postgres;
-using Shokunin.Persistence.EntityFramework;
 using Shokunin.Workflows.Binding;
 using Shokunin.Workflows.ErrorHandling;
 using Shokunin.Workflows.Loading;
@@ -147,8 +146,8 @@ public class InProcessKataLauncherTests
             runSpec["task"]!.Value<string>().Should().Be("triage-alert");
             runSpec["workdir"]!.Value<string>().Should().Be(workdir);
 
-            using var db = new StatechartDbContext(
-                new DbContextOptionsBuilder<StatechartDbContext>().UseNpgsql(factory.ConnectionString).Options);
+            using var db = new TriageDbContext(
+                new DbContextOptionsBuilder<TriageDbContext>().UseNpgsql(factory.ConnectionString).Options);
             var records = await new PgTriageDecisionStore(db).All(CancellationToken.None);
 
             // fake-kata.cmd unconditionally writes severity=high, recommendedAction=escalate.

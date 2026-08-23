@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -48,14 +48,22 @@ namespace Shokunin.Statecharts.Durable.Tests;
 /// instances for the SAME entity genuinely CAN run concurrently -- but nothing guarantees they will
 /// both load the entity at the SAME pre-write <c>seq</c> rather than happening to run one after the
 /// other. <see cref="RacingEntityStore"/> (an <see cref="IEntityStore"/> decorator swapped in for
-/// <see cref="EfEntityStore"/> in this test's DI container only) closes that gap: it blocks the FIRST
-/// TWO <c>Load</c> calls for the racing entity id on a two-party <see cref="Barrier"/> until both have
-/// arrived, then releases both together. Since <see cref="ApplyTransitionStep.RunAsync"/> calls
-/// <c>Load</c> before it resolves or writes anything, this guarantees both instances read the entity
-/// at the identical pre-write <c>seq</c> before either one attempts its write -- the genuine race the
-/// brief calls for, forced deterministically rather than hoped for via timing. All Load calls past the
-/// first two (e.g. <see cref="EnterStateStep"/>'s own Load, or this test's own polling) pass straight
-/// through, un-gated.
+/// <see cref="EfEntityStore"/> in this test's DI container only) closes that gap: for the FIRST TWO
+/// <c>Load</c> calls on the racing entity id it performs the underlying read, then holds the caller on
+/// a two-party <see cref="Barrier"/> until both have read, and releases both together. All Load calls
+/// past the first two (e.g. <see cref="EnterStateStep"/>'s own Load, or this test's own polling) pass
+/// straight through, un-gated.
+/// </para>
+/// <para>
+/// <b>Why the rendezvous is AFTER the read, not before it.</b> Blocking before the read synchronizes
+/// the two threads' ARRIVAL, not their OBSERVATION: once released, each thread still has its own read
+/// to perform, so on a loaded two-core runner one can be descheduled while the other completes an
+/// entire read-modify-write, leaving the second thread to legitimately observe the already-advanced
+/// <c>seq</c> and no race at all (observed on CI: both released within the same millisecond, one
+/// committing <c>seq 0-&gt;1</c>, the other losing ~19ms to scheduling and then committing
+/// <c>seq 1-&gt;2</c>). Blocking after the read is airtight instead: no instance can write before its
+/// own <c>Load</c> has returned, so a barrier placed between the read and the return guarantees both
+/// instances hold the same pre-write <c>seq</c> before either is released.
 /// </para>
 /// <para>
 /// <b>Two valid events, not one repeated.</b> The entity is seeded in <c>feature.statechart.json</c>'s
@@ -81,38 +89,61 @@ public class ConcurrentEventsSerializeTests : IClassFixture<PostgresFixture>
 
     /// <summary>
     /// A two-party rendezvous, keyed to one entity id: the first two <see cref="IEntityStore.Load"/>
-    /// calls for that id block until both have arrived, then release together. Every call after the
-    /// first two is a no-op pass-through. Registered as a DI SINGLETON so its state (the counter, the
-    /// <see cref="Barrier"/>) is shared across the per-scope <see cref="RacingEntityStore"/> instances
-    /// each <see cref="ApplyTransitionStep"/> resolves through its own fresh
-    /// <see cref="IServiceScopeFactory"/> scope.
+    /// calls for that id are held, after their read has completed, until both have arrived, then
+    /// released together. Every call after the first two is a no-op pass-through. Registered as a DI
+    /// SINGLETON so its state (the counter, the <see cref="Barrier"/>) is shared across the per-scope
+    /// <see cref="RacingEntityStore"/> instances each <see cref="ApplyTransitionStep"/> resolves
+    /// through its own fresh <see cref="IServiceScopeFactory"/> scope.
     /// </summary>
     private sealed class RacingGate(string entityId)
     {
+        /// <summary>
+        /// The barrier budget. Deliberately a quarter of the poll budget the test waits on, and
+        /// scaled by the same factor: this is a guard that should never fire in a healthy run, so it
+        /// must widen with the waits it guards or the margin inverts under a CI timeout scale. It
+        /// must also stay well clear of the poll budget, because the barrier blocks a workflow-core
+        /// worker thread -- a barrier that outlasts the poll turns "the race was never forced" into
+        /// an unexplained pair of still-Runnable instances.
+        /// </summary>
+        private static readonly TimeSpan BarrierBudget = TestTimeouts.ToFinish(TimeSpan.FromSeconds(5));
+
         private readonly Barrier _barrier = new(2);
         private int _armed;
+        private int _timedOut;
+
+        /// <summary>True once a party gave up waiting for its counterpart, meaning the race this test
+        /// depends on was never forced. A guard, not a diagnostic: the test asserts on it, because the
+        /// alternative symptom is an opaque pair of non-terminal workflow statuses.</summary>
+        public bool TimedOut => Volatile.Read(ref _timedOut) != 0;
 
         public void MaybeBlock(string id)
         {
             if (id == entityId && Interlocked.Increment(ref _armed) <= 2)
             {
-                _barrier.SignalAndWait(TestTimeouts.ToFinish(TimeSpan.FromSeconds(20)));
+                if (!_barrier.SignalAndWait(BarrierBudget))
+                {
+                    Interlocked.Exchange(ref _timedOut, 1);
+                }
             }
         }
     }
 
     /// <summary>
     /// An <see cref="IEntityStore"/> decorator over a real, scope-owned <see cref="EfEntityStore"/>:
-    /// every other member delegates straight through unchanged; <see cref="Load"/> alone consults the
-    /// shared <see cref="RacingGate"/> first. This is what makes the race deterministic instead of a
-    /// timing gamble -- see this class's remarks.
+    /// every other member delegates straight through unchanged; <see cref="Load"/> alone reads first
+    /// and then consults the shared <see cref="RacingGate"/> before returning. That order is the whole
+    /// point -- see this test class's remarks on why the rendezvous is after the read.
     /// </summary>
     private sealed class RacingEntityStore(EfEntityStore inner, RacingGate gate) : IEntityStore
     {
         public EntityInstance? Load(string id)
         {
+            // Read first: no caller can write before its own Load returns, so holding the caller here,
+            // with the entity already in hand, is what makes both parties observe the same pre-write
+            // seq. Rendezvousing before the read would synchronize arrival only.
+            var entity = inner.Load(id);
             gate.MaybeBlock(id);
-            return inner.Load(id);
+            return entity;
         }
 
         public void Create(EntityInstance entity) => inner.Create(entity);
@@ -184,7 +215,8 @@ public class ConcurrentEventsSerializeTests : IClassFixture<PostgresFixture>
         using (var schemaScope = provider.CreateScope())
         {
             var db = schemaScope.ServiceProvider.GetRequiredService<StatechartDbContext>();
-            db.Database.EnsureCreated();
+            await new EfSchemaInitializer<StatechartDbContext>(db, StatechartSchema.ProbeTable)
+                .Initialize(CancellationToken.None);
         }
 
         // Seed directly in "build" (seq=0, riskLevel=high) -- Create() is never gated by RacingGate,
@@ -214,8 +246,9 @@ public class ConcurrentEventsSerializeTests : IClassFixture<PostgresFixture>
         {
             // Two DIFFERENT valid events from "build": build.succeeded (high-risk -> test) and
             // build.failed (-> build, self-loop). Both resolve against seq=0 -- RacingEntityStore
-            // (via `gate`) forces both ApplyTransitionSteps to actually load at that same seq before
-            // either can write, regardless of which StartWorkflow call the host schedules first.
+            // (via `gate`) holds both ApplyTransitionSteps after their reads until both have read, so
+            // both provably observed that same seq before either can write, regardless of which
+            // StartWorkflow call the host schedules first.
             var instanceAId = await host.StartWorkflow(TransitionWorkflow.Id, new StateEventInput
             {
                 EntityId = "f1",
@@ -231,6 +264,14 @@ public class ConcurrentEventsSerializeTests : IClassFixture<PostgresFixture>
 
             var instanceA = await Poll.UntilComplete(persistence, instanceAId, TestTimeouts.ToFinish(TimeSpan.FromSeconds(20)));
             var instanceB = await Poll.UntilComplete(persistence, instanceBId, TestTimeouts.ToFinish(TimeSpan.FromSeconds(20)));
+
+            // The race must actually have been forced. If a party gave up waiting at the barrier the
+            // two instances never held the same pre-write seq, and every assertion below is then
+            // measuring something other than the fence -- so say THAT, rather than leaving a reader
+            // with an unexplained pair of workflow statuses.
+            gate.TimedOut.Should().BeFalse(
+                "the two-party barrier must rendezvous for this test to exercise the seq fence at all; "
+                + "a timed-out barrier means only one instance ever reached Load, so no race was forced");
 
             // Exactly one instance actually wrote (Complete, having run ApplyTransition AND
             // EnterState); the other's ApplyTransitionStep hit the stale-seq fence

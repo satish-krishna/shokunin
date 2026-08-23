@@ -1,5 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
+using MongoDB.Driver;
 using Shokunin.Modules.Workflows.Domain;
+using Shokunin.Persistence.Abstractions;
 
 namespace Shokunin.Modules.Workflows.Persistence.Mongo;
 
@@ -19,6 +21,10 @@ public static class TriageMongoRegistration
     public static IServiceCollection AddTriageMongoPersistence(this IServiceCollection services)
     {
         services.AddSingleton<ITriageDecisionStore, MongoTriageDecisionStore>();
+
+        services.AddScoped<ISchemaInitializer>(sp =>
+            new MongoTriageSchemaInitializer(sp.GetRequiredService<IMongoDatabase>()));
+
         return services;
     }
 }
