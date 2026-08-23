@@ -15,11 +15,27 @@ public class ErrorContractTests : IAsyncLifetime
     public async Task DisposeAsync() => await _factory.DisposeAsync();
 
     [Fact]
-    public async Task A_modeled_not_found_is_problem_details()
+    public async Task A_malformed_instance_id_is_problem_details()
     {
         var client = _factory.CreateClient();
 
         var response = await client.GetAsync("/v1/instances/no-such-instance");
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        response.Content.Headers.ContentType!.MediaType.Should().Be("application/problem+json");
+    }
+
+    // A hard-coded GUID literal, not a freshly generated one: a test whose input changes per run
+    // is a test you cannot reproduce from a failure report. This id is well-formed but exercises
+    // a different branch of GetInstanceStatusEndpoint than the malformed-id case above -- the
+    // provider issues the query and either returns null or throws InvalidOperationException,
+    // never FormatException, because a GUID this shaped never fails Guid parsing.
+    [Fact]
+    public async Task A_well_formed_but_unknown_instance_id_is_problem_details()
+    {
+        var client = _factory.CreateClient();
+
+        var response = await client.GetAsync("/v1/instances/00000000-0000-0000-0000-000000000000");
 
         response.StatusCode.Should().Be(HttpStatusCode.NotFound);
         response.Content.Headers.ContentType!.MediaType.Should().Be("application/problem+json");

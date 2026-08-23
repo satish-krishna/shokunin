@@ -44,6 +44,14 @@ internal sealed class GetInstanceStatusEndpoint(IPersistenceProvider persistence
         // ("Unrecognized Guid format") because it parses the id as a Guid before querying. Map
         // both to NotFound rather than letting either surface as a 500 -- an unknown or
         // malformed instance id is a routine client-facing condition, not a server fault.
+        //
+        // A Guid.TryParse guard ahead of the call was considered and rejected: workflow-core
+        // instance ids are opaque strings, not guaranteed GUIDs, and a Mongo-hosted deployment
+        // holding a legitimately non-GUID id would then get a false 404 for a record that
+        // actually exists -- trading a coupling to provider exception types for a coupling to a
+        // provider-specific id format, which is not an improvement. The correct fix is a
+        // provider-agnostic "try get instance" seam on the persistence port; that is bigger than
+        // this endpoint and is deferred to the follow-on persistence work.
         WorkflowInstance? instance;
         try
         {
