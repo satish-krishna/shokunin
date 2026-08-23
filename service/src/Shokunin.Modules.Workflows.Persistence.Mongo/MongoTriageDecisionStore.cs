@@ -7,11 +7,13 @@ using Shokunin.Modules.Workflows.Domain;
 
 namespace Shokunin.Modules.Workflows.Persistence.Mongo;
 
-/// <summary>Writes <see cref="TriageDecision"/> to a "triage_decisions" collection on the shared
+/// <summary>Translates between the <see cref="TriageDecision"/> domain type and the stored
+/// <see cref="TriageDecisionDocument"/> shape in a "triage_decisions" collection on the shared
 /// <see cref="IMongoDatabase"/> the Mongo adapter (<c>Shokunin.Persistence.Mongo.
 /// MongoPersistenceRegistration.AddMongoPersistence</c>) owns (ADR-0021's "one store for all data")
-/// -- this store never opens its own <see cref="IMongoClient"/>/connection. The driver maps the
-/// "Id" string property to _id by convention.</summary>
+/// -- this store never opens its own <see cref="IMongoClient"/>/connection. Like
+/// <c>PgTriageDecisionStore</c> with <c>TriageDecisionRow</c>, the domain class is no longer the
+/// persistence schema.</summary>
 /// <remarks>
 /// <para>
 /// Moved here (Task 5 of the persistence-provider-rework) from
@@ -47,6 +49,9 @@ public sealed class MongoTriageDecisionStore : ITriageDecisionStore
             },
             cancellationToken: ct);
 
+    // Explicit sort by CreatedUtc: the store owns ordering, not Mongo's incidental return order.
+    // Both Mongo and Postgres providers sort identically, so TriageDecisionStoreContractTests
+    // ordering fact is satisfied consistently.
     public async Task<IReadOnlyList<TriageDecision>> All(CancellationToken ct)
     {
         var cursor = await _collection.FindAsync(
