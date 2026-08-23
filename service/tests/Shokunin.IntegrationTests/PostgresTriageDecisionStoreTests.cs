@@ -23,7 +23,11 @@ public class PostgresTriageDecisionStoreTests : TriageDecisionStoreContractTests
     protected override ITriageDecisionStore NewStore()
     {
         var options = new DbContextOptionsBuilder<TriageDbContext>()
-            .UseNpgsql(_pg.ConnectionString)
+            .UseNpgsql(_pg.ConnectionString, npgsql =>
+            {
+                npgsql.MigrationsAssembly(TriageSchema.MigrationsAssembly);
+                npgsql.MigrationsHistoryTable(TriageSchema.HistoryTable);
+            })
             .Options;
         var db = new TriageDbContext(options);
         new EfSchemaInitializer<TriageDbContext>(db, TriageSchema.ProbeTable)
