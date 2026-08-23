@@ -1,6 +1,5 @@
 using System;
 using System.IO;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Hosting;
@@ -53,42 +52,46 @@ internal sealed class WorkflowsInitializer(
         {
             host.Stop();
         }
-        catch (Exception ex) when (IsKnownTeardownRace(ex))
+        catch (Exception ex)
         {
-            // workflow-core 3.14.0's WorkflowCore.Services.LifeCycleEventPublisher.Stop() calls
-            // `_dispatchTask.Wait()` unconditionally; under a teardown race that field can be null,
-            // which throws here. Confirmed by decompiling WorkflowCore.dll 3.14.0: EnableLifeCycleEventsPublisher
-            // (WorkflowOptions) only gates whether PublishNotification enqueues an event -- it does
-            // not gate whether the publisher is registered as an IBackgroundTask or whether
-            // Start()/Stop() run, so there is no supported WorkflowOptions flag that removes this
-            // component (CLAUDE.md's never-fork-workflow-core rule leaves no other public
-            // extension point to reach it). Reproduced on Linux CI, GitHub Actions run 32614300433
-            // (Shokunin.IntegrationTests.CurrentUserTests.Actor_header_is_ignored_when_the_flag_is_off
-            // and ErrorContractTests.A_malformed_instance_id_is_problem_details), both failing only
-            // in teardown after their own assertions had already passed. Logged, not silently
-            // swallowed, so a genuinely new teardown failure mode stays visible.
-            logger.LogWarning(ex, "Ignored a known workflow-core 3.14.0 LifeCycleEventPublisher.Stop() teardown race.");
+            // workflow-core 3.14.0 stops its lifecycle event publisher twice, by construction, and
+            // the publisher's Stop() is not idempotent. From the decompiled assembly:
+            //
+            //   ServiceCollectionExtensions.AddWorkflow registers ONE instance under two contracts,
+            //     services.AddSingleton<ILifeCycleEventPublisher, LifeCycleEventPublisher>();
+            //     services.AddTransient<IBackgroundTask>(sp => sp.GetService<ILifeCycleEventPublisher>());
+            //
+            //   and WorkflowHost.StopAsync then stops it on both paths: once while iterating
+            //   _backgroundTasks, and again via the separate `await _lifeCycleEventHub.Stop()`.
+            //
+            //   LifeCycleEventPublisher.Stop() runs `_outbox.CompleteAdding(); _dispatchTask.Wait();
+            //   _dispatchTask = null;` so a second call dereferences a null task, and a call after
+            //   the container has disposed the publisher hits a disposed BlockingCollection.
+            //
+            // The exception type therefore depends on shutdown ordering rather than on anything we
+            // control. Linux CI has produced at least two: NullReferenceException (run 32614300433)
+            // and ObjectDisposedException on BlockingCollection<LifeCycleEvent> (run 32615615267),
+            // each wrapped in an AggregateException because IWorkflowHost.Stop() is a synchronous
+            // wrapper over StopAsync(...).Wait(). An earlier version of this guard matched specific
+            // types and missed the next one, twice. Enumerating them is a losing game.
+            //
+            // So the catch is deliberately broad, and it is scoped to shutdown only. An
+            // IHostedService whose StopAsync throws aborts the remaining services' shutdown, which
+            // is strictly worse than continuing: the process is going away either way. The
+            // exception is logged in full so a genuinely new teardown failure stays visible.
+            //
+            // A no-op ILifeCycleEventPublisher is NOT an option: ActivityLifecycleSubscriber
+            // (engine, ADR-0022) subscribes to ILifeCycleEventHub and routes WorkflowCompleted into
+            // the statechart activity spine. The real fix is an idempotent decorator registered
+            // over workflow-core's publisher; tracked separately, not done here.
+            logger.LogWarning(
+                ex,
+                "Ignored a workflow-core 3.14.0 shutdown fault from LifeCycleEventPublisher.Stop(); "
+                + "the host is stopping and the publisher is stopped twice by workflow-core's own registration.");
         }
 
         return Task.CompletedTask;
     }
-
-    /// <summary>
-    /// True only for the workflow-core teardown race described at the call site. The thrown type
-    /// matters here: IWorkflowHost.Stop() is a synchronous wrapper over StopAsync(...).Wait(), and
-    /// Task.Wait() re-throws inside an AggregateException rather than surfacing the original. A
-    /// first attempt at this guard caught NullReferenceException alone and did nothing, because
-    /// the exception actually leaving Stop() is an AggregateException wrapping it (GitHub Actions
-    /// run 32615311978). Every inner exception must be a NullReferenceException, so a teardown
-    /// that fails for any other reason still propagates.
-    /// </summary>
-    private static bool IsKnownTeardownRace(Exception ex) => ex switch
-    {
-        NullReferenceException => true,
-        AggregateException aggregate => aggregate.InnerExceptions.Count > 0
-            && aggregate.Flatten().InnerExceptions.All(inner => inner is NullReferenceException),
-        _ => false,
-    };
 
     private static string ReadEmbeddedDefinition(string fileName)
     {
