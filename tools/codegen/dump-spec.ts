@@ -15,14 +15,11 @@ const PORT = 5199;
 const SPEC_URL = `http://localhost:${PORT}/swagger/v1/swagger.json`;
 const SPEC_PATH = "tools/codegen/openapi.json";
 
-// UseArtifactsOutput=true, set in the root Directory.Build.props. The MSBuild SDK anchors the
-// artifacts/ tree at the directory of the NEAREST Directory.Build.props in the normal upward
-// search, not the one that actually sets the property: service/src has its own
-// Directory.Build.props (it explicitly <Import>s the root one for shared properties, but that
-// import does not change where the SDK looks), so it wins and the artifacts/ tree lands under
-// service/src/, not the repository root. Confirmed against an actual Release build -- verify
-// again with `find . -iname Shokunin.Host.dll` if this ever moves.
-const HOST_DLL = "service/src/artifacts/bin/Shokunin.Host/release/Shokunin.Host.dll";
+// UseArtifactsOutput=true and a pinned ArtifactsPath are set in the root Directory.Build.props, so
+// the built host is here and NOT in service/src/Shokunin.Host/bin/Release/net10.0/ or under
+// service/src/artifacts/ (a nested Directory.Build.props under service/src previously re-rooted
+// the tree there for every project underneath it, before the root pin fixed it).
+const HOST_DLL = "artifacts/bin/Shokunin.Host/release/Shokunin.Host.dll";
 const HOST_CWD = "service/src/Shokunin.Host";
 
 async function dumpSpec(): Promise<unknown> {
