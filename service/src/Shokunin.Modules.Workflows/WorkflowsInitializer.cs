@@ -3,6 +3,7 @@ using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Shokunin.Workflows.ErrorHandling;
 using Shokunin.Workflows.Loading;
 using WorkflowCore.Interface;
@@ -22,20 +23,52 @@ internal sealed class WorkflowsInitializer(
     IWorkflowHost host,
     IWorkflowRegistry registry,
     ShokuninDefinitionLoader loader,
-    StepErrorPolicyEnforcer enforcer) : IHostedService
+    StepErrorPolicyEnforcer enforcer,
+    ILogger<WorkflowsInitializer> logger) : IHostedService
 {
+    private bool _started;
+
     public Task StartAsync(CancellationToken cancellationToken)
     {
         registry.RegisterWorkflow(loader.Load(ReadEmbeddedDefinition("triage-workflow.json")));
 
         host.OnStepError += enforcer.Handle;
         host.Start();
+        _started = true;
         return Task.CompletedTask;
     }
 
     public Task StopAsync(CancellationToken cancellationToken)
     {
-        host.Stop();
+        // Skip Stop() entirely when StartAsync never completed: workflow-core's own background
+        // tasks (including the one below) are only wired up inside WorkflowHost.StartAsync, so
+        // calling Stop() beforehand has nothing valid to tear down.
+        if (!_started)
+        {
+            return Task.CompletedTask;
+        }
+
+        try
+        {
+            host.Stop();
+        }
+        catch (NullReferenceException ex)
+        {
+            // workflow-core 3.14.0's WorkflowCore.Services.LifeCycleEventPublisher.Stop() calls
+            // `_dispatchTask.Wait()` unconditionally; under a teardown race that field can be null,
+            // which throws here. Confirmed by decompiling WorkflowCore.dll 3.14.0: EnableLifeCycleEventsPublisher
+            // (WorkflowOptions) only gates whether PublishNotification enqueues an event -- it does
+            // not gate whether the publisher is registered as an IBackgroundTask or whether
+            // Start()/Stop() run, so there is no supported WorkflowOptions flag that removes this
+            // component (CLAUDE.md's never-fork-workflow-core rule leaves no other public
+            // extension point to reach it). Reproduced on Linux CI, GitHub Actions run 32614300433
+            // (Shokunin.IntegrationTests.CurrentUserTests.Actor_header_is_ignored_when_the_flag_is_off
+            // and ErrorContractTests.A_malformed_instance_id_is_problem_details), both failing only
+            // in teardown after their own assertions had already passed. Logged, not silently
+            // swallowed, so a genuinely new teardown failure mode stays visible.
+            logger.LogWarning(ex, "Ignored a known workflow-core 3.14.0 LifeCycleEventPublisher.Stop() teardown race.");
+        }
+
         return Task.CompletedTask;
     }
 

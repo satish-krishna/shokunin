@@ -31,7 +31,8 @@ namespace Shokunin.IntegrationTests;
 /// <see cref="InProcessKataLauncher"/> -- the production <c>IKataLauncher</c> registration in
 /// <c>WorkflowsModule</c> is left untouched (no <c>ConfigureTestServices</c> override), and only
 /// <c>Kata:BinaryPath</c> config points it at a FAKE kata binary fixture
-/// (<c>fixtures/fake-kata.cmd</c>) that writes a canned <c>result.json</c> and exits 0.
+/// (<c>fixtures/fake-kata.cmd</c> on Windows, <c>fixtures/fake-kata.sh</c> elsewhere) that writes
+/// a canned <c>result.json</c> and exits 0.
 ///
 /// CI cannot run a real, authenticated <c>claude</c>, so the fake binary is what's automated. The
 /// fully-real run (an actual <c>kata</c> build driving a real <c>claude -p</c>) is a LOCAL/manual
@@ -60,14 +61,19 @@ public class InProcessKataLauncherTests
 {
     private sealed record StatusResponse(string Status);
 
-    private static readonly string FakeKataBinaryPath =
-        Path.Combine(AppContext.BaseDirectory, "fixtures", "fake-kata.cmd");
+    // .cmd on Windows (Win32's CreateProcess cannot launch a batch file directly with
+    // UseShellExecute=false, so InProcessKataLauncher.BuildStartInfo wraps it through cmd.exe
+    // /c), the POSIX .sh sibling everywhere else -- InProcessKataLauncher spawns a non-.cmd/.bat
+    // path directly, so the shebang plus the executable bit (set via `git update-index
+    // --chmod=+x` on fake-kata.sh) is all Linux needs.
+    private static readonly string FakeKataBinaryPath = Path.Combine(
+        AppContext.BaseDirectory, "fixtures", OperatingSystem.IsWindows() ? "fake-kata.cmd" : "fake-kata.sh");
 
     [Fact]
     public async Task Real_launcher_spawns_the_fake_binary_and_the_triage_decision_lands()
     {
         File.Exists(FakeKataBinaryPath)
-            .Should().BeTrue($"the fake-kata.cmd fixture must be copied to test output at '{FakeKataBinaryPath}'");
+            .Should().BeTrue($"the selected fake-kata fixture must be copied to test output at '{FakeKataBinaryPath}'");
 
         var workdir = Path.Combine(Path.GetTempPath(), "kata-e2e-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(workdir);
