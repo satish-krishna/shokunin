@@ -4,18 +4,18 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
 using Shokunin.Modules.Workflows.Domain;
-using Shokunin.Persistence.EntityFramework;
 
 namespace Shokunin.Modules.Workflows.Persistence.Postgres;
 
-/// <summary>Writes <see cref="TriageDecision"/> rows into the "triage_decisions" table of the SAME
-/// <see cref="StatechartDbContext"/>/database the EF/Postgres adapter's entity store persists to
-/// (ADR-0021's "one store for all data") -- this store never opens its own connection, it binds to
-/// the shared <see cref="StatechartDbContext"/> the composition root registers.</summary>
+/// <summary>Writes <see cref="TriageDecision"/> rows into the "triage_decisions" table of this
+/// module's own <see cref="TriageDbContext"/>, against the SAME physical database the EF/Postgres
+/// adapter's entity store persists to (ADR-0021's "one store for all data", ADR-0029) -- this store
+/// never opens its own connection, it binds to the <see cref="TriageDbContext"/> the composition
+/// root registers.</summary>
 /// <remarks>Public rather than internal: <c>TriageDecisionStoreContractTests</c>' Postgres subclass
 /// (a separate test assembly) constructs this type directly against a fixture-provided
-/// <see cref="StatechartDbContext"/>, without going through DI.</remarks>
-public sealed class PgTriageDecisionStore(StatechartDbContext db) : ITriageDecisionStore
+/// <see cref="TriageDbContext"/>, without going through DI.</remarks>
+public sealed class PgTriageDecisionStore(TriageDbContext db) : ITriageDecisionStore
 {
     public async Task Save(TriageDecision record, CancellationToken ct)
     {

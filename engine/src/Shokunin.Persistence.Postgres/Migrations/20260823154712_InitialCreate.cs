@@ -49,30 +49,10 @@ namespace Shokunin.Persistence.Postgres.Migrations
                     table.PrimaryKey("PK_transition_log", x => x.RowId);
                 });
 
-            migrationBuilder.CreateTable(
-                name: "triage_decisions",
-                columns: table => new
-                {
-                    Id = table.Column<string>(type: "character varying(200)", maxLength: 200, nullable: false),
-                    Severity = table.Column<string>(type: "text", nullable: false),
-                    RecommendedAction = table.Column<string>(type: "text", nullable: false),
-                    Decision = table.Column<string>(type: "text", nullable: false),
-                    CreatedUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: false)
-                },
-                constraints: table =>
-                {
-                    table.PrimaryKey("PK_triage_decisions", x => x.Id);
-                });
-
             migrationBuilder.CreateIndex(
                 name: "IX_transition_log_EntityId_RowId",
                 table: "transition_log",
                 columns: new[] { "EntityId", "RowId" });
-
-            migrationBuilder.CreateIndex(
-                name: "IX_triage_decisions_CreatedUtc",
-                table: "triage_decisions",
-                column: "CreatedUtc");
         }
 
         /// <inheritdoc />
@@ -83,9 +63,6 @@ namespace Shokunin.Persistence.Postgres.Migrations
 
             migrationBuilder.DropTable(
                 name: "transition_log");
-
-            migrationBuilder.DropTable(
-                name: "triage_decisions");
         }
     }
 }

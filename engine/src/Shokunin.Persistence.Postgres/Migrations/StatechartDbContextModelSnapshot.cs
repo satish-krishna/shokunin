@@ -96,34 +96,6 @@ namespace Shokunin.Persistence.Postgres.Migrations
 
                     b.ToTable("transition_log", (string)null);
                 });
-
-            modelBuilder.Entity("Shokunin.Persistence.EntityFramework.TriageDecisionRow", b =>
-                {
-                    b.Property<string>("Id")
-                        .HasMaxLength(200)
-                        .HasColumnType("character varying(200)");
-
-                    b.Property<DateTime>("CreatedUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("Decision")
-                        .IsRequired()
-                        .HasColumnType("text");
-
-                    b.Property<string>("RecommendedAction")
-                        .IsRequired()
-                        .HasColumnType("text");
-
-                    b.Property<string>("Severity")
-                        .IsRequired()
-                        .HasColumnType("text");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("CreatedUtc");
-
-                    b.ToTable("triage_decisions", (string)null);
-                });
 #pragma warning restore 612, 618
         }
     }

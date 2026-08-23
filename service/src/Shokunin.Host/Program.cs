@@ -31,18 +31,45 @@ builder.Host.UseDefaultServiceProvider((_, options) =>
 var connectionString = builder.Configuration["Workflows:ConnectionString"]
     ?? throw new InvalidOperationException("Workflows:ConnectionString is not configured.");
 builder.Services.AddPostgresPersistence(connectionString, TimeSpan.FromMilliseconds(250));
-builder.Services.AddTriagePostgresPersistence();
+builder.Services.AddTriagePostgresPersistence(connectionString);
 
-// AddPostgresPersistence deliberately does not create the shared StatechartDbContext's schema
-// (entities/transition_log/triage_decisions) -- that stays the composition root's job, same as
-// workflow-core's own UsePostgreSQL(canCreateDB: true, canMigrateDB: true) call above owns its
-// own schema. A short-lived DbContext built directly off the connection string (mirroring the
-// engine and service test fixtures' own EnsureCreated pattern) is enough; no DI resolution is
-// needed or possible yet -- this runs before builder.Build().
+// AddPostgresPersistence/AddTriagePostgresPersistence deliberately do not create their contexts'
+// schema (entities/transition_log for the engine's StatechartDbContext, triage_decisions for this
+// module's own TriageDbContext, per ADR-0029's split) -- that stays the composition root's job,
+// same as workflow-core's own UsePostgreSQL(canCreateDB: true, canMigrateDB: true) call above owns
+// its own schema. Short-lived DbContexts/EfSchemaInitializers built directly off the connection
+// string (mirroring the engine and service test fixtures' own pattern) are enough; no DI
+// resolution is needed or possible yet -- this runs before builder.Build(). Database.EnsureCreated
+// is deliberately NOT used here for a second context against an already-seeded database: EF only
+// creates schema objects the first time a given PHYSICAL database is seen, so a second
+// EnsureCreated call against the same database (now that this module's table lives in a separate
+// DbContext) would be a silent no-op -- see StatechartDbContext's remarks. Each EfSchemaInitializer
+// instead runs its own context's migrations, tracked independently via that context's own
+// migrations history table, so both contexts' tables get created regardless of call order.
 using (var schemaContext = new StatechartDbContext(
-    new DbContextOptionsBuilder<StatechartDbContext>().UseNpgsql(connectionString).Options))
+    new DbContextOptionsBuilder<StatechartDbContext>()
+        .UseNpgsql(connectionString, npgsql =>
+        {
+            npgsql.MigrationsAssembly(StatechartSchema.MigrationsAssembly);
+            npgsql.MigrationsHistoryTable(StatechartSchema.HistoryTable);
+        })
+        .Options))
 {
-    schemaContext.Database.EnsureCreated();
+    await new EfSchemaInitializer<StatechartDbContext>(schemaContext, StatechartSchema.ProbeTable)
+        .Initialize(CancellationToken.None);
+}
+
+using (var triageSchemaContext = new TriageDbContext(
+    new DbContextOptionsBuilder<TriageDbContext>()
+        .UseNpgsql(connectionString, npgsql =>
+        {
+            npgsql.MigrationsAssembly(TriageSchema.MigrationsAssembly);
+            npgsql.MigrationsHistoryTable(TriageSchema.HistoryTable);
+        })
+        .Options))
+{
+    await new EfSchemaInitializer<TriageDbContext>(triageSchemaContext, TriageSchema.ProbeTable)
+        .Initialize(CancellationToken.None);
 }
 
 var moduleAssemblies = ModuleDiscovery.DiscoverAndRegister(builder.Services, builder.Configuration);
