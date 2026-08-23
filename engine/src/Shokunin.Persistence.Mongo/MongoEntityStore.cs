@@ -114,7 +114,7 @@ public sealed class MongoEntityStore : IEntityStore
         {
             // Any failure that leaves the transaction still open (including a stale-seq abort's own
             // ConcurrencyException already having been aborted above -- IsInTransaction is false by
-            // then, so this filter does not double-abort) rolls back so nothing partial lands.
+            // then, so this filter does not double-abort) rolls back, so nothing partial lands.
             session.AbortTransaction();
             throw;
         }
