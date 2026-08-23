@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using MongoDB.Driver;
@@ -27,25 +28,43 @@ namespace Shokunin.Modules.Workflows.Persistence.Mongo;
 /// </remarks>
 public sealed class MongoTriageDecisionStore : ITriageDecisionStore
 {
-    private readonly IMongoCollection<TriageDecision> _collection;
+    private readonly IMongoCollection<TriageDecisionDocument> _collection;
 
     public MongoTriageDecisionStore(IMongoDatabase database)
     {
-        _collection = database.GetCollection<TriageDecision>("triage_decisions");
+        _collection = database.GetCollection<TriageDecisionDocument>("triage_decisions");
     }
 
-    public Task Save(TriageDecision record, CancellationToken ct) => _collection.InsertOneAsync(record, cancellationToken: ct);
+    public Task Save(TriageDecision record, CancellationToken ct) =>
+        _collection.InsertOneAsync(
+            new TriageDecisionDocument
+            {
+                Id = record.Id,
+                Severity = record.Severity,
+                RecommendedAction = record.RecommendedAction,
+                Decision = record.Decision,
+                CreatedUtc = record.CreatedUtc,
+            },
+            cancellationToken: ct);
 
-    // Explicit CreatedUtc ordering -- the store owns "in order" (per the swapping-providers
-    // findings), not Mongo's natural (unspecified) return order. PgTriageDecisionStore.All sorts
-    // the same way, so both providers satisfy TriageDecisionStoreContractTests' ordering fact
-    // identically.
     public async Task<IReadOnlyList<TriageDecision>> All(CancellationToken ct)
     {
         var cursor = await _collection.FindAsync(
-            FilterDefinition<TriageDecision>.Empty,
-            new FindOptions<TriageDecision> { Sort = Builders<TriageDecision>.Sort.Ascending(d => d.CreatedUtc) },
+            FilterDefinition<TriageDecisionDocument>.Empty,
+            new FindOptions<TriageDecisionDocument>
+            {
+                Sort = Builders<TriageDecisionDocument>.Sort.Ascending(d => d.CreatedUtc),
+            },
             ct);
-        return await cursor.ToListAsync(ct);
+
+        var documents = await cursor.ToListAsync(ct);
+        return documents.Select(d => new TriageDecision
+        {
+            Id = d.Id,
+            Severity = d.Severity,
+            RecommendedAction = d.RecommendedAction,
+            Decision = d.Decision,
+            CreatedUtc = d.CreatedUtc,
+        }).ToList();
     }
 }
