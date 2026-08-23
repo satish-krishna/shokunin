@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Immutable;
 using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Threading;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
 
@@ -83,15 +85,32 @@ public sealed class EndpointContractAnalyzer : DiagnosticAnalyzer
 
         var resultEndpoint = context.Compilation.GetTypeByMetadataName(ResultEndpointMetadataName);
 
+        // Shared across concurrent symbol callbacks (EnableConcurrentExecution is on), so this is a
+        // boxed int mutated with Interlocked rather than a bool field.
+        var sawEndpoint = new StrongBox<int>(0);
+
         context.RegisterSymbolAction(
-            symbolContext => InspectType(symbolContext, endpointInterface, resultEndpoint),
+            symbolContext => InspectType(symbolContext, endpointInterface, resultEndpoint, sawEndpoint),
             SymbolKind.NamedType);
+
+        if (resultEndpoint is null)
+        {
+            context.RegisterCompilationEndAction(endContext =>
+            {
+                if (Volatile.Read(ref sawEndpoint.Value) == 1)
+                {
+                    endContext.ReportDiagnostic(Diagnostic.Create(
+                        AnalyzerNotWired, Location.None, ResultEndpointMetadataName));
+                }
+            });
+        }
     }
 
     private static void InspectType(
         SymbolAnalysisContext context,
         INamedTypeSymbol endpointInterface,
-        INamedTypeSymbol? resultEndpoint)
+        INamedTypeSymbol? resultEndpoint,
+        StrongBox<int> sawEndpoint)
     {
         var type = (INamedTypeSymbol)context.Symbol;
         if (type.TypeKind != TypeKind.Class || type.IsAbstract)
@@ -103,6 +122,8 @@ public sealed class EndpointContractAnalyzer : DiagnosticAnalyzer
         {
             return;
         }
+
+        Interlocked.Exchange(ref sawEndpoint.Value, 1);
 
         if (resultEndpoint is not null && !DerivesFrom(type, resultEndpoint))
         {
