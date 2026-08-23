@@ -262,7 +262,7 @@ public class TransitionCrashRecoveryTests : IClassFixture<PostgresFixture>
         // ApplyTransitionStep already finished as its own pointer) but has NOT yet published anything
         // (BlockingActivityLauncher blocks before that would happen). host1 is abandoned right here --
         // see the remarks above for why no Stop()/Dispose() follows.
-        await blockingLauncher.LaunchEntered.WaitAsync(TimeSpan.FromSeconds(20));
+        await blockingLauncher.LaunchEntered.WaitAsync(TestTimeouts.ToFinish(TimeSpan.FromSeconds(20)));
 
         // --- Between hosts: prove the atomic write+log already landed exactly once, with NO host
         // alive at all -- SaveWithLog is a direct EF commit independent of workflow-core's own pointer
@@ -306,7 +306,7 @@ public class TransitionCrashRecoveryTests : IClassFixture<PostgresFixture>
 
             // The activity is launched exactly once on recovery -- observed via the scripted
             // launcher's published outcome landing on the parked observer, not an internal counter.
-            var observed = await Poll.UntilComplete(persistence2, observerId, TimeSpan.FromSeconds(20));
+            var observed = await Poll.UntilComplete(persistence2, observerId, TestTimeouts.ToFinish(TimeSpan.FromSeconds(20)));
             observed.Status.Should().Be(WorkflowStatus.Complete);
             ((JObject)observed.Data)["observed"]!["activityId"]!.Value<string>().Should().Be("build-wf");
 
@@ -411,7 +411,7 @@ public class TransitionCrashRecoveryTests : IClassFixture<PostgresFixture>
         // Pin the crash point: identical wait to the test above -- EnterStateStep has entered Launch
         // (ApplyTransitionStep's pointer already committed) but has not yet published anything. host1
         // is abandoned right here.
-        await blockingLauncher.LaunchEntered.WaitAsync(TimeSpan.FromSeconds(20));
+        await blockingLauncher.LaunchEntered.WaitAsync(TestTimeouts.ToFinish(TimeSpan.FromSeconds(20)));
 
         // --- Between hosts: the atomic write+log already landed exactly once, with no host alive at
         // all -- identical check to the test above. ---
@@ -452,7 +452,7 @@ public class TransitionCrashRecoveryTests : IClassFixture<PostgresFixture>
 
             // The activity is launched exactly once on recovery -- observed via the scripted
             // launcher's published outcome landing on the parked observer, not an internal counter.
-            var observed = await Poll.UntilComplete(persistence2, observerId, TimeSpan.FromSeconds(20));
+            var observed = await Poll.UntilComplete(persistence2, observerId, TestTimeouts.ToFinish(TimeSpan.FromSeconds(20)));
             observed.Status.Should().Be(WorkflowStatus.Complete);
             ((JObject)observed.Data)["observed"]!["activityId"]!.Value<string>().Should().Be("build-wf");
 

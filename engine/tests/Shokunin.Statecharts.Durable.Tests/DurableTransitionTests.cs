@@ -195,7 +195,7 @@ public class DurableTransitionTests : IClassFixture<PostgresFixture>
             // iteration.
             EntityInstance? loaded = null;
             IReadOnlyList<TransitionRecord> log = Array.Empty<TransitionRecord>();
-            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(20);
+            var deadline = DateTime.UtcNow + TestTimeouts.ToFinish(TimeSpan.FromSeconds(20));
             while (DateTime.UtcNow < deadline)
             {
                 using var pollScope = provider.CreateScope();
@@ -220,7 +220,7 @@ public class DurableTransitionTests : IClassFixture<PostgresFixture>
 
             // The build activity was launched exactly once -- observed via the scripted launcher's
             // published outcome landing on the parked observer, not an internal counter.
-            var observed = await Poll.UntilComplete(persistence, observerId, TimeSpan.FromSeconds(15));
+            var observed = await Poll.UntilComplete(persistence, observerId, TestTimeouts.ToFinish(TimeSpan.FromSeconds(15)));
             observed.Status.Should().Be(WorkflowStatus.Complete);
             ((JObject)observed.Data)["observed"]!["activityId"]!.Value<string>().Should().Be("build-wf");
         }

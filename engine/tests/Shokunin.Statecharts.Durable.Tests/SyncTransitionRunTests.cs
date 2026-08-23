@@ -125,7 +125,7 @@ public class SyncTransitionRunTests : IClassFixture<PostgresFixture>
             var input = new StateEventInput { EntityId = "f1", Type = "build.failed", By = "user:a" };
 
             var instance = await syncRunner.RunWorkflowSync(
-                TransitionWorkflow.Id, 1, input, reference: null, timeOut: TimeSpan.FromSeconds(30), persistSate: true);
+                TransitionWorkflow.Id, 1, input, reference: null, timeOut: TestTimeouts.ToFinish(TimeSpan.FromSeconds(30)), persistSate: true);
 
             // (1) It ran to completion synchronously -- the returned instance is Complete.
             instance.Status.Should().Be(WorkflowStatus.Complete);

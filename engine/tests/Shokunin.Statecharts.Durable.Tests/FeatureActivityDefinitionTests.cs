@@ -96,7 +96,7 @@ public class FeatureActivityDefinitionTests : IClassFixture<PostgresFixture>
         try
         {
             var id = await host.StartWorkflow(workflowId, new JObject { ["entityId"] = "f1" });
-            var instance = await Poll.UntilComplete(persistence, id, TimeSpan.FromSeconds(20));
+            var instance = await Poll.UntilComplete(persistence, id, TestTimeouts.ToFinish(TimeSpan.FromSeconds(20)));
             instance.Status.Should().Be(WorkflowStatus.Complete);
             ((JObject)instance.Data)["event"]!.Value<string>().Should().Be(expectedEvent);
         }

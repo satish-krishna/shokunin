@@ -10,6 +10,15 @@
     <!-- Centralize bin/obj/publish under a single artifacts/ tree (SDK-native; handles
          Configuration/TFM layering correctly). Replaces a hand-rolled OutputPath override. -->
     <UseArtifactsOutput>true</UseArtifactsOutput>
+    <!-- Pinned to an absolute path anchored at this file's directory. Without this pin, the SDK
+         roots ArtifactsPath at the directory of the NEAREST Directory.Build.props found walking
+         up from each project, not necessarily this one: service/src has its own Directory.Build.props
+         (it imports this file for the shared properties, but that import does not change which
+         directory the SDK anchors to), so it silently re-rooted the tree to
+         service/src/artifacts/ for every project under it, splitting the "single artifacts/ tree"
+         this section promises into two. Pinning the path here means a future nested
+         Directory.Build.props cannot move it again. -->
+    <ArtifactsPath>$(MSBuildThisFileDirectory)artifacts</ArtifactsPath>
   </PropertyGroup>
 
   <PropertyGroup>

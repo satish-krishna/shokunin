@@ -141,7 +141,7 @@ public class DispatcherEpochTests : IClassFixture<PostgresFixture>
             // visible, not just the state.
             EntityInstance? loaded = null;
             IReadOnlyList<TransitionRecord> log = Array.Empty<TransitionRecord>();
-            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(20);
+            var deadline = DateTime.UtcNow + TestTimeouts.ToFinish(TimeSpan.FromSeconds(20));
             while (DateTime.UtcNow < deadline)
             {
                 using var pollScope = provider.CreateScope();

@@ -1,11 +1,16 @@
 using FastEndpoints;
+using FastEndpoints.Swagger;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Scalar.AspNetCore;
 using Shokunin.Host;
+using Shokunin.Host.Security;
 using Shokunin.Modules.Workflows.Persistence.Postgres;
 using Shokunin.Persistence.EntityFramework;
 using Shokunin.Persistence.Postgres;
+using Shokunin.SharedKernel;
+using Shokunin.Web;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -55,16 +60,49 @@ if (endpointAssemblies.Length > 0)
     {
         o.DisableAutoDiscovery = true;
         o.Assemblies = endpointAssemblies;
+    })
+    .SwaggerDocument(o => o.DocumentSettings = s =>
+    {
+        s.Title = "Shokunin API";
+        s.Version = "v1";
     });
+}
+
+// The caller reaches a module as an ambient abstraction, never as HttpContext (ADR-0027).
+// Scoped, because the header implementation reads the current request.
+builder.Services.AddHttpContextAccessor();
+
+var allowActorHeader = builder.Configuration.GetValue<bool>("Security:AllowActorHeader");
+if (allowActorHeader)
+{
+    // Development only. Registering the implementation conditionally, rather than having one
+    // implementation branch on the flag, means the header-reading code is not in the container at
+    // all in a deployed host.
+    builder.Services.AddScoped<ICurrentUser, HeaderCurrentUser>();
+}
+else
+{
+    builder.Services.AddScoped<ICurrentUser, AnonymousCurrentUser>();
 }
 
 builder.Services.AddHealthChecks()
     .AddCheck("self", () => HealthCheckResult.Healthy(), tags: ["live"]);
 
+// One error contract for every failure class: FastEndpoints validation 400s, ResultEndpoint's
+// modeled 404/400/409, and the fallback 500 all serialize as ProblemDetails, so a caller writes
+// one parser instead of three.
+builder.Services.AddProblemDetails();
+builder.Services.AddExceptionHandler<FallbackExceptionHandler>();
+
 var app = builder.Build();
+app.UseExceptionHandler();
 if (endpointAssemblies.Length > 0)
 {
-    app.UseFastEndpoints();
+    app.UseFastEndpoints(c => c.Errors.UseProblemDetails());
+    // Inside the same guard as UseFastEndpoints: the document is generated from the endpoints, so
+    // with none registered there is nothing to describe and SwaggerDocument was never called.
+    app.UseSwaggerGen();
+    app.MapScalarApiReference(o => o.WithOpenApiRoutePattern("/swagger/v1/swagger.json"));
 }
 app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = r => r.Tags.Contains("live") });
 app.Run();

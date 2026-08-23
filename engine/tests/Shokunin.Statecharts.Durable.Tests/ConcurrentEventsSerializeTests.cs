@@ -96,7 +96,7 @@ public class ConcurrentEventsSerializeTests : IClassFixture<PostgresFixture>
         {
             if (id == entityId && Interlocked.Increment(ref _armed) <= 2)
             {
-                _barrier.SignalAndWait(TimeSpan.FromSeconds(20));
+                _barrier.SignalAndWait(TestTimeouts.ToFinish(TimeSpan.FromSeconds(20)));
             }
         }
     }
@@ -229,8 +229,8 @@ public class ConcurrentEventsSerializeTests : IClassFixture<PostgresFixture>
                 By = "user:b",
             });
 
-            var instanceA = await Poll.UntilComplete(persistence, instanceAId, TimeSpan.FromSeconds(20));
-            var instanceB = await Poll.UntilComplete(persistence, instanceBId, TimeSpan.FromSeconds(20));
+            var instanceA = await Poll.UntilComplete(persistence, instanceAId, TestTimeouts.ToFinish(TimeSpan.FromSeconds(20)));
+            var instanceB = await Poll.UntilComplete(persistence, instanceBId, TestTimeouts.ToFinish(TimeSpan.FromSeconds(20)));
 
             // Exactly one instance actually wrote (Complete, having run ApplyTransition AND
             // EnterState); the other's ApplyTransitionStep hit the stale-seq fence

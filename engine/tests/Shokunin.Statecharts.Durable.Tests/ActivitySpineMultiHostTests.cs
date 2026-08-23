@@ -195,7 +195,7 @@ public class ActivitySpineMultiHostTests : IClassFixture<PostgresFixture>
 
             EntityInstance? loaded = null;
             string[] hops = Array.Empty<string>();
-            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(60);
+            var deadline = DateTime.UtcNow + TestTimeouts.ToFinish(TimeSpan.FromSeconds(60));
             while (DateTime.UtcNow < deadline)
             {
                 loaded = Load(provider1, "f1");
@@ -276,7 +276,7 @@ public class ActivitySpineMultiHostTests : IClassFixture<PostgresFixture>
                 persistence,
                 r => r.WorkflowDefinitionId == "build-wf" && r.Reference == $"activity:f1:{launchEpoch}"
                      && r.Status == WorkflowStatus.Complete,
-                TimeSpan.FromSeconds(15));
+                TestTimeouts.ToFinish(TimeSpan.FromSeconds(15)));
             completed.Should().NotBeNull("build-wf must run to completion before either dispatch path fires");
 
             // BOTH paths for the SAME completion, sweep first: ActivitySweep.SweepOnce() snapshots the
@@ -290,7 +290,7 @@ public class ActivitySpineMultiHostTests : IClassFixture<PostgresFixture>
             await sweep.SweepOnce();
             await outcomes.DispatchCompletion(completed!.Id, "f1", launchEpoch);
 
-            var after = await WaitForState(provider, "f1", e => e.State != "build", TimeSpan.FromSeconds(15));
+            var after = await WaitForState(provider, "f1", e => e.State != "build", TestTimeouts.ToFinish(TimeSpan.FromSeconds(15)));
             after.State.Should().Be("test", "riskLevel=high routes build.succeeded to 'test'");
             after.Seq.Should().Be(launchEpoch + 1);
             after.Status.Should().Be(EntityStatus.InProgress);

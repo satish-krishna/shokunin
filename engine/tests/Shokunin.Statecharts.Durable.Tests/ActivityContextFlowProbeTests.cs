@@ -116,7 +116,7 @@ public class ActivityContextFlowProbeTests : IClassFixture<PostgresFixture>
 
             await syncRunner.RunWorkflowSync(
                 TransitionWorkflow.Id, 1, input, reference: null,
-                timeOut: TimeSpan.FromSeconds(30), persistSate: true);
+                timeOut: TestTimeouts.ToFinish(TimeSpan.FromSeconds(30)), persistSate: true);
 
             // If Activity.Current flowed into ApplyTransitionStep across RunWorkflowSync, the step's
             // SetTag landed the leaving state onto THIS ambient activity. If it did not flow, the

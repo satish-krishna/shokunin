@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Analyzer.Testing.XUnit" />
+    <!-- Forces resolution above the 1.0.1 transitive floor pinned by the Testing.XUnit package;
+         see the comment on this PackageVersion in Directory.Packages.props. -->
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- A plain reference, not OutputItemType="Analyzer": these tests instantiate the analyzer
+         type directly and drive it over in-memory source, rather than having it run against
+         this project's own compilation. -->
+    <ProjectReference Include="..\Shokunin.Analyzers\Shokunin.Analyzers.csproj" />
+  </ItemGroup>
+</Project>

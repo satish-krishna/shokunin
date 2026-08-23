@@ -198,7 +198,7 @@ public class ActivitySweepRecoveryTests : IClassFixture<PostgresFixture>
                 persistence,
                 r => r.WorkflowDefinitionId == "build-wf" && r.Reference == $"activity:f1:{launchEpoch}"
                      && r.Status == WorkflowStatus.Complete,
-                TimeSpan.FromSeconds(15));
+                TestTimeouts.ToFinish(TimeSpan.FromSeconds(15)));
             completed.Should().NotBeNull("build-wf must run to completion even with no subscriber attached");
 
             // DROPPED: nothing dispatched the completion -- the entity is still exactly where it was.
@@ -212,7 +212,7 @@ public class ActivitySweepRecoveryTests : IClassFixture<PostgresFixture>
             // The sweep found the completed activity, confirmed the entity is still at the launch
             // epoch (idempotency check), and dispatched build.succeeded through the same epoch-armed
             // path the live subscriber would have used -- moving the entity out of "build" exactly once.
-            var after = await PollUntil(provider, "f1", e => e.State != "build", TimeSpan.FromSeconds(15));
+            var after = await PollUntil(provider, "f1", e => e.State != "build", TestTimeouts.ToFinish(TimeSpan.FromSeconds(15)));
             after.State.Should().Be("test", "riskLevel=high routes build.succeeded to 'test'");
             after.Seq.Should().Be(launchEpoch + 1);
             after.Status.Should().Be(EntityStatus.InProgress);
@@ -308,7 +308,7 @@ public class ActivitySweepRecoveryTests : IClassFixture<PostgresFixture>
                 persistence,
                 r => r.WorkflowDefinitionId == "fail-wf" && r.Reference == $"activity:w1:{launchEpoch}"
                      && r.Status == WorkflowStatus.Terminated,
-                TimeSpan.FromSeconds(15));
+                TestTimeouts.ToFinish(TimeSpan.FromSeconds(15)));
             terminated.Should().NotBeNull("fail-wf must terminate (onError.behavior: terminate) even with no subscriber attached");
 
             // DROPPED: nothing dispatched the failure -- the entity is still exactly where it was, and
@@ -325,7 +325,7 @@ public class ActivitySweepRecoveryTests : IClassFixture<PostgresFixture>
             // epoch (idempotency check), and dispatched activity.failed through the same epoch-armed
             // path the live subscriber would have used -- "working" has no domain transition for it,
             // so Task 4's Failed-mark path applies: state unchanged, Status -> Failed.
-            var after = await PollUntil(provider, "w1", e => e.Status == EntityStatus.Failed, TimeSpan.FromSeconds(15));
+            var after = await PollUntil(provider, "w1", e => e.Status == EntityStatus.Failed, TestTimeouts.ToFinish(TimeSpan.FromSeconds(15)));
             after.State.Should().Be("working");
             after.Seq.Should().Be(launchEpoch + 1);
 

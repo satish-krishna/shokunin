@@ -138,7 +138,7 @@ public class HitlResumeTests : IClassFixture<PostgresFixture>
             // ApplyTransitionStep's write+log is one atomic SaveWithLog commit (Task 8), so polling
             // on entity.State alone is sufficient -- no narrow window between state and log landing.
             EntityInstance? loaded = null;
-            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(20);
+            var deadline = DateTime.UtcNow + TestTimeouts.ToFinish(TimeSpan.FromSeconds(20));
             while (DateTime.UtcNow < deadline)
             {
                 using var pollScope = provider2.CreateScope();

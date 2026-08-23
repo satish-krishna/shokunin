@@ -22,6 +22,10 @@
     <ProjectReference Include="..\..\src\Shokunin.Modules.Workflows.Persistence.Postgres\Shokunin.Modules.Workflows.Persistence.Postgres.csproj" />
     <ProjectReference Include="..\..\src\Shokunin.Modules.Workflows.Persistence.Mongo\Shokunin.Modules.Workflows.Persistence.Mongo.csproj" />
     <ProjectReference Include="..\..\..\engine\src\Shokunin.Persistence.EntityFramework\Shokunin.Persistence.EntityFramework.csproj" />
+    <!-- Test-only endpoints, discovered by ModuleDiscovery in this test host only. See the project's
+         own csproj remarks for why it is named Shokunin.Modules.* and must never be referenced by
+         Shokunin.Host. -->
+    <ProjectReference Include="..\Shokunin.Modules.TestSupport\Shokunin.Modules.TestSupport.csproj" />
   </ItemGroup>
   <ItemGroup>
     <None Update="xunit.runner.json">

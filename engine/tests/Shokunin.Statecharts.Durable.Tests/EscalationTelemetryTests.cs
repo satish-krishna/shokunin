@@ -78,7 +78,12 @@ public class EscalationTelemetryTests : IClassFixture<PostgresFixture>
         var loader = new StatechartLoader();
         var json = System.IO.File.ReadAllText(System.IO.Path.Combine("fixtures", "feature.statechart.json"));
         var def = loader.Load(json);
-        def.States["deploy"].Deadline!.After = "00:00:20"; // long enough it never fires during the test
+        // Scaled with the completion waits below, deliberately. This deadline is a GUARD, not a
+        // timing the scenario measures: it is picked to sit beyond the test's patience so it never
+        // fires. The waits below are TestTimeouts.ToFinish-scaled, so leaving this fixed would
+        // invert the margin on a slow runner -- a 10s wait becomes 30s while the guard stays 20s,
+        // and the deadline fires inside a test that asserts it does not.
+        def.States["deploy"].Deadline!.After = TestTimeouts.ToFinish(TimeSpan.FromSeconds(20)).ToString("c");
         var binder = new BinderRegistry().Resolve("jmespath");
 
         var logs = new CapturingLoggerProvider();
@@ -114,8 +119,20 @@ public class EscalationTelemetryTests : IClassFixture<PostgresFixture>
             await dispatcher.Dispatch("f1", new StateEvent("prd.approved", By: "user:pm"));
 
             // plan -> build -> deploy: entering deploy arms the escalation timer+bridge.
-            var deployed = await PollUntilState(provider, "f1", "deploy", TimeSpan.FromSeconds(10));
+            var deployed = await PollUntilState(provider, "f1", "deploy", TestTimeouts.ToFinish(TimeSpan.FromSeconds(10)));
             deployed.Should().NotBeNull();
+
+            // ApplyTransitionStep (whose write PollUntilState observes) and EnterStateStep (which
+            // emits the arm span) are two SEPARATE workflow-core pointers of the same instance -- the
+            // entity write landing is no guarantee the next pointer has already run and disposed its
+            // span. Poll for the span itself, the same way the cancel span below already does, instead
+            // of assuming it is there the instant the entity state is visible.
+            var armDeadline = DateTime.UtcNow + TestTimeouts.ToFinish(TimeSpan.FromSeconds(10));
+            while (DateTime.UtcNow < armDeadline
+                   && !spans.Any(a => a.OperationName == "statechart.escalation.arm"))
+            {
+                await System.Threading.Tasks.Task.Delay(100);
+            }
 
             spans.Should().Contain(a => a.OperationName == "statechart.escalation.arm",
                 "entering a deadline state must emit an arm span");
@@ -126,11 +143,11 @@ public class EscalationTelemetryTests : IClassFixture<PostgresFixture>
 
             // The decision wins before the 20s deadline: leaving deploy cancels the armed pair.
             await dispatcher.Dispatch("f1", new StateEvent("deploy.succeeded"));
-            var done = await PollUntilState(provider, "f1", "done", TimeSpan.FromSeconds(10));
+            var done = await PollUntilState(provider, "f1", "done", TestTimeouts.ToFinish(TimeSpan.FromSeconds(10)));
             done!.State.Should().Be("done");
 
             // Cancel-on-exit runs inside the deploy.succeeded dispatch; give it a beat to terminate.
-            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+            var deadline = DateTime.UtcNow + TestTimeouts.ToFinish(TimeSpan.FromSeconds(10));
             while (DateTime.UtcNow < deadline
                    && !spans.Any(a => a.OperationName == "statechart.escalation.cancel"))
             {
