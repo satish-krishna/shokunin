@@ -1,0 +1,65 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          # global.json pins 10.0.102; setup-dotnet honors it, and this is the roll-forward window.
+          dotnet-version: '10.0.x'
+      - run: dotnet restore Shokunin.sln
+      # The build runs the Roslyn analyzers, so SK0001-SK0003 are enforced here for free.
+      - run: dotnet build Shokunin.sln --no-restore --configuration Release -maxcpucount:1
+      # -maxcpucount:1 is load-bearing, not tidiness. Without it `dotnet test` on the solution
+      # launches one vstest invocation per test project via MSBuild's own parallelism, and the
+      # engine's Mongo-backed tests contend with the service's Testcontainers-backed integration
+      # tests. Reproduced as 1 failure in 18 solution-wide runs. See CLAUDE.md.
+      - run: dotnet test Shokunin.sln --no-build --configuration Release -maxcpucount:1
+
+  codegen-drift:
+    runs-on: ubuntu-latest
+    services:
+      # The spec dump boots the real host, and Program.cs cannot start without a database. See
+      # tools/codegen/dump-spec.ts for why this is preferred over an export-and-exit code path.
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: shokunin
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: bun run codegen
+      # Regenerate from the running app and fail on any difference, so the wire contract cannot
+      # drift from the API without the merge going red.
+      - run: git diff --exit-code tools/codegen/openapi.json clients/typescript
+
+  commit-lint:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: bunx commitlint --from ${{ github.event.pull_request.base.sha }} --to ${{ github.sha }}
