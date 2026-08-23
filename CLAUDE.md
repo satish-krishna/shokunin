@@ -28,6 +28,17 @@ Load the deeper doc only when the task calls for it — do not front-load them a
 - **Before touching branching, routing, or `maxRetries`** → this code rides on decompiled workflow-core internals with silent-failure traps: string→int `NextStep` (the string next-id is ignored at runtime), `Id==0` genesis, null-matching outcomes, and native retry being uncapped. ADR-0007 and ADR-0009 document them. Change it without reading them and you reintroduce silent stalls or unbounded retries.
 - **Before touching persistence or serialization** → persistence lives in per-provider adapter libraries (`Shokunin.Persistence.Mongo`, `Shokunin.Persistence.Postgres`/`Shokunin.Persistence.EntityFramework`), chosen explicitly at the host's composition root, never auto-discovered — one store for all data, no runtime switch (ADR-0021). Mongo, Postgres (EF), and in-memory are all verified backends now. Only the Mongo adapter needs a custom serializer: its `JObject` Bson serializer is scoped to exactly three members — `WorkflowInstance.Data`, `Event.EventData`, and `ExecutionPointer.EventData` (ADR-0006), plus a widened `ObjectSerializer` allow-list for fan-out `ControlPersistenceData` (ADR-0013). Both are Mongo-adapter facts, not engine facts (ADR-0006/0013's 2026-08-20 notes) — the EF/Postgres adapter needs neither, since EF stores those members as JSON blobs that Json.NET round-trips natively. Call `ScopedWorkflowDataSerialization.EnsureRegistered()` only when wiring the Mongo adapter — never on a non-Mongo host, its guards will throw. A new module's persistence assembly binds to the adapter's shared store handle rather than opening its own connection — see NOTES.md for the host-wiring contract.
 
+## Configuration keys
+
+Every key the system actually reads. Tests inject these as environment variables using the `__` section delimiter (`Workflows__ConnectionString`), never through `ConfigureAppConfiguration`, because `Program.cs` reads configuration eagerly before `builder.Build()` — see `SkeletonAppFactory`'s remarks before writing a test that needs one.
+
+| Key | Read by | Notes |
+|---|---|---|
+| `Workflows:ConnectionString` | `Program.cs`, eagerly, pre-`Build()` | Required. The host throws without it, so a spec dump or codegen run needs `docker compose up -d` first. |
+| `Security:AllowActorHeader` | `Program.cs`, eagerly, pre-`Build()` | Defaults false. True ONLY in `appsettings.Development.json`. When false `HeaderCurrentUser` is absent from the container entirely, which is the point — see ADR-0027. Delete this key with the auth slice. |
+| `Kata:BinaryPath` | `InProcessKataLauncher`, lazily | Absent in normal runs. Tests point it at a fixture; `fake-kata.cmd` on Windows, `fake-kata.sh` on Linux. |
+| `SHOKUNIN_TEST_TIMEOUT_SCALE` | `TestTimeouts`, once | Environment variable, not config. Default `1.0`, `3` on CI. See the timeout bullet below. |
+
 ## Working here
 
 - .NET 10. `global.json` pins SDK **10.0.102** (the machine default has a `dotnet sln add` bug). Build and test with `dotnet test Shokunin.sln -maxcpucount:1` — the `-maxcpucount:1` is required, not optional; see below.
