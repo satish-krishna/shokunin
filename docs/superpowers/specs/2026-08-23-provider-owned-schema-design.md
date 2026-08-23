@@ -153,7 +153,7 @@ A new job, alongside `build-test`, `codegen-drift`, and `commit-lint`: `dotnet e
 ## Out of scope
 
 - The definition catalog itself, including the `definitions` table and its unique `(id, version)` index. That is Slice 1, and it lands on this regime rather than inventing it.
-- `SK0007`, the cross-module analyzer rule. Its trigger is module number two, which Slice 1 creates.
+- `SK0008`, the cross-module analyzer rule. Its trigger is module number two, which Slice 1 creates.
 - An explicit operator-driven migration workflow (a CLI entrypoint or init container). Decision 3 chose startup migration; a deployment-time step is the documented alternative if operational reality later demands it.
 - Deleting `TriageDecision`. See decision 7.
 

@@ -20,7 +20,7 @@ Worth knowing before Slice 2 rather than during it: **the statechart runtime is 
 ## Decisions
 
 1. **Definitions are their own module.** `Shokunin.Modules.Definitions` carries `Domain/` and `Transport/` in one assembly; per-provider persistence lives in sibling adapter assemblies. There is no `Application/` layer. A catalog serves statecharts, entities, and whatever follows — folding it into `Shokunin.Modules.Workflows` would make that module the junk drawer ADR-0021 warns about, one folder at a time.
-2. **This is module number two**, which is the trigger ADR-0028 named for the cross-module analyzer rule: "the day a second `Shokunin.Modules.*` assembly is added to the solution, this ADR's gap becomes real and the rule should land alongside it, not after." `SK0007` lands in this slice.
+2. **This is module number two**, which is the trigger ADR-0028 named for the cross-module analyzer rule: "the day a second `Shokunin.Modules.*` assembly is added to the solution, this ADR's gap becomes real and the rule should land alongside it, not after." `SK0008` lands in this slice.
 3. **Update means a new version; delete means soft deprecation.** No operation mutates stored definition text. `DELETE` flips a status flag: the version stops appearing in the default listing and cannot be pinned by new entities, while remaining readable forever so an in-flight entity pinned to it keeps resolving. A hard delete would strand pinned entities and fail at dispatch time, far from the delete that caused it.
 4. **Publish validates through the real loaders.** A definition that cannot load never enters the store, so a successful `GET` always returns something loadable. The alternative pushes the failure into Slice 2's runtime, where it surfaces as a dispatch fault instead of a `400`.
 5. **The port lives in the service, not the engine.** The catalog carries service concerns — CRUD, deprecation status, publishing actor, HTTP-shaped errors — and ADR-0001 puts those under `service/`. The cost is explicit: Slice 2 needs a narrow, read-only `IDefinitionResolver` in the engine (`(id, version) → text`), implemented in the module over this catalog. Two abstractions, each correctly placed, rather than one that drags publish-audit semantics into a provider-agnostic library.
@@ -99,7 +99,7 @@ Five endpoints, not the four the chassis design estimated. That estimate predate
 
 `Domain` may reference the engine loaders: the layer map forbids `*.Domain -> *.Application`, `*.Transport`, and `*.Infrastructure`, and the engine assemblies are none of those.
 
-## SK0007
+## SK0008
 
 A `Shokunin.Modules.X` assembly may reference `Shokunin.Modules.Y` only through `Shokunin.Modules.Y.Contracts`.
 
@@ -114,13 +114,13 @@ ADR-0028 gains a note recording that its stated trigger fired and the rule lande
 - **`DefinitionStoreContractTests`** — one abstract suite, Postgres and Mongo subclasses against real backends. Includes a concurrent-publish test proving the race is arbitrated by the unique index rather than by a pre-check, and a deprecated-still-readable test.
 - **`DefinitionPublisher` unit tests** — loader rejection produces `Error.Validation`; identical content returns the existing version; changed content increments.
 - **Integration tests through `SkeletonAppFactory`** — all five endpoints, plus the seeded `triage-workflow` appearing in the catalog after boot and not gaining a second version on a second boot.
-- **Analyzer tests for `SK0007`** — including the false-positive case: a provider adapter referencing its own module's port must stay green.
+- **Analyzer tests for `SK0008`** — including the false-positive case: a provider adapter referencing its own module's port must stay green.
 - **`TriageWorkflowTests` continues to pass unchanged**, proving the seeder rewiring did not disturb the spine.
 - Full suite: `dotnet test Shokunin.sln -maxcpucount:1`. Analyzers: `dotnet test tools/analyzers/Shokunin.Analyzers.Tests -maxcpucount:1`.
 
 Any new bounded poll in these integration tests needs `TestTimeouts.ToFinish(...)` treatment, and the classification rule in `CLAUDE.md` governs which waits scale and which must not.
 
-## ADR-0030
+## ADR-0031
 
 Records the immutable-versioned catalog, soft deprecation, and the pin-for-life contract. Slice 2 builds directly on all three, and a decision Slice 2 depends on should not live only in a spec file.
 
