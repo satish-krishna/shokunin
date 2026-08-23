@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 
 namespace Shokunin.Statecharts.Durable.Tests;
 
@@ -21,7 +22,10 @@ internal static class TestTimeouts
         // throws on a malformed environment variable is its own outage. A value below 1.0 clamps to
         // 1.0: this helper only ever widens a completion deadline, never narrows one below what it
         // was tuned for.
-        if (string.IsNullOrWhiteSpace(raw) || !double.TryParse(raw, out var parsed))
+        // InvariantCulture on purpose: the value comes from a workflow file or a shell, not from a
+        // user's locale, so "1.5" must parse the same on a machine whose decimal separator is a comma.
+        if (string.IsNullOrWhiteSpace(raw)
+            || !double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed))
         {
             return 1.0;
         }

@@ -103,7 +103,10 @@ public class EscalationCancelOnExitTests : IClassFixture<PostgresFixture>
         // failing implementation (nothing cancels it) still shows up as "still Runnable" well inside
         // any sane assertion timeout, on this test's OWN loaded StatechartDefinition instance only
         // (mirrors EscalationRaceTests' own override -- never touches the shared fixture file).
-        def.States["deploy"].Deadline!.After = "00:00:20";
+        // Scaled with this test's completion waits, deliberately: this is a GUARD chosen to sit
+        // beyond the test's patience, so it has to widen when that patience widens. See
+        // TestTimeouts.ToFinish.
+        def.States["deploy"].Deadline!.After = TestTimeouts.ToFinish(TimeSpan.FromSeconds(20)).ToString("c");
         var binder = new BinderRegistry().Resolve("jmespath");
 
         using var provider = BuildHost(

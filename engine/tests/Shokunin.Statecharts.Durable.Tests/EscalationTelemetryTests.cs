@@ -78,7 +78,12 @@ public class EscalationTelemetryTests : IClassFixture<PostgresFixture>
         var loader = new StatechartLoader();
         var json = System.IO.File.ReadAllText(System.IO.Path.Combine("fixtures", "feature.statechart.json"));
         var def = loader.Load(json);
-        def.States["deploy"].Deadline!.After = "00:00:20"; // long enough it never fires during the test
+        // Scaled with the completion waits below, deliberately. This deadline is a GUARD, not a
+        // timing the scenario measures: it is picked to sit beyond the test's patience so it never
+        // fires. The waits below are TestTimeouts.ToFinish-scaled, so leaving this fixed would
+        // invert the margin on a slow runner -- a 10s wait becomes 30s while the guard stays 20s,
+        // and the deadline fires inside a test that asserts it does not.
+        def.States["deploy"].Deadline!.After = TestTimeouts.ToFinish(TimeSpan.FromSeconds(20)).ToString("c");
         var binder = new BinderRegistry().Resolve("jmespath");
 
         var logs = new CapturingLoggerProvider();
