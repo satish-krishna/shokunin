@@ -3,9 +3,11 @@ using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Shokunin.Host;
+using Shokunin.Host.Security;
 using Shokunin.Modules.Workflows.Persistence.Postgres;
 using Shokunin.Persistence.EntityFramework;
 using Shokunin.Persistence.Postgres;
+using Shokunin.SharedKernel;
 using Shokunin.Web;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -57,6 +59,24 @@ if (endpointAssemblies.Length > 0)
         o.DisableAutoDiscovery = true;
         o.Assemblies = endpointAssemblies;
     });
+}
+
+// The caller reaches a module as an ambient abstraction, never as HttpContext (jig ADR-0005,
+// Shokunin ADR-0027). Scoped, because the header implementation reads the current request.
+builder.Services.AddOptions<Shokunin.Host.Security.SecurityOptions>().BindConfiguration("Security");
+builder.Services.AddHttpContextAccessor();
+
+var allowActorHeader = builder.Configuration.GetValue<bool>("Security:AllowActorHeader");
+if (allowActorHeader)
+{
+    // Development only. Registering the implementation conditionally, rather than having one
+    // implementation branch on the flag, means the header-reading code is not in the container at
+    // all in a deployed host.
+    builder.Services.AddScoped<ICurrentUser, HeaderCurrentUser>();
+}
+else
+{
+    builder.Services.AddScoped<ICurrentUser, AnonymousCurrentUser>();
 }
 
 builder.Services.AddHealthChecks()

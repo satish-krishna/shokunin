@@ -16,7 +16,8 @@ public sealed class EchoResponse
 {
     public string Name { get; set; } = "";
 
-    /// <summary>Populated from ICurrentUser in Task 6; null until then.</summary>
+    /// <summary>Populated from ICurrentUser.Actor. Null until the caller is attributed, e.g. by the
+    /// development actor header or, later, real authentication.</summary>
     public string? Actor { get; set; }
 }
 
@@ -30,7 +31,7 @@ internal sealed class EchoValidator : Validator<EchoRequest>
     }
 }
 
-internal sealed class EchoEndpoint : ResultEndpoint<EchoRequest, EchoResponse>
+internal sealed class EchoEndpoint(ICurrentUser currentUser) : ResultEndpoint<EchoRequest, EchoResponse>
 {
     public override void Configure()
     {
@@ -40,7 +41,7 @@ internal sealed class EchoEndpoint : ResultEndpoint<EchoRequest, EchoResponse>
 
     public override async Task HandleAsync(EchoRequest req, CancellationToken ct)
     {
-        Result<EchoResponse> result = new EchoResponse { Name = req.Name };
+        Result<EchoResponse> result = new EchoResponse { Name = req.Name, Actor = currentUser.Actor };
         await SendResultAsync(result, r => r, ct);
     }
 }
