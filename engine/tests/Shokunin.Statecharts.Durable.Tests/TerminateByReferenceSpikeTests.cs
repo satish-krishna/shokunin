@@ -116,7 +116,7 @@ public class TerminateByReferenceSpikeTests : IClassFixture<PostgresFixture>
             // Let the instance actually reach and park on its Wait step (Runnable, not merely
             // "just written") before querying for it.
             WorkflowInstance? parked = null;
-            var pollDeadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+            var pollDeadline = DateTime.UtcNow + TestTimeouts.ToFinish(TimeSpan.FromSeconds(10));
             while (DateTime.UtcNow < pollDeadline)
             {
                 var found = await host.PersistenceStore.GetWorkflowInstance(startedId);
@@ -148,7 +148,7 @@ public class TerminateByReferenceSpikeTests : IClassFixture<PostgresFixture>
             // while re-polling this (parked, but still "active") instance. A single attempt can lose
             // that race, so retry until it wins rather than asserting on the first call.
             var terminateCallSucceeded = false;
-            var terminateCallDeadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+            var terminateCallDeadline = DateTime.UtcNow + TestTimeouts.ToFinish(TimeSpan.FromSeconds(10));
             while (DateTime.UtcNow < terminateCallDeadline)
             {
                 if (await host.TerminateWorkflow(byReference[0].Id))
@@ -161,7 +161,7 @@ public class TerminateByReferenceSpikeTests : IClassFixture<PostgresFixture>
             terminateCallSucceeded.Should().BeTrue("TerminateWorkflow should eventually win the instance lock");
 
             WorkflowInstance? terminated = null;
-            var termDeadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+            var termDeadline = DateTime.UtcNow + TestTimeouts.ToFinish(TimeSpan.FromSeconds(10));
             while (DateTime.UtcNow < termDeadline)
             {
                 var found = await host.PersistenceStore.GetWorkflowInstance(startedId);

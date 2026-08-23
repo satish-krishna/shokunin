@@ -162,7 +162,7 @@ public class DispatcherLifecycleTests : IClassFixture<PostgresFixture>
             // condition also requires all five expected log hops to be visible, not just the state.
             EntityInstance? loaded = null;
             string[] hops = Array.Empty<string>();
-            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(40);
+            var deadline = DateTime.UtcNow + TestTimeouts.ToFinish(TimeSpan.FromSeconds(40));
             while (DateTime.UtcNow < deadline)
             {
                 using var pollScope = provider.CreateScope();

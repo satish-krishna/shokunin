@@ -166,7 +166,7 @@ public class FeatureOnRealActivitiesTests : IClassFixture<PostgresFixture>
 
             EntityInstance? loaded = null;
             string[] hops = Array.Empty<string>();
-            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(40);
+            var deadline = DateTime.UtcNow + TestTimeouts.ToFinish(TimeSpan.FromSeconds(40));
             while (DateTime.UtcNow < deadline)
             {
                 using var pollScope = provider.CreateScope();
@@ -239,7 +239,7 @@ public class FeatureOnRealActivitiesTests : IClassFixture<PostgresFixture>
             await dispatcher.Dispatch("w1", new StateEvent("go", By: "user:pm"));
 
             EntityInstance? loaded = null;
-            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(40);
+            var deadline = DateTime.UtcNow + TestTimeouts.ToFinish(TimeSpan.FromSeconds(40));
             while (DateTime.UtcNow < deadline)
             {
                 using var pollScope = provider.CreateScope();

@@ -158,7 +158,7 @@ public class DispatchLoggingTests : IClassFixture<PostgresFixture>
             await dispatcher.Dispatch("f1", new StateEvent("totally.unhandled", By: "user:x"));
 
             // Give the durable no-op run a moment to reach ApplyTransitionStep's unhandled branch.
-            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(15);
+            var deadline = DateTime.UtcNow + TestTimeouts.ToFinish(TimeSpan.FromSeconds(15));
             while (DateTime.UtcNow < deadline
                    && !logs.Entries.Any(e => e.Message.Contains("totally.unhandled")))
             {
@@ -219,7 +219,7 @@ public class DispatchLoggingTests : IClassFixture<PostgresFixture>
         {
             await dispatcher.Dispatch("f1", new StateEvent("prd.approved", By: "user:pm"));
 
-            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(15);
+            var deadline = DateTime.UtcNow + TestTimeouts.ToFinish(TimeSpan.FromSeconds(15));
             while (DateTime.UtcNow < deadline
                    && !logs.Entries.Any(e => e.Message.Contains("build") && e.Message.Contains("plan")))
             {

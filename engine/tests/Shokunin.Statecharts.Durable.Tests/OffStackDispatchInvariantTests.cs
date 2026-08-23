@@ -243,7 +243,7 @@ public class OffStackDispatchInvariantTests : IClassFixture<PostgresFixture>
             // "build" (the launching state) to "test" (high-risk routing, per
             // fixtures/feature.statechart.json) -- poll-bounded, never awaited directly.
             EntityInstance? loaded = null;
-            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(20);
+            var deadline = DateTime.UtcNow + TestTimeouts.ToFinish(TimeSpan.FromSeconds(20));
             while (DateTime.UtcNow < deadline)
             {
                 using var pollScope = provider.CreateScope();

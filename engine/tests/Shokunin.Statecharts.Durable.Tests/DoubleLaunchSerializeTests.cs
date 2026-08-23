@@ -171,7 +171,7 @@ public class DoubleLaunchSerializeTests : IClassFixture<PostgresFixture>
             // runs) observes the eventual settled state rather than a premature snapshot.
             EntityInstance? entity = null;
             System.Collections.Generic.IReadOnlyList<TransitionRecord> log = Array.Empty<TransitionRecord>();
-            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(20);
+            var deadline = DateTime.UtcNow + TestTimeouts.ToFinish(TimeSpan.FromSeconds(20));
             while (DateTime.UtcNow < deadline)
             {
                 using var pollScope = provider.CreateScope();

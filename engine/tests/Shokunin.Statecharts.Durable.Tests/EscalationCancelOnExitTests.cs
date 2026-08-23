@@ -132,7 +132,7 @@ public class EscalationCancelOnExitTests : IClassFixture<PostgresFixture>
 
             // plan -> build (AutoBuildLauncher immediately fires build.succeeded) -> deploy, arming
             // the escalation timer + bridge keyed on deploy's entry seq.
-            var deployed = await PollUntilState(provider, "f1", "deploy", TimeSpan.FromSeconds(10));
+            var deployed = await PollUntilState(provider, "f1", "deploy", TestTimeouts.ToFinish(TimeSpan.FromSeconds(10)));
             deployed.Should().NotBeNull();
             var correlationKey = EscalationTimerWorkflow.CorrelationKey("f1", deployed!.Seq);
 
@@ -144,16 +144,16 @@ public class EscalationCancelOnExitTests : IClassFixture<PostgresFixture>
 
             // The decision wins: leave deploy for done well before the 20s deadline.
             await dispatcher.Dispatch("f1", new StateEvent("deploy.succeeded"));
-            var done = await PollUntilState(provider, "f1", "done", TimeSpan.FromSeconds(10));
+            var done = await PollUntilState(provider, "f1", "done", TestTimeouts.ToFinish(TimeSpan.FromSeconds(10)));
             done.Should().NotBeNull();
             done!.State.Should().Be("done");
 
             // GREEN: cancel-on-exit must terminate the pair armed for deploy's entry seq, not leave
             // it Runnable to sit parked for the remaining ~20s.
             var bridge = await PollUntilStatus(
-                host, EscalationBridgeWorkflow.Id, correlationKey, WorkflowStatus.Terminated, TimeSpan.FromSeconds(10));
+                host, EscalationBridgeWorkflow.Id, correlationKey, WorkflowStatus.Terminated, TestTimeouts.ToFinish(TimeSpan.FromSeconds(10)));
             var timer = await PollUntilStatus(
-                host, EscalationTimerWorkflow.Id, correlationKey, WorkflowStatus.Terminated, TimeSpan.FromSeconds(10));
+                host, EscalationTimerWorkflow.Id, correlationKey, WorkflowStatus.Terminated, TestTimeouts.ToFinish(TimeSpan.FromSeconds(10)));
 
             bridge.Should().NotBeNull();
             bridge!.Status.Should().Be(WorkflowStatus.Terminated);
@@ -198,7 +198,7 @@ public class EscalationCancelOnExitTests : IClassFixture<PostgresFixture>
             await dispatcher.Create("w1", new JObject { ["name"] = "widget" });
             await dispatcher.Dispatch("w1", new StateEvent("go"));
 
-            var firstEntry = await PollUntilState(provider, "w1", "loop", TimeSpan.FromSeconds(10));
+            var firstEntry = await PollUntilState(provider, "w1", "loop", TestTimeouts.ToFinish(TimeSpan.FromSeconds(10)));
             firstEntry.Should().NotBeNull();
             var firstArmedSeq = firstEntry!.Seq;
             var firstKey = EscalationTimerWorkflow.CorrelationKey("w1", firstArmedSeq);
@@ -212,7 +212,7 @@ public class EscalationCancelOnExitTests : IClassFixture<PostgresFixture>
             await dispatcher.Dispatch("w1", new StateEvent("loop.retry"));
 
             EntityInstance? secondEntry = null;
-            var pollDeadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+            var pollDeadline = DateTime.UtcNow + TestTimeouts.ToFinish(TimeSpan.FromSeconds(10));
             while (DateTime.UtcNow < pollDeadline)
             {
                 using var scope = provider.CreateScope();
@@ -232,9 +232,9 @@ public class EscalationCancelOnExitTests : IClassFixture<PostgresFixture>
             // self-loop still cancels the OLD arming: it cannot collide with the pair EnterStateStep
             // is about to create (or just created), because that pair carries a DIFFERENT reference.
             var oldBridge = await PollUntilStatus(
-                host, EscalationBridgeWorkflow.Id, firstKey, WorkflowStatus.Terminated, TimeSpan.FromSeconds(10));
+                host, EscalationBridgeWorkflow.Id, firstKey, WorkflowStatus.Terminated, TestTimeouts.ToFinish(TimeSpan.FromSeconds(10)));
             var oldTimer = await PollUntilStatus(
-                host, EscalationTimerWorkflow.Id, firstKey, WorkflowStatus.Terminated, TimeSpan.FromSeconds(10));
+                host, EscalationTimerWorkflow.Id, firstKey, WorkflowStatus.Terminated, TestTimeouts.ToFinish(TimeSpan.FromSeconds(10)));
             oldBridge.Should().NotBeNull();
             oldBridge!.Status.Should().Be(WorkflowStatus.Terminated);
             oldTimer.Should().NotBeNull();

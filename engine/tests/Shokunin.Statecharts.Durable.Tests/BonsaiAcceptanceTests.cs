@@ -271,7 +271,7 @@ public class BonsaiAcceptanceTests : IClassFixture<PostgresFixture>
 
             EntityInstance? loaded = null;
             string[] hops = Array.Empty<string>();
-            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(60);
+            var deadline = DateTime.UtcNow + TestTimeouts.ToFinish(TimeSpan.FromSeconds(60));
             while (DateTime.UtcNow < deadline)
             {
                 using var pollScope = provider.CreateScope();
@@ -332,7 +332,7 @@ public class BonsaiAcceptanceTests : IClassFixture<PostgresFixture>
         {
             var workflowId = await host.StartWorkflow("assess-wf", new JObject());
 
-            var instance = await Poll.UntilComplete(persistence, workflowId, TimeSpan.FromSeconds(20));
+            var instance = await Poll.UntilComplete(persistence, workflowId, TestTimeouts.ToFinish(TimeSpan.FromSeconds(20)));
 
             instance.Status.Should().Be(WorkflowStatus.Complete);
 
@@ -412,7 +412,7 @@ public class BonsaiAcceptanceTests : IClassFixture<PostgresFixture>
         {
             var workflowId = await host.StartWorkflow("style-wf", new JObject());
 
-            var instance = await Poll.UntilComplete(persistence, workflowId, TimeSpan.FromSeconds(20));
+            var instance = await Poll.UntilComplete(persistence, workflowId, TestTimeouts.ToFinish(TimeSpan.FromSeconds(20)));
 
             instance.Status.Should().Be(WorkflowStatus.Complete);
 

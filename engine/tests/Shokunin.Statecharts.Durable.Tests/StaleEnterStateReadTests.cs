@@ -125,7 +125,7 @@ public class StaleEnterStateReadTests : IClassFixture<PostgresFixture>
             if (Interlocked.Increment(ref _count) == 2)
             {
                 _blockedAtSecondCall.TrySetResult();
-                _released.Task.Wait(TimeSpan.FromSeconds(20));
+                _released.Task.Wait(TestTimeouts.ToFinish(TimeSpan.FromSeconds(20)));
             }
         }
 
@@ -257,14 +257,14 @@ public class StaleEnterStateReadTests : IClassFixture<PostgresFixture>
                 By = "user:b",
             });
 
-            var instance2 = await Poll.UntilComplete(persistence, t2Id, TimeSpan.FromSeconds(20));
+            var instance2 = await Poll.UntilComplete(persistence, t2Id, TestTimeouts.ToFinish(TimeSpan.FromSeconds(20)));
             instance2.Status.Should().Be(WorkflowStatus.Complete);
 
             // Confirm transition 2 fully landed (its own legitimate "test-wf" launch included)
             // BEFORE releasing transition 1's parked EnterStateStep.
             EntityInstance? afterT2 = null;
             System.Collections.Generic.IReadOnlyList<TransitionRecord> logAfterT2 = Array.Empty<TransitionRecord>();
-            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(20);
+            var deadline = DateTime.UtcNow + TestTimeouts.ToFinish(TimeSpan.FromSeconds(20));
             while (DateTime.UtcNow < deadline)
             {
                 using var pollScope = provider.CreateScope();
@@ -281,7 +281,7 @@ public class StaleEnterStateReadTests : IClassFixture<PostgresFixture>
             // not "build" -- and launches "test-wf" a SECOND time.
             gate.Release();
 
-            var instance1 = await Poll.UntilComplete(persistence, t1Id, TimeSpan.FromSeconds(20));
+            var instance1 = await Poll.UntilComplete(persistence, t1Id, TestTimeouts.ToFinish(TimeSpan.FromSeconds(20)));
             instance1.Status.Should().Be(WorkflowStatus.Complete);
 
             using var finalScope = provider.CreateScope();

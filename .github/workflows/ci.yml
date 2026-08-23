@@ -22,6 +22,12 @@ jobs:
       # engine's Mongo-backed tests contend with the service's Testcontainers-backed integration
       # tests. Reproduced as 1 failure in 18 solution-wide runs. See CLAUDE.md.
       - run: dotnet test Shokunin.sln --no-build --configuration Release -maxcpucount:1
+        env:
+          # This 2-core runner is materially slower than the workstation the completion-wait
+          # deadlines in Shokunin.Statecharts.Durable.Tests were tuned on (see issue #23). Scaling
+          # only the completion waits keeps the suite's absence/negative assertions and domain
+          # timing values exactly as tuned -- see TestTimeouts.cs.
+          SHOKUNIN_TEST_TIMEOUT_SCALE: '3'
 
   codegen-drift:
     runs-on: ubuntu-latest

@@ -126,7 +126,7 @@ public class WorkflowActivityLauncherTests : IClassFixture<PostgresFixture>
             var inst = await PollForInstance(
                 persistence,
                 r => r.WorkflowDefinitionId == "build-wf" && r.Reference == "activity:f1:3",
-                TimeSpan.FromSeconds(15));
+                TestTimeouts.ToFinish(TimeSpan.FromSeconds(15)));
 
             inst.Should().NotBeNull();
             var seed = inst!.Data as JObject ?? JObject.FromObject(inst.Data);

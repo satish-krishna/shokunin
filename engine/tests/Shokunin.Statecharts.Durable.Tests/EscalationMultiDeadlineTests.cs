@@ -107,7 +107,7 @@ public class EscalationMultiDeadlineTests : IClassFixture<PostgresFixture>
 
             // start -> alpha: arms alpha's 3s timer + bridge (armedSeq = 1).
             await dispatcher.Dispatch("w1", new StateEvent("go"));
-            (await PollUntilState(provider, "w1", "alpha", TimeSpan.FromSeconds(10)))!
+            (await PollUntilState(provider, "w1", "alpha", TestTimeouts.ToFinish(TimeSpan.FromSeconds(10))))!
                 .State.Should().Be("alpha");
 
             // alpha -> beta: arms beta's 6s timer + bridge (armedSeq = 2), well before alpha's 3s
@@ -117,14 +117,14 @@ public class EscalationMultiDeadlineTests : IClassFixture<PostgresFixture>
             // about the correlation KEY being scoped per (entityId, armedSeq), not about whether an
             // exited state's pair is still sitting around.
             await dispatcher.Dispatch("w1", new StateEvent("alpha.done"));
-            (await PollUntilState(provider, "w1", "beta", TimeSpan.FromSeconds(10)))!
+            (await PollUntilState(provider, "w1", "beta", TestTimeouts.ToFinish(TimeSpan.FromSeconds(10))))!
                 .State.Should().Be("beta");
 
             // beta's deadline must fire and route beta -> escalated. With the entity-only correlation
             // key, alpha's 3s timer wakes AND completes beta's bridge too (one published event reaches
             // every subscription matching name+key), so beta's own timer fires into no parked
             // subscriber and this deadline is silently lost -- the entity is stuck in beta.
-            var final = await PollUntilState(provider, "w1", "escalated", TimeSpan.FromSeconds(20));
+            var final = await PollUntilState(provider, "w1", "escalated", TestTimeouts.ToFinish(TimeSpan.FromSeconds(20)));
 
             final.Should().NotBeNull();
             final!.State.Should().Be("escalated");

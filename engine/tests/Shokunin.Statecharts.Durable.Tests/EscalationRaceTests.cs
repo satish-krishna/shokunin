@@ -166,7 +166,7 @@ public class EscalationRaceTests : IClassFixture<PostgresFixture>
             // Poll until the entity settles in expectedState -- generous enough to cover the 2s
             // deadline plus poll-interval slack for the "timer wins" case.
             EntityInstance? loaded = null;
-            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(20);
+            var deadline = DateTime.UtcNow + TestTimeouts.ToFinish(TimeSpan.FromSeconds(20));
             while (DateTime.UtcNow < deadline)
             {
                 using var pollScope = provider.CreateScope();
