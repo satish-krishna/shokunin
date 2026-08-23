@@ -1,6 +1,7 @@
 using System;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Driver;
+using Shokunin.Persistence.Abstractions;
 using Shokunin.Statecharts.Runtime;
 using WorkflowCore.Interface; // AddWorkflow / UseMongoDB / UsePollInterval extension methods
 
@@ -68,6 +69,9 @@ public static class MongoPersistenceRegistration
         services.AddSingleton<IMongoClient>(_ => new MongoClient(connectionString));
         services.AddSingleton(sp => sp.GetRequiredService<IMongoClient>().GetDatabase(databaseName));
         services.AddSingleton<IEntityStore>(sp => new MongoEntityStore(sp.GetRequiredService<IMongoDatabase>()));
+
+        services.AddScoped<ISchemaInitializer>(sp =>
+            new MongoStatechartSchemaInitializer(sp.GetRequiredService<IMongoDatabase>()));
 
         return services;
     }

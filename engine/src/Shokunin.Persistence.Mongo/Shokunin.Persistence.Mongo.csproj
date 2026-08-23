@@ -11,6 +11,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Shokunin.Workflows\Shokunin.Workflows.csproj" />
     <ProjectReference Include="..\Shokunin.Statecharts\Shokunin.Statecharts.csproj" />
+    <ProjectReference Include="..\Shokunin.Persistence.Abstractions\Shokunin.Persistence.Abstractions.csproj" />
   </ItemGroup>
 
 </Project>
