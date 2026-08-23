@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -46,9 +46,10 @@ namespace Shokunin.Statecharts.Durable.Tests;
 /// transition's own <see cref="ApplyTransitionStep"/>, uncontested; the second is that SAME
 /// transition's <see cref="EnterStateStep"/>) until the test releases it -- every other Load call
 /// (the second transition's own two Loads) passes straight through unaffected. This is a different
-/// gating point than <c>ConcurrentEventsSerializeTests</c>' <c>RacingGate</c> (which blocks the first
-/// TWO Load calls to force a race at the SAME starting <c>seq</c>): here there is no write race at
-/// all, only a staleness window between two of ONE transition's own steps.
+/// device than <c>ConcurrentEventsSerializeTests</c>' <c>RacingGate</c>, which holds its first two
+/// Load calls AFTER their reads so both observe the SAME starting <c>seq</c>: here there is no write
+/// race at all, only a staleness window between two of ONE transition's own steps, so this gate blocks
+/// BEFORE its read -- the point is precisely that the read lands late.
 /// </para>
 /// <para>
 /// <b>RED (<see cref="Without_the_per_entity_lock_a_delayed_EnterStateStep_redundantly_launches_against_the_moved_on_state"/>).</b>
@@ -107,17 +108,41 @@ public class StaleEnterStateReadTests : IClassFixture<PostgresFixture>
 
     /// <summary>
     /// Blocks exactly the SECOND <see cref="IEntityStore.Load"/> call for the racing entity id (a
-    /// synchronous, thread-blocking wait -- mirroring <c>ConcurrentEventsSerializeTests.RacingGate</c>'s
-    /// own use of a blocking rendezvous) until <see cref="Release"/> is called. Every other call (the
+    /// synchronous, thread-blocking wait) until <see cref="Release"/> is called. Every other call (the
     /// first, and the third/fourth from a second, independent transition) passes straight through.
     /// </summary>
+    /// <remarks>
+    /// <b>This gate blocks BEFORE the read, and must.</b> That is the opposite placement from
+    /// <c>ConcurrentEventsSerializeTests.RacingGate</c>, which rendezvouses AFTER its read so that both
+    /// parties provably hold the same pre-write <c>seq</c>. The two gates are not the same device: that
+    /// one synchronizes two observations, this one manufactures a STALE observation. The whole
+    /// mechanism under test here is a read that happens late -- <see cref="EnterStateStep"/> re-reading
+    /// the entity after a second transition has already moved it on -- so the delayed <c>Load</c> must
+    /// be issued after <see cref="Release"/>, not before it. Moving this call after the read would have
+    /// the parked step observe the still-current state and destroy what both tests prove.
+    /// </remarks>
     private sealed class StaleReadGate(string entityId)
     {
+        /// <summary>
+        /// The park budget. It must OUTLAST everything the test does between the park and
+        /// <see cref="Release"/> -- in the RED test that is two bounded polls of 20s each -- so it is
+        /// generously above their sum, and scaled by the same factor they are: a guard that fires in a
+        /// merely slow-but-healthy run would silently un-park the step and quietly invert the scenario.
+        /// </summary>
+        private static readonly TimeSpan ParkBudget = TestTimeouts.ToFinish(TimeSpan.FromSeconds(90));
+
         private int _count;
+        private int _timedOut;
         private readonly TaskCompletionSource _blockedAtSecondCall =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly TaskCompletionSource _released =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        /// <summary>True once the parked call gave up waiting instead of being released by the test,
+        /// meaning the delay this test depends on was never actually held. A guard, not a diagnostic:
+        /// both tests assert on it, because the alternative symptom is an opaque launch-count or
+        /// entity-state mismatch that reads as a product failure.</summary>
+        public bool TimedOut => Volatile.Read(ref _timedOut) != 0;
 
         public void MaybeBlock(string id)
         {
@@ -125,7 +150,10 @@ public class StaleEnterStateReadTests : IClassFixture<PostgresFixture>
             if (Interlocked.Increment(ref _count) == 2)
             {
                 _blockedAtSecondCall.TrySetResult();
-                _released.Task.Wait(TestTimeouts.ToFinish(TimeSpan.FromSeconds(20)));
+                if (!_released.Task.Wait(ParkBudget))
+                {
+                    Interlocked.Exchange(ref _timedOut, 1);
+                }
             }
         }
 
@@ -141,6 +169,8 @@ public class StaleEnterStateReadTests : IClassFixture<PostgresFixture>
     {
         public EntityInstance? Load(string id)
         {
+            // Gate BEFORE the read on purpose -- the delayed read is the thing under test. See
+            // StaleReadGate's remarks.
             gate.MaybeBlock(id);
             return inner.Load(id);
         }
@@ -285,6 +315,11 @@ public class StaleEnterStateReadTests : IClassFixture<PostgresFixture>
             var instance1 = await Poll.UntilComplete(persistence, t1Id, TestTimeouts.ToFinish(TimeSpan.FromSeconds(20)));
             instance1.Status.Should().Be(WorkflowStatus.Complete);
 
+            gate.TimedOut.Should().BeFalse(
+                "transition 1's EnterStateStep must have stayed parked until this test released it; "
+                + "a timed-out park means the staleness window was never actually held open, so the "
+                + "launch counts below would be measuring nothing");
+
             using var finalScope = provider.CreateScope();
             var finalStore = finalScope.ServiceProvider.GetRequiredService<IEntityStore>();
             var log = finalStore.Log("f1");
@@ -368,6 +403,11 @@ public class StaleEnterStateReadTests : IClassFixture<PostgresFixture>
             gate.Release();
 
             await Task.WhenAll(d1, d2);
+
+            gate.TimedOut.Should().BeFalse(
+                "dispatch 1's EnterStateStep must have stayed parked until this test released it; "
+                + "a timed-out park means the lock was never actually held across the gate, so the "
+                + "assertions below would be measuring nothing");
 
             using var finalScope = provider.CreateScope();
             var finalStore = finalScope.ServiceProvider.GetRequiredService<IEntityStore>();

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -41,7 +41,7 @@ namespace Shokunin.Statecharts.Durable.Tests;
 /// </para>
 /// <para>
 /// <b>Forcing contention at the LOCK, not at Load.</b> <c>ConcurrentEventsSerializeTests</c>'
-/// <c>RacingGate</c> blocks the first two <c>Load</c> calls on a two-party <c>Barrier</c> -- that
+/// <c>RacingGate</c> holds the first two <c>Load</c> calls on a two-party <c>Barrier</c> -- that
 /// shape DEADLOCKS once the lock serializes at <c>Dispatch</c>, because only one transition ever
 /// reaches <c>Load</c> at a time (the barrier's second party never arrives). This test forces
 /// contention differently: it dispatches both events concurrently (two un-awaited

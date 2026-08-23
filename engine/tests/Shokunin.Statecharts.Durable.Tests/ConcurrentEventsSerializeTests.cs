@@ -1,16 +1,11 @@
-using System;
-using System.Collections.Concurrent;
-using System.Collections.Generic;
+﻿using System;
 using System.IO;
 using System.Linq;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
 using Newtonsoft.Json.Linq;
-using Npgsql;
 using Shokunin.Persistence.EntityFramework;
 using Shokunin.Persistence.Postgres;
 using Shokunin.Statecharts.Definition;
@@ -20,7 +15,6 @@ using Shokunin.Workflows.Binding;
 using WorkflowCore.Interface;
 using WorkflowCore.Models;
 using Xunit;
-using Xunit.Abstractions;
 
 namespace Shokunin.Statecharts.Durable.Tests;
 
@@ -54,14 +48,22 @@ namespace Shokunin.Statecharts.Durable.Tests;
 /// instances for the SAME entity genuinely CAN run concurrently -- but nothing guarantees they will
 /// both load the entity at the SAME pre-write <c>seq</c> rather than happening to run one after the
 /// other. <see cref="RacingEntityStore"/> (an <see cref="IEntityStore"/> decorator swapped in for
-/// <see cref="EfEntityStore"/> in this test's DI container only) closes that gap: it blocks the FIRST
-/// TWO <c>Load</c> calls for the racing entity id on a two-party <see cref="Barrier"/> until both have
-/// arrived, then releases both together. Since <see cref="ApplyTransitionStep.RunAsync"/> calls
-/// <c>Load</c> before it resolves or writes anything, this guarantees both instances read the entity
-/// at the identical pre-write <c>seq</c> before either one attempts its write -- the genuine race the
-/// brief calls for, forced deterministically rather than hoped for via timing. All Load calls past the
-/// first two (e.g. <see cref="EnterStateStep"/>'s own Load, or this test's own polling) pass straight
-/// through, un-gated.
+/// <see cref="EfEntityStore"/> in this test's DI container only) closes that gap: for the FIRST TWO
+/// <c>Load</c> calls on the racing entity id it performs the underlying read, then holds the caller on
+/// a two-party <see cref="Barrier"/> until both have read, and releases both together. All Load calls
+/// past the first two (e.g. <see cref="EnterStateStep"/>'s own Load, or this test's own polling) pass
+/// straight through, un-gated.
+/// </para>
+/// <para>
+/// <b>Why the rendezvous is AFTER the read, not before it.</b> Blocking before the read synchronizes
+/// the two threads' ARRIVAL, not their OBSERVATION: once released, each thread still has its own read
+/// to perform, so on a loaded two-core runner one can be descheduled while the other completes an
+/// entire read-modify-write, leaving the second thread to legitimately observe the already-advanced
+/// <c>seq</c> and no race at all (observed on CI: both released within the same millisecond, one
+/// committing <c>seq 0-&gt;1</c>, the other losing ~19ms to scheduling and then committing
+/// <c>seq 1-&gt;2</c>). Blocking after the read is airtight instead: no instance can write before its
+/// own <c>Load</c> has returned, so a barrier placed between the read and the return guarantees both
+/// instances hold the same pre-write <c>seq</c> before either is released.
 /// </para>
 /// <para>
 /// <b>Two valid events, not one repeated.</b> The entity is seeded in <c>feature.statechart.json</c>'s
@@ -75,23 +77,10 @@ namespace Shokunin.Statecharts.Durable.Tests;
 public class ConcurrentEventsSerializeTests : IClassFixture<PostgresFixture>
 {
     private readonly PostgresFixture _fixture;
-    private readonly ITestOutputHelper _output;
 
-    public ConcurrentEventsSerializeTests(PostgresFixture fixture, ITestOutputHelper output)
+    public ConcurrentEventsSerializeTests(PostgresFixture fixture)
     {
         _fixture = fixture;
-        _output = output;
-    }
-
-    // TEMPORARY DIAGNOSTIC INSTRUMENTATION (issue: CI-only stall of this test). Writes to the xunit
-    // output sink -- which the console logger prints for a failing test -- and to stdout as a
-    // fallback. Revert this whole block, the ITestOutputHelper constructor parameter, the
-    // DiagnosticLoggerProvider, the RacingGate trace, and the DumpStallEvidence call once the CI
-    // evidence has been collected.
-    private void Diag(string line)
-    {
-        _output.WriteLine(line);
-        Console.WriteLine(line);
     }
 
     // ------------------------------------------------------------------------------------------
@@ -100,38 +89,40 @@ public class ConcurrentEventsSerializeTests : IClassFixture<PostgresFixture>
 
     /// <summary>
     /// A two-party rendezvous, keyed to one entity id: the first two <see cref="IEntityStore.Load"/>
-    /// calls for that id block until both have arrived, then release together. Every call after the
-    /// first two is a no-op pass-through. Registered as a DI SINGLETON so its state (the counter, the
-    /// <see cref="Barrier"/>) is shared across the per-scope <see cref="RacingEntityStore"/> instances
-    /// each <see cref="ApplyTransitionStep"/> resolves through its own fresh
-    /// <see cref="IServiceScopeFactory"/> scope.
+    /// calls for that id are held, after their read has completed, until both have arrived, then
+    /// released together. Every call after the first two is a no-op pass-through. Registered as a DI
+    /// SINGLETON so its state (the counter, the <see cref="Barrier"/>) is shared across the per-scope
+    /// <see cref="RacingEntityStore"/> instances each <see cref="ApplyTransitionStep"/> resolves
+    /// through its own fresh <see cref="IServiceScopeFactory"/> scope.
     /// </summary>
     private sealed class RacingGate(string entityId)
     {
+        /// <summary>
+        /// The barrier budget. Deliberately a quarter of the poll budget the test waits on, and
+        /// scaled by the same factor: this is a guard that should never fire in a healthy run, so it
+        /// must widen with the waits it guards or the margin inverts under a CI timeout scale. It
+        /// must also stay well clear of the poll budget, because the barrier blocks a workflow-core
+        /// worker thread -- a barrier that outlasts the poll turns "the race was never forced" into
+        /// an unexplained pair of still-Runnable instances.
+        /// </summary>
+        private static readonly TimeSpan BarrierBudget = TestTimeouts.ToFinish(TimeSpan.FromSeconds(5));
+
         private readonly Barrier _barrier = new(2);
         private int _armed;
+        private int _timedOut;
 
-        /// <summary>TEMPORARY DIAGNOSTIC: arrival and release records for the CI stall investigation.</summary>
-        public ConcurrentQueue<string> Trace { get; } = new();
+        /// <summary>True once a party gave up waiting for its counterpart, meaning the race this test
+        /// depends on was never forced. A guard, not a diagnostic: the test asserts on it, because the
+        /// alternative symptom is an opaque pair of non-terminal workflow statuses.</summary>
+        public bool TimedOut => Volatile.Read(ref _timedOut) != 0;
 
         public void MaybeBlock(string id)
         {
-            if (id == entityId)
+            if (id == entityId && Interlocked.Increment(ref _armed) <= 2)
             {
-                var arrival = Interlocked.Increment(ref _armed);
-                if (arrival <= 2)
+                if (!_barrier.SignalAndWait(BarrierBudget))
                 {
-                    Trace.Enqueue(
-                        $"{DateTimeOffset.UtcNow:O} arrival #{arrival} entering barrier "
-                        + $"(thread {Environment.CurrentManagedThreadId}).");
-                    var released = _barrier.SignalAndWait(TestTimeouts.ToFinish(TimeSpan.FromSeconds(20)));
-                    Trace.Enqueue(
-                        $"{DateTimeOffset.UtcNow:O} arrival #{arrival} left barrier, released={released} "
-                        + $"(false means the barrier wait TIMED OUT).");
-                }
-                else
-                {
-                    Trace.Enqueue($"{DateTimeOffset.UtcNow:O} arrival #{arrival} passed through un-gated.");
+                    Interlocked.Exchange(ref _timedOut, 1);
                 }
             }
         }
@@ -139,16 +130,20 @@ public class ConcurrentEventsSerializeTests : IClassFixture<PostgresFixture>
 
     /// <summary>
     /// An <see cref="IEntityStore"/> decorator over a real, scope-owned <see cref="EfEntityStore"/>:
-    /// every other member delegates straight through unchanged; <see cref="Load"/> alone consults the
-    /// shared <see cref="RacingGate"/> first. This is what makes the race deterministic instead of a
-    /// timing gamble -- see this class's remarks.
+    /// every other member delegates straight through unchanged; <see cref="Load"/> alone reads first
+    /// and then consults the shared <see cref="RacingGate"/> before returning. That order is the whole
+    /// point -- see this test class's remarks on why the rendezvous is after the read.
     /// </summary>
     private sealed class RacingEntityStore(EfEntityStore inner, RacingGate gate) : IEntityStore
     {
         public EntityInstance? Load(string id)
         {
+            // Read first: no caller can write before its own Load returns, so holding the caller here,
+            // with the entity already in hand, is what makes both parties observe the same pre-write
+            // seq. Rendezvousing before the read would synchronize arrival only.
+            var entity = inner.Load(id);
             gate.MaybeBlock(id);
-            return inner.Load(id);
+            return entity;
         }
 
         public void Create(EntityInstance entity) => inner.Create(entity);
@@ -165,69 +160,16 @@ public class ConcurrentEventsSerializeTests : IClassFixture<PostgresFixture>
         public Task Launch(string activityId, EntityInstance entity) => Task.CompletedTask;
     }
 
-    /// <summary>
-    /// TEMPORARY DIAGNOSTIC: buffers every log line this test's host emits (the engine's own
-    /// ILogger calls and workflow-core's) so the stall dump can replay them. Buffered rather than
-    /// written straight through, because a background workflow-core thread logging after the test
-    /// method returns would throw on a closed <see cref="ITestOutputHelper"/>. Scoped to this one
-    /// test's container; no shared fixture is touched.
-    /// </summary>
-    private sealed class DiagnosticLoggerProvider : ILoggerProvider
-    {
-        public ConcurrentQueue<string> Lines { get; } = new();
-
-        public ILogger CreateLogger(string categoryName) => new DiagnosticLogger(categoryName, Lines);
-
-        public void Dispose() { }
-
-        private sealed class DiagnosticLogger(string category, ConcurrentQueue<string> lines) : ILogger
-        {
-            public IDisposable BeginScope<TState>(TState state) where TState : notnull => NullScope.Instance;
-
-            public bool IsEnabled(LogLevel logLevel) => true;
-
-            public void Log<TState>(
-                LogLevel logLevel, EventId eventId, TState state, Exception? exception,
-                Func<TState, Exception?, string> formatter)
-            {
-                var line = $"{DateTimeOffset.UtcNow:O} [{logLevel}] {category}: {formatter(state, exception)}";
-                if (exception is not null)
-                {
-                    line += Environment.NewLine + "        EXCEPTION: " + exception;
-                }
-
-                lines.Enqueue(line);
-            }
-        }
-
-        private sealed class NullScope : IDisposable
-        {
-            public static readonly NullScope Instance = new();
-            public void Dispose() { }
-        }
-    }
-
     // ------------------------------------------------------------------------------------------
     // Host construction -- mirrors DurableTransitionTests.BuildHost, minus the loader plumbing
     // (this test needs no observer workflow), with IEntityStore swapped for the racing decorator.
     // ------------------------------------------------------------------------------------------
 
     private static ServiceProvider BuildHost(
-        string connectionString, StatechartDefinition def, IPathBinder binder, RacingGate gate,
-        DiagnosticLoggerProvider diagnosticLogs)
+        string connectionString, StatechartDefinition def, IPathBinder binder, RacingGate gate)
     {
         var services = new ServiceCollection();
-        // TEMPORARY DIAGNOSTIC: was `services.AddLogging()`. Debug level so workflow-core's own
-        // step-execution and error logging is captured alongside the engine's (ADR-0024).
-        services.AddLogging(b =>
-        {
-            b.SetMinimumLevel(LogLevel.Debug);
-            // EF Core's own Debug logging is one SQL command dump per poll; it would bury
-            // workflow-core's execution and error logging, which is what this dump is for.
-            b.AddFilter("Microsoft.EntityFrameworkCore", LogLevel.Warning);
-            b.AddFilter("Npgsql", LogLevel.Warning);
-            b.AddProvider(diagnosticLogs);
-        });
+        services.AddLogging();
         services.AddPostgresPersistence(connectionString, pollInterval: TimeSpan.FromMilliseconds(250));
 
         services.AddSingleton(def);
@@ -268,8 +210,7 @@ public class ConcurrentEventsSerializeTests : IClassFixture<PostgresFixture>
         var binder = new BinderRegistry().Resolve("jmespath");
 
         var gate = new RacingGate("f1");
-        var diagnosticLogs = new DiagnosticLoggerProvider();
-        using var provider = BuildHost(connectionString, def, binder, gate, diagnosticLogs);
+        using var provider = BuildHost(connectionString, def, binder, gate);
 
         using (var schemaScope = provider.CreateScope())
         {
@@ -305,8 +246,9 @@ public class ConcurrentEventsSerializeTests : IClassFixture<PostgresFixture>
         {
             // Two DIFFERENT valid events from "build": build.succeeded (high-risk -> test) and
             // build.failed (-> build, self-loop). Both resolve against seq=0 -- RacingEntityStore
-            // (via `gate`) forces both ApplyTransitionSteps to actually load at that same seq before
-            // either can write, regardless of which StartWorkflow call the host schedules first.
+            // (via `gate`) holds both ApplyTransitionSteps after their reads until both have read, so
+            // both provably observed that same seq before either can write, regardless of which
+            // StartWorkflow call the host schedules first.
             var instanceAId = await host.StartWorkflow(TransitionWorkflow.Id, new StateEventInput
             {
                 EntityId = "f1",
@@ -323,12 +265,13 @@ public class ConcurrentEventsSerializeTests : IClassFixture<PostgresFixture>
             var instanceA = await Poll.UntilComplete(persistence, instanceAId, TestTimeouts.ToFinish(TimeSpan.FromSeconds(20)));
             var instanceB = await Poll.UntilComplete(persistence, instanceBId, TestTimeouts.ToFinish(TimeSpan.FromSeconds(20)));
 
-            // TEMPORARY DIAGNOSTIC: dump workflow-core's own per-instance state, the entity row, the
-            // transition log, workflow-core's persisted execution errors, and the captured log lines.
-            // xunit prints this sink for a FAILING test, which is exactly when it is needed.
-            DumpStallEvidence(
-                provider, persistence, connectionString, gate, diagnosticLogs,
-                ("A build.succeeded user:a", instanceA), ("B build.failed user:b", instanceB));
+            // The race must actually have been forced. If a party gave up waiting at the barrier the
+            // two instances never held the same pre-write seq, and every assertion below is then
+            // measuring something other than the fence -- so say THAT, rather than leaving a reader
+            // with an unexplained pair of workflow statuses.
+            gate.TimedOut.Should().BeFalse(
+                "the two-party barrier must rendezvous for this test to exercise the seq fence at all; "
+                + "a timed-out barrier means only one instance ever reached Load, so no race was forced");
 
             // Exactly one instance actually wrote (Complete, having run ApplyTransition AND
             // EnterState); the other's ApplyTransitionStep hit the stale-seq fence
@@ -374,170 +317,6 @@ public class ConcurrentEventsSerializeTests : IClassFixture<PostgresFixture>
         finally
         {
             host.Stop();
-        }
-    }
-
-    // ----------------------------------------------------------------------------------------------
-    // TEMPORARY DIAGNOSTIC INSTRUMENTATION -- revert with the rest of this investigation's changes.
-    // ----------------------------------------------------------------------------------------------
-
-    /// <summary>
-    /// Dumps everything needed to tell a stalled instance from a slow one: workflow-core's own
-    /// per-instance state (status, next execution, and every execution pointer's activity, status,
-    /// sleep-until and retry count), workflow-core's persisted execution errors, the entity row and
-    /// its transition log, the race-gate trace, and the host's captured log lines.
-    /// </summary>
-    private void DumpStallEvidence(
-        IServiceProvider provider, IPersistenceProvider persistence, string connectionString,
-        RacingGate gate, DiagnosticLoggerProvider diagnosticLogs,
-        params (string Label, WorkflowInstance Instance)[] instances)
-    {
-        Diag("=================== STALL DIAGNOSTICS (temporary instrumentation) ===================");
-        Diag($"dumped at {DateTimeOffset.UtcNow:O}, processors={Environment.ProcessorCount}, "
-             + $"timeout scale env='{Environment.GetEnvironmentVariable("SHOKUNIN_TEST_TIMEOUT_SCALE")}'");
-
-        foreach (var (label, polled) in instances)
-        {
-            WorkflowInstance instance;
-            try
-            {
-                instance = persistence.GetWorkflowInstance(polled.Id).GetAwaiter().GetResult();
-            }
-            catch (Exception ex)
-            {
-                Diag($"--- instance {label}: re-read failed: {ex}");
-                instance = polled;
-            }
-
-            Diag($"--- instance {label}");
-            Diag($"    Id={instance.Id} Reference={instance.Reference ?? "<null>"} Status={instance.Status} "
-                 + $"Version={instance.Version} Definition={instance.WorkflowDefinitionId}");
-            Diag($"    CreateTime={instance.CreateTime:O} CompleteTime={instance.CompleteTime:O} "
-                 + $"NextExecution={instance.NextExecution?.ToString() ?? "<null>"} "
-                 + $"(NextExecution is a UTC ticks value; now={DateTime.UtcNow.Ticks})");
-            Diag(instance.Data is StateEventInput input
-                ? $"    Data: EntityId={input.EntityId} Type={input.Type} By={input.By} "
-                  + $"PostWriteSeq={input.PostWriteSeq?.ToString() ?? "<null>"}"
-                : $"    Data={instance.Data}");
-
-            var pointers = instance.ExecutionPointers?.ToList() ?? new List<ExecutionPointer>();
-            Diag($"    ExecutionPointers ({pointers.Count}):");
-            foreach (var ptr in pointers)
-            {
-                Diag($"      Id={ptr.Id} StepId={ptr.StepId} StepName={ptr.StepName ?? "<null>"} "
-                     + $"Active={ptr.Active} Status={ptr.Status}");
-                Diag($"        SleepUntil={ptr.SleepUntil?.ToString("O") ?? "<null>"} RetryCount={ptr.RetryCount} "
-                     + $"StartTime={ptr.StartTime?.ToString("O") ?? "<null>"} EndTime={ptr.EndTime?.ToString("O") ?? "<null>"}");
-                Diag($"        EventName={ptr.EventName ?? "<null>"} EventKey={ptr.EventKey ?? "<null>"} "
-                     + $"EventPublished={ptr.EventPublished} EventData={ptr.EventData ?? "<null>"}");
-                Diag($"        PersistenceData={ptr.PersistenceData ?? "<null>"} Outcome={ptr.Outcome ?? "<null>"} "
-                     + $"PredecessorId={ptr.PredecessorId ?? "<null>"} Children={ptr.Children?.Count ?? 0}");
-            }
-        }
-
-        Diag("--- workflow-core persisted execution errors");
-        DumpExecutionErrors(connectionString);
-
-        Diag("--- entity row and transition log");
-        try
-        {
-            using var scope = provider.CreateScope();
-            var store = scope.ServiceProvider.GetRequiredService<IEntityStore>();
-            var entity = store.Load("f1");
-            Diag(entity is null
-                ? "    entity f1: <not found>"
-                : $"    entity f1: State={entity.State} Seq={entity.Seq} Status={entity.Status} Data={entity.Data}");
-            var log = store.Log("f1");
-            Diag($"    transition_log rows ({log.Count}):");
-            foreach (var record in log)
-            {
-                Diag($"      seq={record.Seq} {record.From} --{record.Event}--> {record.To} "
-                     + $"by={record.By ?? "<null>"} guard={record.Guard ?? "<null>"} at={record.At:O}");
-            }
-        }
-        catch (Exception ex)
-        {
-            Diag($"    entity/log dump failed: {ex}");
-        }
-
-        Diag("--- race gate trace");
-        foreach (var line in gate.Trace)
-        {
-            Diag("    " + line);
-        }
-
-        var lines = diagnosticLogs.Lines.ToList();
-        const int Cap = 800;
-        var shown = lines.Count > Cap ? lines.Skip(lines.Count - Cap).ToList() : lines;
-        Diag($"--- host log lines ({lines.Count} captured, showing last {shown.Count})");
-        foreach (var line in shown)
-        {
-            Diag("    " + line);
-        }
-
-        Diag("================= END STALL DIAGNOSTICS =================");
-    }
-
-    /// <summary>
-    /// TEMPORARY DIAGNOSTIC: workflow-core exposes no read API for the errors it persists via
-    /// <c>IPersistenceProvider.PersistErrors</c>, so read them straight out of whatever error table
-    /// its EF/Postgres provider created in this test's isolated database.
-    /// </summary>
-    private void DumpExecutionErrors(string connectionString)
-    {
-        try
-        {
-            using var connection = new NpgsqlConnection(connectionString);
-            connection.Open();
-
-            var tables = new List<string>();
-            using (var find = connection.CreateCommand())
-            {
-                find.CommandText =
-                    "select table_schema, table_name from information_schema.tables "
-                    + "where table_name ilike '%error%'";
-                using var reader = find.ExecuteReader();
-                while (reader.Read())
-                {
-                    tables.Add($"\"{reader.GetString(0)}\".\"{reader.GetString(1)}\"");
-                }
-            }
-
-            if (tables.Count == 0)
-            {
-                Diag("    (no error table exists in this database)");
-                return;
-            }
-
-            foreach (var table in tables)
-            {
-                using var select = connection.CreateCommand();
-                select.CommandText = $"select * from {table}";
-                using var rows = select.ExecuteReader();
-                var any = false;
-                while (rows.Read())
-                {
-                    any = true;
-                    var text = new StringBuilder();
-                    for (var i = 0; i < rows.FieldCount; i++)
-                    {
-                        text.Append(rows.GetName(i)).Append('=')
-                            .Append(rows.IsDBNull(i) ? "<null>" : rows.GetValue(i)?.ToString())
-                            .Append("  ");
-                    }
-
-                    Diag($"    {table}: {text}");
-                }
-
-                if (!any)
-                {
-                    Diag($"    {table}: (no rows)");
-                }
-            }
-        }
-        catch (Exception ex)
-        {
-            Diag($"    execution-error dump failed: {ex}");
         }
     }
 }
