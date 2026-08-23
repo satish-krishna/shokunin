@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Shokunin.Persistence.Abstractions;
 using Shokunin.Persistence.EntityFramework;
 using Shokunin.Statecharts.Runtime;
 using System;
@@ -38,7 +39,14 @@ public static class PostgresPersistenceRegistration
         // The shared EF store resource (ADR-0021) for the statechart runtime's IEntityStore, and
         // the EfEntityStore itself. Module persistence assemblies (Task 5) bind to this same
         // StatechartDbContext rather than opening their own connection.
-        services.AddDbContext<StatechartDbContext>(o => o.UseNpgsql(connectionString));
+        services.AddDbContext<StatechartDbContext>(o => o.UseNpgsql(connectionString, npgsql =>
+        {
+            npgsql.MigrationsAssembly(StatechartSchema.MigrationsAssembly);
+            npgsql.MigrationsHistoryTable(StatechartSchema.HistoryTable);
+        }));
+        services.AddScoped<ISchemaInitializer>(sp =>
+            new EfSchemaInitializer<StatechartDbContext>(
+                sp.GetRequiredService<StatechartDbContext>(), StatechartSchema.ProbeTable));
         services.AddSingleton<IUniqueViolationClassifier, NpgsqlUniqueViolationClassifier>();
         services.AddScoped<IEntityStore, EfEntityStore>();
 
