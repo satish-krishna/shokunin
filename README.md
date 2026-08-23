@@ -1,10 +1,9 @@
 # Shokunin
 
-A schema-driven orchestration engine built on Workflow-Core: JSON workflow data,
-user-defined steps with typed DTO contracts and JSONPath/JMESPath binding, and a
-custom JSON definition loader.
+A schema-driven orchestration engine built on Workflow-Core: JSON workflow data, user-defined steps with typed DTO contracts and JSONPath/JMESPath binding, and a custom JSON definition loader.
 
 Design spec: `docs/format.md`
+
 Foundation proven across four spikes (see the workflow-lock-spike and workflow-binding-spike repos).
 
 ## Running the deployable service (dev)
@@ -16,3 +15,5 @@ Foundation proven across four spikes (see the workflow-lock-spike and workflow-b
 3. Tear down: `docker compose down -v` when done (drops the named volume too).
 
 Tests do not need step 1 — the integration suite (`SkeletonAppFactory`) spins up its own ephemeral Testcontainers Postgres per run, via `Workflows__ConnectionString` env vars that override `appsettings.Development.json`. Build/test with `dotnet test Shokunin.sln -maxcpucount:1` — the flag is required, not optional (see `CLAUDE.md`).
+
+Set `SHOKUNIN_TEST_TIMEOUT_SCALE=3` to reproduce a CI-only timeout locally. CI runs with that value because `Shokunin.Statecharts.Durable.Tests`' completion deadlines were tuned on a workstation and a 2-core runner is slower; the variable widens those waits and nothing else. See the timeout bullet in `CLAUDE.md` before changing any deadline in that project.
