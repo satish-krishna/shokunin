@@ -88,7 +88,8 @@ public sealed class ApplyTransitionStep : StepBodyAsync
                 entity.Status = EntityStatus.Failed;
                 entity.ClosedAt = _clock();
                 store.SaveWithLog(entity, new TransitionRecord(
-                    input.EntityId, failSeq, failFrom, input.Type, null, failFrom, input.By, _clock()));
+                    PseudoKey.New(), input.EntityId, failSeq, failFrom, input.Type, null, failFrom, input.By,
+                    _clock()));
                 // Nothing new was ENTERED (the entity stays in the state it failed in) -- leave
                 // PostWriteSeq unset so EnterStateStep no-ops instead of re-launching the failed
                 // state's activity on a now-Failed entity (which would be an infinite failure loop
@@ -141,7 +142,8 @@ public sealed class ApplyTransitionStep : StepBodyAsync
         // when ENTERING `from` is the same value the entity still holds right before LEAVING it now.
         var preWriteSeq = entity.Seq;
         var record = new TransitionRecord(
-            input.EntityId, preWriteSeq, from, input.Type, transition.When, transition.To, input.By, _clock());
+            PseudoKey.New(), input.EntityId, preWriteSeq, from, input.Type, transition.When, transition.To,
+            input.By, _clock());
 
         // ONE atomic commit: the seq-fenced entity write AND its transition-log append together --
         // a crash between them (the original two-call Save()+AppendLog() defect) is now structurally

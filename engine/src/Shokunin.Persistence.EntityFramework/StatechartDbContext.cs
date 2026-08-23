@@ -42,13 +42,15 @@ public class StatechartDbContext(DbContextOptions<StatechartDbContext> options) 
         modelBuilder.Entity<TransitionLogRow>(b =>
         {
             b.ToTable("transition_log");
-            b.HasKey(r => r.RowId);
-            b.Property(r => r.RowId).ValueGeneratedOnAdd();
+            b.HasKey(r => r.Id);
+            // ValueGeneratedNever: the key is the domain-minted PseudoKey the caller already set, so
+            // EF must persist it as given rather than let Postgres assign one.
+            b.Property(r => r.Id).ValueGeneratedNever();
             b.Property(r => r.EntityId).IsRequired();
             b.Property(r => r.From).IsRequired();
             b.Property(r => r.Event).IsRequired();
             b.Property(r => r.To).IsRequired();
-            b.HasIndex(r => new { r.EntityId, r.RowId });
+            b.HasIndex(r => new { r.EntityId, r.Seq });
         });
     }
 }
@@ -70,13 +72,13 @@ public class EntityRow
 }
 
 /// <summary>
-/// EF row shape for one <see cref="TransitionRecord"/>. <see cref="RowId"/> is a store-owned,
-/// auto-generated append-order key -- <see cref="TransitionRecord"/> itself has no such field, and
-/// none is needed by the <see cref="IEntityStore"/> port.
+/// EF row shape for one <see cref="TransitionRecord"/>. <see cref="Id"/> is the record's own
+/// domain-minted <see cref="PseudoKey"/> value, stored as the primary key -- the store assigns no
+/// identity of its own.
 /// </summary>
 public class TransitionLogRow
 {
-    public long RowId { get; set; }
+    public Guid Id { get; set; }
     public string EntityId { get; set; } = string.Empty;
     public long Seq { get; set; }
     public string From { get; set; } = string.Empty;

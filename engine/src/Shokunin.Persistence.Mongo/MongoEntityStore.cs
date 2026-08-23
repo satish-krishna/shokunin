@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using MongoDB.Bson.Serialization;
 using MongoDB.Driver;
 using Shokunin.Statecharts.Runtime;
 
@@ -16,7 +15,7 @@ namespace Shokunin.Persistence.Mongo;
 /// <remarks>
 /// <para>
 /// <b>The seq fence is EXPLICIT</b> -- <see cref="Save"/> issues a <see cref="IMongoCollection{TDocument}.ReplaceOne"/>
-/// filtered on <c>_id == entity.Id AND Seq == entity.Seq</c>. If <c>MatchedCount == 0</c> (no document
+/// filtered on <c>_id == entity.Id AND seq == entity.Seq</c>. If <c>MatchedCount == 0</c> (no document
 /// matched -- either the id does not exist, or another writer already advanced <c>Seq</c> past what
 /// this caller read), this throws <see cref="ConcurrencyException"/>. This deliberately does NOT lean
 /// on any Mongo optimistic-concurrency plugin or on write ordering: the contract test's stale-seq case
@@ -24,70 +23,37 @@ namespace Shokunin.Persistence.Mongo;
 /// land -- the same anti-fake-green rationale as <c>EfEntityStore</c> (see its remarks).
 /// </para>
 /// <para>
-/// <b>The entity <see cref="EntityInstance.Data"/> <c>JObject</c> needs its own Mongo serialization.</b>
-/// The <c>entities</c> collection is not a workflow-core member, so
-/// <see cref="ScopedWorkflowDataSerialization.EnsureRegistered"/> (scoped only to
-/// <c>WorkflowInstance.Data</c> / <c>Event.EventData</c> / <c>ExecutionPointer.EventData</c>, per
-/// ADR-0006) does not cover it. This type's static constructor registers a <c>BsonClassMap</c> for
-/// <see cref="EntityInstance"/> that serializes <c>Data</c> with <see cref="JObjectBsonSerializer"/>
-/// directly -- <see cref="EntityInstance.Data"/> is declared <c>JObject</c> (not <c>object</c>), so
-/// unlike <see cref="ScopedWorkflowDataSerialization"/>'s <c>WorkflowInstance.Data</c>/<c>Event.EventData</c>
-/// amendments, no <c>SerializerBase&lt;object&gt;</c> adapter is needed here: <see cref="JObjectBsonSerializer"/>'s
-/// <c>ValueType == typeof(JObject)</c> matches the member's declared type exactly.
-/// </para>
-/// <para>
-/// Runs once, guarded by a static constructor (the CLR runs it exactly once, before the first access
-/// to this type, per ECMA-335 <c>beforefieldinit</c>/explicit static constructor semantics) -- this
-/// covers both the DI-registered path (<see cref="MongoPersistenceRegistration.AddMongoPersistence"/>)
-/// and tests that construct <see cref="MongoEntityStore"/> directly against an <see cref="IMongoDatabase"/>,
-/// without needing a separate <c>EnsureRegistered()</c> call site.
+/// <b>The domain types are not the persistence schema.</b> Every method translates between
+/// <see cref="EntityInstance"/>/<see cref="TransitionRecord"/> and the store-owned
+/// <see cref="EntityDocument"/>/<see cref="TransitionDocument"/> shapes, which carry explicit
+/// <c>[BsonElement]</c> names (ADR-0029) -- the Mongo counterpart of the EF adapter's
+/// <c>EntityRow</c>/<c>TransitionLogRow</c> translation. The <c>JObject</c> entity data's Mongo
+/// serialization is declared on <see cref="EntityDocument.Data"/>; see that type's remarks for why
+/// <see cref="ScopedWorkflowDataSerialization"/> does not cover the <c>entities</c> collection.
 /// </para>
 /// </remarks>
 public sealed class MongoEntityStore : IEntityStore
 {
-    private readonly IMongoCollection<EntityInstance> _entities;
-    private readonly IMongoCollection<TransitionRecord> _log;
-
-    static MongoEntityStore()
-    {
-        if (!BsonClassMap.IsClassMapRegistered(typeof(EntityInstance)))
-        {
-            BsonClassMap.RegisterClassMap<EntityInstance>(cm =>
-            {
-                cm.AutoMap();
-                cm.MapIdProperty(e => e.Id);
-                cm.GetMemberMap(e => e.Data).SetSerializer(new JObjectBsonSerializer());
-            });
-        }
-
-        if (!BsonClassMap.IsClassMapRegistered(typeof(TransitionRecord)))
-        {
-            BsonClassMap.RegisterClassMap<TransitionRecord>(cm =>
-            {
-                cm.AutoMap();
-                // TransitionRecord has no id member of its own (the IEntityStore port needs none);
-                // Mongo still stamps every inserted document with a server-generated ObjectId "_id"
-                // that this immutable record's constructor-matching creator map cannot bind to, so
-                // extra elements must be tolerated on read.
-                cm.SetIgnoreExtraElements(true);
-            });
-        }
-    }
+    private readonly IMongoCollection<EntityDocument> _entities;
+    private readonly IMongoCollection<TransitionDocument> _log;
 
     public MongoEntityStore(IMongoDatabase database)
     {
-        _entities = database.GetCollection<EntityInstance>("entities");
-        _log = database.GetCollection<TransitionRecord>("transition_log");
+        _entities = database.GetCollection<EntityDocument>("entities");
+        _log = database.GetCollection<TransitionDocument>("transition_log");
     }
 
-    public EntityInstance? Load(string id) =>
-        _entities.Find(Builders<EntityInstance>.Filter.Eq(e => e.Id, id)).FirstOrDefault();
+    public EntityInstance? Load(string id)
+    {
+        var document = _entities.Find(Builders<EntityDocument>.Filter.Eq(e => e.Id, id)).FirstOrDefault();
+        return document is null ? null : ToInstance(document);
+    }
 
     public void Create(EntityInstance entity)
     {
         try
         {
-            _entities.InsertOne(entity);
+            _entities.InsertOne(ToDocument(entity, entity.Seq));
         }
         catch (MongoWriteException ex) when (ex.WriteError.Category == ServerErrorCategory.DuplicateKey)
         {
@@ -98,21 +64,8 @@ public sealed class MongoEntityStore : IEntityStore
     public void Save(EntityInstance entity)
     {
         var expectedSeq = entity.Seq;
-
-        var filter = Builders<EntityInstance>.Filter.And(
-            Builders<EntityInstance>.Filter.Eq(e => e.Id, entity.Id),
-            Builders<EntityInstance>.Filter.Eq(e => e.Seq, expectedSeq));
-
-        var replacement = new EntityInstance
-        {
-            Id = entity.Id,
-            EntityType = entity.EntityType,
-            State = entity.State,
-            Status = entity.Status,
-            Data = entity.Data,
-            Seq = expectedSeq + 1,
-            ClosedAt = entity.ClosedAt
-        };
+        var filter = SeqFence(entity.Id, expectedSeq);
+        var replacement = ToDocument(entity, expectedSeq + 1);
 
         var result = _entities.ReplaceOne(filter, replacement);
 
@@ -123,7 +76,7 @@ public sealed class MongoEntityStore : IEntityStore
         }
     }
 
-    public void AppendLog(TransitionRecord record) => _log.InsertOne(record);
+    public void AppendLog(TransitionRecord record) => _log.InsertOne(ToDocument(record));
 
     /// <summary>
     /// The seq-fenced <see cref="ReplaceOne"/> and the log <see cref="InsertOne"/> run inside ONE
@@ -139,21 +92,8 @@ public sealed class MongoEntityStore : IEntityStore
     public void SaveWithLog(EntityInstance entity, TransitionRecord record)
     {
         var expectedSeq = entity.Seq;
-
-        var filter = Builders<EntityInstance>.Filter.And(
-            Builders<EntityInstance>.Filter.Eq(e => e.Id, entity.Id),
-            Builders<EntityInstance>.Filter.Eq(e => e.Seq, expectedSeq));
-
-        var replacement = new EntityInstance
-        {
-            Id = entity.Id,
-            EntityType = entity.EntityType,
-            State = entity.State,
-            Status = entity.Status,
-            Data = entity.Data,
-            Seq = expectedSeq + 1,
-            ClosedAt = entity.ClosedAt
-        };
+        var filter = SeqFence(entity.Id, expectedSeq);
+        var replacement = ToDocument(entity, expectedSeq + 1);
 
         using var session = _entities.Database.Client.StartSession();
         session.StartTransaction();
@@ -167,7 +107,7 @@ public sealed class MongoEntityStore : IEntityStore
                     $"Stale write to '{entity.Id}': expected seq {expectedSeq} was not matched.");
             }
 
-            _log.InsertOne(session, record);
+            _log.InsertOne(session, ToDocument(record));
             session.CommitTransaction();
         }
         catch (Exception) when (session.IsInTransaction)
@@ -181,7 +121,54 @@ public sealed class MongoEntityStore : IEntityStore
     }
 
     public IReadOnlyList<TransitionRecord> Log(string id) =>
-        _log.Find(Builders<TransitionRecord>.Filter.Eq(r => r.EntityId, id))
+        _log.Find(Builders<TransitionDocument>.Filter.Eq(r => r.EntityId, id))
             .SortBy(r => r.Seq)
+            .ToList()
+            .Select(ToRecord)
             .ToList();
+
+    /// <summary>The optimistic-concurrency fence itself: id AND the seq the caller read. Built here
+    /// once so <see cref="Save"/> and <see cref="SaveWithLog"/> cannot drift apart.</summary>
+    private static FilterDefinition<EntityDocument> SeqFence(string id, long expectedSeq) =>
+        Builders<EntityDocument>.Filter.And(
+            Builders<EntityDocument>.Filter.Eq(e => e.Id, id),
+            Builders<EntityDocument>.Filter.Eq(e => e.Seq, expectedSeq));
+
+    private static EntityDocument ToDocument(EntityInstance e, long seq) => new()
+    {
+        Id = e.Id,
+        EntityType = e.EntityType,
+        State = e.State,
+        Status = e.Status,
+        Data = e.Data,
+        Seq = seq,
+        ClosedAt = e.ClosedAt
+    };
+
+    private static EntityInstance ToInstance(EntityDocument d) => new()
+    {
+        Id = d.Id,
+        EntityType = d.EntityType,
+        State = d.State,
+        Status = d.Status,
+        Data = d.Data,
+        Seq = d.Seq,
+        ClosedAt = d.ClosedAt
+    };
+
+    private static TransitionDocument ToDocument(TransitionRecord r) => new()
+    {
+        Id = r.Id.Value,
+        EntityId = r.EntityId,
+        Seq = r.Seq,
+        From = r.From,
+        Event = r.Event,
+        Guard = r.Guard,
+        To = r.To,
+        By = r.By,
+        At = r.At
+    };
+
+    private static TransitionRecord ToRecord(TransitionDocument d) =>
+        new(new PseudoKey(d.Id), d.EntityId, d.Seq, d.From, d.Event, d.Guard, d.To, d.By, d.At);
 }

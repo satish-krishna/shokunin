@@ -2,7 +2,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using MongoDB.Driver;
 using Shokunin.Persistence.Abstractions;
-using Shokunin.Statecharts.Runtime;
 
 namespace Shokunin.Persistence.Mongo;
 
@@ -11,17 +10,19 @@ namespace Shokunin.Persistence.Mongo;
 /// declared an index for the transition-log read path and Mongo has never had one (ADR-0029).
 /// </summary>
 /// <remarks>
-/// Keyed on (EntityId, Seq), matching MongoEntityStore's actual read — Filter.Eq(r => r.EntityId)
-/// with SortBy(r => r.Seq). NOT (EntityId, RowId): RowId is a store-owned EF column with no Mongo
-/// counterpart, and an index on a field that does not exist is not an error, just an index nothing
-/// uses. Element names are PascalCase because TransitionRecord is mapped directly by the driver.
+/// Keyed on (entityId, seq), matching MongoEntityStore's actual read — Filter.Eq(r => r.EntityId)
+/// with SortBy(r => r.Seq) -- the same pair the EF model indexes, now that both providers order the
+/// log by the domain-owned Seq. An index on a field that does not exist is not an error in Mongo,
+/// just an index nothing uses, so it is keyed through the typed builder against TransitionDocument (ADR-0029) so the driver
+/// resolves the stored element names from that type's explicit [BsonElement] attributes rather than
+/// from hand-written strings.
 /// </remarks>
 public sealed class MongoStatechartSchemaInitializer(IMongoDatabase database) : ISchemaInitializer
 {
     public Task Initialize(CancellationToken ct) =>
-        database.GetCollection<TransitionRecord>("transition_log").Indexes.CreateOneAsync(
-            new CreateIndexModel<TransitionRecord>(
-                Builders<TransitionRecord>.IndexKeys.Ascending(r => r.EntityId).Ascending(r => r.Seq),
+        database.GetCollection<TransitionDocument>("transition_log").Indexes.CreateOneAsync(
+            new CreateIndexModel<TransitionDocument>(
+                Builders<TransitionDocument>.IndexKeys.Ascending(r => r.EntityId).Ascending(r => r.Seq),
                 new CreateIndexOptions { Name = "ix_transition_log_entity_seq" }),
             cancellationToken: ct);
 }

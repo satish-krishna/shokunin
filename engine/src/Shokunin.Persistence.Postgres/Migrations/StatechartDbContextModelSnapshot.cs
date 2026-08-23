@@ -56,11 +56,8 @@ namespace Shokunin.Persistence.Postgres.Migrations
 
             modelBuilder.Entity("Shokunin.Persistence.EntityFramework.TransitionLogRow", b =>
                 {
-                    b.Property<long>("RowId")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("bigint");
-
-                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("RowId"));
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
 
                     b.Property<DateTimeOffset>("At")
                         .HasColumnType("timestamp with time zone");
@@ -90,9 +87,9 @@ namespace Shokunin.Persistence.Postgres.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
-                    b.HasKey("RowId");
+                    b.HasKey("Id");
 
-                    b.HasIndex("EntityId", "RowId");
+                    b.HasIndex("EntityId", "Seq");
 
                     b.ToTable("transition_log", (string)null);
                 });

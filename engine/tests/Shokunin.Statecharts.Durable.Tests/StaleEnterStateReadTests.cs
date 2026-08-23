@@ -99,8 +99,8 @@ public class StaleEnterStateReadTests : IClassFixture<PostgresFixture>
             using var scope = _scopeFactory.CreateScope();
             var store = scope.ServiceProvider.GetRequiredService<IEntityStore>();
             store.AppendLog(new TransitionRecord(
-                entity.Id, entity.Seq, "LAUNCH", $"{LaunchMarkerPrefix}{activityId}", null, "LAUNCH",
-                null, DateTimeOffset.UtcNow));
+                PseudoKey.New(), entity.Id, entity.Seq, "LAUNCH", $"{LaunchMarkerPrefix}{activityId}", null,
+                "LAUNCH", null, DateTimeOffset.UtcNow));
             return Task.CompletedTask;
         }
     }

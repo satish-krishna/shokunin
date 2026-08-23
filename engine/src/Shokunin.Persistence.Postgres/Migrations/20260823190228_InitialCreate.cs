@@ -1,6 +1,5 @@
 ﻿using System;
 using Microsoft.EntityFrameworkCore.Migrations;
-using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 
 #nullable disable
 
@@ -33,8 +32,7 @@ namespace Shokunin.Persistence.Postgres.Migrations
                 name: "transition_log",
                 columns: table => new
                 {
-                    RowId = table.Column<long>(type: "bigint", nullable: false)
-                        .Annotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.IdentityByDefaultColumn),
+                    Id = table.Column<Guid>(type: "uuid", nullable: false),
                     EntityId = table.Column<string>(type: "text", nullable: false),
                     Seq = table.Column<long>(type: "bigint", nullable: false),
                     From = table.Column<string>(type: "text", nullable: false),
@@ -46,13 +44,13 @@ namespace Shokunin.Persistence.Postgres.Migrations
                 },
                 constraints: table =>
                 {
-                    table.PrimaryKey("PK_transition_log", x => x.RowId);
+                    table.PrimaryKey("PK_transition_log", x => x.Id);
                 });
 
             migrationBuilder.CreateIndex(
-                name: "IX_transition_log_EntityId_RowId",
+                name: "IX_transition_log_EntityId_Seq",
                 table: "transition_log",
-                columns: new[] { "EntityId", "RowId" });
+                columns: new[] { "EntityId", "Seq" });
         }
 
         /// <inheritdoc />
