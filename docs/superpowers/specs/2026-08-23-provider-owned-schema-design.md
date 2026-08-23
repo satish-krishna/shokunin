@@ -1,7 +1,7 @@
 # Provider-owned schema (Slice 0.5) — design
 
 - **Date:** 2026-08-23
-- **Status:** Approved, not yet implemented
+- **Status:** Implemented. Where this design and `docs/adr/0029-provider-owned-schema.md` differ, the ADR records what actually shipped — most importantly, the EF Core 10 bump in decision 4 was run as a spike and rejected, so the repo stays on EF Core 8.0.17 with a Medallion Postgres advisory-lock lease around the initializer loop.
 - **Follows:** Slice 0 (request pipeline chassis, `e1be784`)
 - **Precedes:** Slice 1 (definition catalog, `2026-08-23-definition-catalog-design.md`)
 

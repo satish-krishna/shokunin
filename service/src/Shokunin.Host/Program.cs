@@ -1,4 +1,4 @@
-using FastEndpoints;
+﻿using FastEndpoints;
 using FastEndpoints.Swagger;
 using Medallion.Threading.Postgres;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
@@ -94,14 +94,15 @@ var app = builder.Build();
 // PostgresLockingRegistration.AddPostgresLocking, which would also repoint workflow-core's own
 // host-level lock at Postgres -- out of scope here). A failure to acquire the lease surfaces as a
 // TimeoutException rather than letting a pod start unmigrated.
-// The explicit interface type on this variable is load-bearing, not a style choice. Through
-// IDistributedLockProvider, CreateLock(name) resolves to Medallion's interface implementation,
-// which builds a PostgresAdvisoryLockKey with hashing enabled, so a descriptive name of any length
-// is accepted. Changing this declaration to var -- or to the concrete
-// PostgresDistributedSynchronizationProvider type -- binds CreateLock to the concrete overload
-// instead, which does NOT hash and rejects any name longer than Postgres's raw advisory-key limit.
-// SchemaBootstrap.LockName is well past that limit, so that edit compiles cleanly and then throws
-// at host startup.
+// The lease is Postgres-host-specific, not the general mechanism: it wraps EVERY registered
+// initializer -- including a Mongo one, were any registered -- in an advisory lock built from
+// Workflows:ConnectionString, which a Mongo-configured host could not acquire at boot. This host
+// composes Postgres only, so no such configuration exists today.
+// The explicit interface type on this variable is required, not a style choice.
+// PostgresDistributedSynchronizationProvider exposes only a CreateLock overload taking a
+// PostgresAdvisoryLockKey; IDistributedLockProvider.CreateLock(string) is an explicit interface
+// implementation. Only the interface path hashes a descriptive name into a 64-bit advisory key,
+// which is what lets SchemaBootstrap.LockName be readable rather than a number.
 Medallion.Threading.IDistributedLockProvider schemaLockProvider =
     new PostgresDistributedSynchronizationProvider(connectionString);
 await using (await schemaLockProvider.CreateLock(SchemaBootstrap.LockName)
