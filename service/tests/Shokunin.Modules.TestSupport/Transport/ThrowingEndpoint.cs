@@ -8,6 +8,11 @@ namespace Shokunin.Modules.TestSupport.Transport;
 
 public sealed class ThrowRequest
 {
+    // FastEndpoints.Swagger's operation processor rejects a request DTO with no publicly
+    // accessible properties (NotSupportedException while generating the document). This DTO
+    // carries no real request data -- the endpoint always throws -- so the property exists only
+    // to satisfy that requirement.
+    public string? Unused { get; set; }
 }
 
 public sealed class ThrowResponse

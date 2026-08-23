@@ -1,7 +1,9 @@
 using FastEndpoints;
+using FastEndpoints.Swagger;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Scalar.AspNetCore;
 using Shokunin.Host;
 using Shokunin.Host.Security;
 using Shokunin.Modules.Workflows.Persistence.Postgres;
@@ -58,6 +60,11 @@ if (endpointAssemblies.Length > 0)
     {
         o.DisableAutoDiscovery = true;
         o.Assemblies = endpointAssemblies;
+    })
+    .SwaggerDocument(o => o.DocumentSettings = s =>
+    {
+        s.Title = "Shokunin API";
+        s.Version = "v1";
     });
 }
 
@@ -93,6 +100,10 @@ app.UseExceptionHandler();
 if (endpointAssemblies.Length > 0)
 {
     app.UseFastEndpoints(c => c.Errors.UseProblemDetails());
+    // Inside the same guard as UseFastEndpoints: the document is generated from the endpoints, so
+    // with none registered there is nothing to describe and SwaggerDocument was never called.
+    app.UseSwaggerGen();
+    app.MapScalarApiReference(o => o.WithOpenApiRoutePattern("/swagger/v1/swagger.json"));
 }
 app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = r => r.Tags.Contains("live") });
 app.Run();
