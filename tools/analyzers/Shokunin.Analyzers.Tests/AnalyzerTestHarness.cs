@@ -1,0 +1,76 @@
+using System.Threading.Tasks;
+using Microsoft.CodeAnalysis.CSharp.Testing;
+using Microsoft.CodeAnalysis.Testing;
+using Shokunin.Analyzers;
+
+namespace Shokunin.Analyzers.Tests;
+
+internal static class AnalyzerTestHarness
+{
+    /// <summary>Stub declarations every test source prepends. The analyzer resolves both types by
+    /// metadata name, and a source-declared type resolves exactly as a referenced one does, so the
+    /// tests need no real FastEndpoints or Shokunin.Web reference.</summary>
+    public const string Stubs = """
+        namespace FastEndpoints
+        {
+            public interface IEndpoint { }
+            public abstract class BaseEndpoint : IEndpoint
+            {
+                public void Get(string route) { }
+                public void Post(string route) { }
+                public void Put(string route) { }
+                public void Patch(string route) { }
+                public void Delete(string route) { }
+                public void Routes(params string[] routes) { }
+                public void AllowAnonymous() { }
+                public abstract void Configure();
+            }
+            public abstract class Endpoint<TRequest, TResponse> : BaseEndpoint { }
+        }
+
+        namespace Shokunin.Web
+        {
+            public abstract class ResultEndpoint<TRequest, TResponse>
+                : FastEndpoints.Endpoint<TRequest, TResponse> { }
+        }
+        """;
+
+    /// <summary>Runs the analyzer over Stubs + source in an assembly named like a real module, and
+    /// asserts the reported diagnostics match exactly.</summary>
+    public static async Task Verify(string source, params DiagnosticResult[] expected)
+        => await Verify(Stubs, source, expected);
+
+    /// <summary>Same as the two-argument overload, but with the stub set supplied by the caller
+    /// instead of the default Stubs, so later tasks can reuse the harness with a different stub
+    /// set rather than duplicating it.</summary>
+    public static async Task Verify(string stubs, string source, params DiagnosticResult[] expected)
+    {
+        var test = new CSharpAnalyzerTest<EndpointContractAnalyzer, DefaultVerifier>
+        {
+            // source before stubs, not stubs before source: every test source opens with a using
+            // directive, and stubs are top-level namespace declarations. A using directive is only
+            // legal before all namespace-member declarations in a compilation unit (CS1529), so the
+            // using directives in source must land ahead of the namespace blocks in stubs.
+            TestCode = source + "\n" + stubs,
+        };
+        test.ExpectedDiagnostics.AddRange(expected);
+        test.SolutionTransforms.Add((solution, projectId) =>
+            solution.GetProject(projectId)!.WithAssemblyName("Shokunin.Modules.Sample").Solution);
+        await test.RunAsync();
+    }
+
+    /// <summary>Same as Verify, but in an assembly outside the module naming convention, to prove
+    /// the analyzer stays silent where it has no jurisdiction.</summary>
+    public static async Task VerifyOutsideModules(string source)
+    {
+        var test = new CSharpAnalyzerTest<EndpointContractAnalyzer, DefaultVerifier>
+        {
+            // See the comment in Verify(string, string, DiagnosticResult[]) above: source must
+            // precede stubs so its leading using directives satisfy CS1529.
+            TestCode = source + "\n" + Stubs,
+        };
+        test.SolutionTransforms.Add((solution, projectId) =>
+            solution.GetProject(projectId)!.WithAssemblyName("Shokunin.Host").Solution);
+        await test.RunAsync();
+    }
+}

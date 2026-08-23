@@ -1,0 +1,10 @@
+; Unshipped analyzer release
+; https://github.com/dotnet/roslyn-analyzers/blob/main/src/Microsoft.CodeAnalysis.Analyzers/ReleaseTrackingAnalyzers.Help.md
+
+### New Rules
+
+Rule ID | Category | Severity | Notes
+--------|----------|----------|-------
+SK0001 | Transport | Error | Module endpoint must derive from ResultEndpoint, see EndpointContractAnalyzer
+SK0002 | Transport | Error | ResultEndpoint could not be resolved; SK0001 enforced nothing, see EndpointContractAnalyzer
+SK0003 | Transport | Error | Endpoint route is not a versioned literal, see EndpointContractAnalyzer
