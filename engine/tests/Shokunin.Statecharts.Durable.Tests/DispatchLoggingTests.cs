@@ -1,4 +1,5 @@
 using FluentAssertions;
+using System.Threading;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Newtonsoft.Json.Linq;
@@ -72,7 +73,8 @@ public class DispatchLoggingTests : IClassFixture<PostgresFixture>
         using (var schemaScope = provider.CreateScope())
         {
             var db = schemaScope.ServiceProvider.GetRequiredService<StatechartDbContext>();
-            db.Database.EnsureCreated();
+            await new EfSchemaInitializer<StatechartDbContext>(db, StatechartSchema.ProbeTable)
+                .Initialize(CancellationToken.None);
         }
 
         using (var seedScope = provider.CreateScope())
@@ -128,7 +130,8 @@ public class DispatchLoggingTests : IClassFixture<PostgresFixture>
         using (var schemaScope = provider.CreateScope())
         {
             var db = schemaScope.ServiceProvider.GetRequiredService<StatechartDbContext>();
-            db.Database.EnsureCreated();
+            await new EfSchemaInitializer<StatechartDbContext>(db, StatechartSchema.ProbeTable)
+                .Initialize(CancellationToken.None);
         }
 
         using (var seedScope = provider.CreateScope())
@@ -192,7 +195,8 @@ public class DispatchLoggingTests : IClassFixture<PostgresFixture>
         using (var schemaScope = provider.CreateScope())
         {
             var db = schemaScope.ServiceProvider.GetRequiredService<StatechartDbContext>();
-            db.Database.EnsureCreated();
+            await new EfSchemaInitializer<StatechartDbContext>(db, StatechartSchema.ProbeTable)
+                .Initialize(CancellationToken.None);
         }
 
         using (var seedScope = provider.CreateScope())

@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
@@ -87,7 +88,8 @@ public class DispatcherEpochTests : IClassFixture<PostgresFixture>
         using (var schemaScope = provider.CreateScope())
         {
             var db = schemaScope.ServiceProvider.GetRequiredService<StatechartDbContext>();
-            db.Database.EnsureCreated();
+            await new EfSchemaInitializer<StatechartDbContext>(db, StatechartSchema.ProbeTable)
+                .Initialize(CancellationToken.None);
         }
 
         // Seed directly at a non-zero epoch (seq=5) in "deploy" -- standing in for an entity that

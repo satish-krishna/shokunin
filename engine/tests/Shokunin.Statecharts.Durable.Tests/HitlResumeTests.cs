@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
@@ -89,7 +90,8 @@ public class HitlResumeTests : IClassFixture<PostgresFixture>
         using (var schemaScope = provider1.CreateScope())
         {
             var db = schemaScope.ServiceProvider.GetRequiredService<StatechartDbContext>();
-            db.Database.EnsureCreated();
+            await new EfSchemaInitializer<StatechartDbContext>(db, StatechartSchema.ProbeTable)
+                .Initialize(CancellationToken.None);
         }
 
         var host1 = provider1.GetRequiredService<IWorkflowHost>();

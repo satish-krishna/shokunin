@@ -8,10 +8,11 @@ namespace Shokunin.Statecharts.Durable.Tests;
 /// container and returns a connection string pointed at it, so every test in this project (Tasks
 /// 5-10) gets a genuinely isolated database -- both for workflow-core's own tables (created via
 /// <c>AddPostgresPersistence</c>'s <c>canCreateDB</c>/<c>canMigrateDB</c>) and for
-/// <c>StatechartDbContext</c>'s <c>entities</c>/<c>transition_log</c> tables (created by the caller
-/// via <c>Database.EnsureCreated()</c> -- see <c>Shokunin.Persistence.Postgres.Tests.TestDb</c>'s
-/// remarks on why database-level isolation, not just schema, is required for
-/// <c>EnsureCreated()</c> to actually run).
+/// <c>StatechartDbContext</c>'s <c>entities</c>/<c>transition_log</c> tables (built by the caller
+/// running its migrations via <c>EfSchemaInitializer</c>, resolved from the DI container
+/// <c>AddPostgresPersistence</c> configures -- see
+/// <c>Shokunin.Persistence.Postgres.Tests.TestDb</c>'s remarks on why database-level isolation is
+/// still needed even though schema no longer comes from <c>EnsureCreated()</c>).
 /// </summary>
 internal static class TestDb
 {

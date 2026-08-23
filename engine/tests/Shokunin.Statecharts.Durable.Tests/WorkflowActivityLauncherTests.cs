@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
@@ -97,7 +98,9 @@ public class WorkflowActivityLauncherTests : IClassFixture<PostgresFixture>
         using var provider = BuildHost(connectionString);
         using (var schemaScope = provider.CreateScope())
         {
-            schemaScope.ServiceProvider.GetRequiredService<StatechartDbContext>().Database.EnsureCreated();
+            await new EfSchemaInitializer<StatechartDbContext>(
+                schemaScope.ServiceProvider.GetRequiredService<StatechartDbContext>(), StatechartSchema.ProbeTable)
+                .Initialize(CancellationToken.None);
         }
 
         var host = provider.GetRequiredService<IWorkflowHost>();

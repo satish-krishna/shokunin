@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
@@ -165,7 +166,9 @@ public class ActivitySpineMultiHostTests : IClassFixture<PostgresFixture>
         // Schema created ONCE -- both hosts share it (same database, same connection string).
         using (var schemaScope = provider1.CreateScope())
         {
-            schemaScope.ServiceProvider.GetRequiredService<StatechartDbContext>().Database.EnsureCreated();
+            await new EfSchemaInitializer<StatechartDbContext>(
+                schemaScope.ServiceProvider.GetRequiredService<StatechartDbContext>(), StatechartSchema.ProbeTable)
+                .Initialize(CancellationToken.None);
         }
 
         RegisterFeatureWorkflows(provider1);
@@ -237,7 +240,9 @@ public class ActivitySpineMultiHostTests : IClassFixture<PostgresFixture>
 
         using (var schemaScope = provider.CreateScope())
         {
-            schemaScope.ServiceProvider.GetRequiredService<StatechartDbContext>().Database.EnsureCreated();
+            await new EfSchemaInitializer<StatechartDbContext>(
+                schemaScope.ServiceProvider.GetRequiredService<StatechartDbContext>(), StatechartSchema.ProbeTable)
+                .Initialize(CancellationToken.None);
         }
 
         RegisterFeatureWorkflows(provider);

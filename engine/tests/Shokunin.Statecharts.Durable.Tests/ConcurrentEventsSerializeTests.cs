@@ -184,7 +184,8 @@ public class ConcurrentEventsSerializeTests : IClassFixture<PostgresFixture>
         using (var schemaScope = provider.CreateScope())
         {
             var db = schemaScope.ServiceProvider.GetRequiredService<StatechartDbContext>();
-            db.Database.EnsureCreated();
+            await new EfSchemaInitializer<StatechartDbContext>(db, StatechartSchema.ProbeTable)
+                .Initialize(CancellationToken.None);
         }
 
         // Seed directly in "build" (seq=0, riskLevel=high) -- Create() is never gated by RacingGate,
