@@ -1,11 +1,16 @@
 using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Newtonsoft.Json.Linq;
+using Npgsql;
 using Shokunin.Persistence.EntityFramework;
 using Shokunin.Persistence.Postgres;
 using Shokunin.Statecharts.Definition;
@@ -15,6 +20,7 @@ using Shokunin.Workflows.Binding;
 using WorkflowCore.Interface;
 using WorkflowCore.Models;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace Shokunin.Statecharts.Durable.Tests;
 
@@ -69,10 +75,23 @@ namespace Shokunin.Statecharts.Durable.Tests;
 public class ConcurrentEventsSerializeTests : IClassFixture<PostgresFixture>
 {
     private readonly PostgresFixture _fixture;
+    private readonly ITestOutputHelper _output;
 
-    public ConcurrentEventsSerializeTests(PostgresFixture fixture)
+    public ConcurrentEventsSerializeTests(PostgresFixture fixture, ITestOutputHelper output)
     {
         _fixture = fixture;
+        _output = output;
+    }
+
+    // TEMPORARY DIAGNOSTIC INSTRUMENTATION (issue: CI-only stall of this test). Writes to the xunit
+    // output sink -- which the console logger prints for a failing test -- and to stdout as a
+    // fallback. Revert this whole block, the ITestOutputHelper constructor parameter, the
+    // DiagnosticLoggerProvider, the RacingGate trace, and the DumpStallEvidence call once the CI
+    // evidence has been collected.
+    private void Diag(string line)
+    {
+        _output.WriteLine(line);
+        Console.WriteLine(line);
     }
 
     // ------------------------------------------------------------------------------------------
@@ -92,11 +111,28 @@ public class ConcurrentEventsSerializeTests : IClassFixture<PostgresFixture>
         private readonly Barrier _barrier = new(2);
         private int _armed;
 
+        /// <summary>TEMPORARY DIAGNOSTIC: arrival and release records for the CI stall investigation.</summary>
+        public ConcurrentQueue<string> Trace { get; } = new();
+
         public void MaybeBlock(string id)
         {
-            if (id == entityId && Interlocked.Increment(ref _armed) <= 2)
+            if (id == entityId)
             {
-                _barrier.SignalAndWait(TestTimeouts.ToFinish(TimeSpan.FromSeconds(20)));
+                var arrival = Interlocked.Increment(ref _armed);
+                if (arrival <= 2)
+                {
+                    Trace.Enqueue(
+                        $"{DateTimeOffset.UtcNow:O} arrival #{arrival} entering barrier "
+                        + $"(thread {Environment.CurrentManagedThreadId}).");
+                    var released = _barrier.SignalAndWait(TestTimeouts.ToFinish(TimeSpan.FromSeconds(20)));
+                    Trace.Enqueue(
+                        $"{DateTimeOffset.UtcNow:O} arrival #{arrival} left barrier, released={released} "
+                        + $"(false means the barrier wait TIMED OUT).");
+                }
+                else
+                {
+                    Trace.Enqueue($"{DateTimeOffset.UtcNow:O} arrival #{arrival} passed through un-gated.");
+                }
             }
         }
     }
@@ -129,16 +165,69 @@ public class ConcurrentEventsSerializeTests : IClassFixture<PostgresFixture>
         public Task Launch(string activityId, EntityInstance entity) => Task.CompletedTask;
     }
 
+    /// <summary>
+    /// TEMPORARY DIAGNOSTIC: buffers every log line this test's host emits (the engine's own
+    /// ILogger calls and workflow-core's) so the stall dump can replay them. Buffered rather than
+    /// written straight through, because a background workflow-core thread logging after the test
+    /// method returns would throw on a closed <see cref="ITestOutputHelper"/>. Scoped to this one
+    /// test's container; no shared fixture is touched.
+    /// </summary>
+    private sealed class DiagnosticLoggerProvider : ILoggerProvider
+    {
+        public ConcurrentQueue<string> Lines { get; } = new();
+
+        public ILogger CreateLogger(string categoryName) => new DiagnosticLogger(categoryName, Lines);
+
+        public void Dispose() { }
+
+        private sealed class DiagnosticLogger(string category, ConcurrentQueue<string> lines) : ILogger
+        {
+            public IDisposable BeginScope<TState>(TState state) where TState : notnull => NullScope.Instance;
+
+            public bool IsEnabled(LogLevel logLevel) => true;
+
+            public void Log<TState>(
+                LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+                Func<TState, Exception?, string> formatter)
+            {
+                var line = $"{DateTimeOffset.UtcNow:O} [{logLevel}] {category}: {formatter(state, exception)}";
+                if (exception is not null)
+                {
+                    line += Environment.NewLine + "        EXCEPTION: " + exception;
+                }
+
+                lines.Enqueue(line);
+            }
+        }
+
+        private sealed class NullScope : IDisposable
+        {
+            public static readonly NullScope Instance = new();
+            public void Dispose() { }
+        }
+    }
+
     // ------------------------------------------------------------------------------------------
     // Host construction -- mirrors DurableTransitionTests.BuildHost, minus the loader plumbing
     // (this test needs no observer workflow), with IEntityStore swapped for the racing decorator.
     // ------------------------------------------------------------------------------------------
 
     private static ServiceProvider BuildHost(
-        string connectionString, StatechartDefinition def, IPathBinder binder, RacingGate gate)
+        string connectionString, StatechartDefinition def, IPathBinder binder, RacingGate gate,
+        DiagnosticLoggerProvider diagnosticLogs)
     {
         var services = new ServiceCollection();
-        services.AddLogging();
+        // TEMPORARY DIAGNOSTIC: was `services.AddLogging()`. Debug level so workflow-core's own
+        // step-execution and error logging is captured alongside the engine's (ADR-0024).
+        services.AddLogging(b =>
+        {
+            b.SetMinimumLevel(LogLevel.Debug);
+            // EF Core's own Debug logging is one SQL command dump per poll; it would bury
+            // workflow-core's execution and error logging, which is what this dump is for.
+            b.AddFilter("Microsoft.EntityFrameworkCore", LogLevel.Warning);
+            b.AddFilter("Npgsql", LogLevel.Warning);
+            b.AddProvider(diagnosticLogs);
+        });
         services.AddPostgresPersistence(connectionString, pollInterval: TimeSpan.FromMilliseconds(250));
 
         services.AddSingleton(def);
@@ -179,7 +268,8 @@ public class ConcurrentEventsSerializeTests : IClassFixture<PostgresFixture>
         var binder = new BinderRegistry().Resolve("jmespath");
 
         var gate = new RacingGate("f1");
-        using var provider = BuildHost(connectionString, def, binder, gate);
+        var diagnosticLogs = new DiagnosticLoggerProvider();
+        using var provider = BuildHost(connectionString, def, binder, gate, diagnosticLogs);
 
         using (var schemaScope = provider.CreateScope())
         {
@@ -233,6 +323,13 @@ public class ConcurrentEventsSerializeTests : IClassFixture<PostgresFixture>
             var instanceA = await Poll.UntilComplete(persistence, instanceAId, TestTimeouts.ToFinish(TimeSpan.FromSeconds(20)));
             var instanceB = await Poll.UntilComplete(persistence, instanceBId, TestTimeouts.ToFinish(TimeSpan.FromSeconds(20)));
 
+            // TEMPORARY DIAGNOSTIC: dump workflow-core's own per-instance state, the entity row, the
+            // transition log, workflow-core's persisted execution errors, and the captured log lines.
+            // xunit prints this sink for a FAILING test, which is exactly when it is needed.
+            DumpStallEvidence(
+                provider, persistence, connectionString, gate, diagnosticLogs,
+                ("A build.succeeded user:a", instanceA), ("B build.failed user:b", instanceB));
+
             // Exactly one instance actually wrote (Complete, having run ApplyTransition AND
             // EnterState); the other's ApplyTransitionStep hit the stale-seq fence
             // (ConcurrencyException) and, per Task 10's ErrorBehavior=Terminate, ended
@@ -277,6 +374,170 @@ public class ConcurrentEventsSerializeTests : IClassFixture<PostgresFixture>
         finally
         {
             host.Stop();
+        }
+    }
+
+    // ----------------------------------------------------------------------------------------------
+    // TEMPORARY DIAGNOSTIC INSTRUMENTATION -- revert with the rest of this investigation's changes.
+    // ----------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Dumps everything needed to tell a stalled instance from a slow one: workflow-core's own
+    /// per-instance state (status, next execution, and every execution pointer's activity, status,
+    /// sleep-until and retry count), workflow-core's persisted execution errors, the entity row and
+    /// its transition log, the race-gate trace, and the host's captured log lines.
+    /// </summary>
+    private void DumpStallEvidence(
+        IServiceProvider provider, IPersistenceProvider persistence, string connectionString,
+        RacingGate gate, DiagnosticLoggerProvider diagnosticLogs,
+        params (string Label, WorkflowInstance Instance)[] instances)
+    {
+        Diag("=================== STALL DIAGNOSTICS (temporary instrumentation) ===================");
+        Diag($"dumped at {DateTimeOffset.UtcNow:O}, processors={Environment.ProcessorCount}, "
+             + $"timeout scale env='{Environment.GetEnvironmentVariable("SHOKUNIN_TEST_TIMEOUT_SCALE")}'");
+
+        foreach (var (label, polled) in instances)
+        {
+            WorkflowInstance instance;
+            try
+            {
+                instance = persistence.GetWorkflowInstance(polled.Id).GetAwaiter().GetResult();
+            }
+            catch (Exception ex)
+            {
+                Diag($"--- instance {label}: re-read failed: {ex}");
+                instance = polled;
+            }
+
+            Diag($"--- instance {label}");
+            Diag($"    Id={instance.Id} Reference={instance.Reference ?? "<null>"} Status={instance.Status} "
+                 + $"Version={instance.Version} Definition={instance.WorkflowDefinitionId}");
+            Diag($"    CreateTime={instance.CreateTime:O} CompleteTime={instance.CompleteTime:O} "
+                 + $"NextExecution={instance.NextExecution?.ToString() ?? "<null>"} "
+                 + $"(NextExecution is a UTC ticks value; now={DateTime.UtcNow.Ticks})");
+            Diag(instance.Data is StateEventInput input
+                ? $"    Data: EntityId={input.EntityId} Type={input.Type} By={input.By} "
+                  + $"PostWriteSeq={input.PostWriteSeq?.ToString() ?? "<null>"}"
+                : $"    Data={instance.Data}");
+
+            var pointers = instance.ExecutionPointers?.ToList() ?? new List<ExecutionPointer>();
+            Diag($"    ExecutionPointers ({pointers.Count}):");
+            foreach (var ptr in pointers)
+            {
+                Diag($"      Id={ptr.Id} StepId={ptr.StepId} StepName={ptr.StepName ?? "<null>"} "
+                     + $"Active={ptr.Active} Status={ptr.Status}");
+                Diag($"        SleepUntil={ptr.SleepUntil?.ToString("O") ?? "<null>"} RetryCount={ptr.RetryCount} "
+                     + $"StartTime={ptr.StartTime?.ToString("O") ?? "<null>"} EndTime={ptr.EndTime?.ToString("O") ?? "<null>"}");
+                Diag($"        EventName={ptr.EventName ?? "<null>"} EventKey={ptr.EventKey ?? "<null>"} "
+                     + $"EventPublished={ptr.EventPublished} EventData={ptr.EventData ?? "<null>"}");
+                Diag($"        PersistenceData={ptr.PersistenceData ?? "<null>"} Outcome={ptr.Outcome ?? "<null>"} "
+                     + $"PredecessorId={ptr.PredecessorId ?? "<null>"} Children={ptr.Children?.Count ?? 0}");
+            }
+        }
+
+        Diag("--- workflow-core persisted execution errors");
+        DumpExecutionErrors(connectionString);
+
+        Diag("--- entity row and transition log");
+        try
+        {
+            using var scope = provider.CreateScope();
+            var store = scope.ServiceProvider.GetRequiredService<IEntityStore>();
+            var entity = store.Load("f1");
+            Diag(entity is null
+                ? "    entity f1: <not found>"
+                : $"    entity f1: State={entity.State} Seq={entity.Seq} Status={entity.Status} Data={entity.Data}");
+            var log = store.Log("f1");
+            Diag($"    transition_log rows ({log.Count}):");
+            foreach (var record in log)
+            {
+                Diag($"      seq={record.Seq} {record.From} --{record.Event}--> {record.To} "
+                     + $"by={record.By ?? "<null>"} guard={record.Guard ?? "<null>"} at={record.At:O}");
+            }
+        }
+        catch (Exception ex)
+        {
+            Diag($"    entity/log dump failed: {ex}");
+        }
+
+        Diag("--- race gate trace");
+        foreach (var line in gate.Trace)
+        {
+            Diag("    " + line);
+        }
+
+        var lines = diagnosticLogs.Lines.ToList();
+        const int Cap = 800;
+        var shown = lines.Count > Cap ? lines.Skip(lines.Count - Cap).ToList() : lines;
+        Diag($"--- host log lines ({lines.Count} captured, showing last {shown.Count})");
+        foreach (var line in shown)
+        {
+            Diag("    " + line);
+        }
+
+        Diag("================= END STALL DIAGNOSTICS =================");
+    }
+
+    /// <summary>
+    /// TEMPORARY DIAGNOSTIC: workflow-core exposes no read API for the errors it persists via
+    /// <c>IPersistenceProvider.PersistErrors</c>, so read them straight out of whatever error table
+    /// its EF/Postgres provider created in this test's isolated database.
+    /// </summary>
+    private void DumpExecutionErrors(string connectionString)
+    {
+        try
+        {
+            using var connection = new NpgsqlConnection(connectionString);
+            connection.Open();
+
+            var tables = new List<string>();
+            using (var find = connection.CreateCommand())
+            {
+                find.CommandText =
+                    "select table_schema, table_name from information_schema.tables "
+                    + "where table_name ilike '%error%'";
+                using var reader = find.ExecuteReader();
+                while (reader.Read())
+                {
+                    tables.Add($"\"{reader.GetString(0)}\".\"{reader.GetString(1)}\"");
+                }
+            }
+
+            if (tables.Count == 0)
+            {
+                Diag("    (no error table exists in this database)");
+                return;
+            }
+
+            foreach (var table in tables)
+            {
+                using var select = connection.CreateCommand();
+                select.CommandText = $"select * from {table}";
+                using var rows = select.ExecuteReader();
+                var any = false;
+                while (rows.Read())
+                {
+                    any = true;
+                    var text = new StringBuilder();
+                    for (var i = 0; i < rows.FieldCount; i++)
+                    {
+                        text.Append(rows.GetName(i)).Append('=')
+                            .Append(rows.IsDBNull(i) ? "<null>" : rows.GetValue(i)?.ToString())
+                            .Append("  ");
+                    }
+
+                    Diag($"    {table}: {text}");
+                }
+
+                if (!any)
+                {
+                    Diag($"    {table}: (no rows)");
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Diag($"    execution-error dump failed: {ex}");
         }
     }
 }
