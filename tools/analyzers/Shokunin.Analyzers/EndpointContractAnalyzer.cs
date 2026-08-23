@@ -2,8 +2,11 @@ using System;
 using System.Collections.Immutable;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Text.RegularExpressions;
 using System.Threading;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace Shokunin.Analyzers;
@@ -25,6 +28,16 @@ public sealed class EndpointContractAnalyzer : DiagnosticAnalyzer
 
     private const string EndpointInterfaceMetadataName = "FastEndpoints.IEndpoint";
     private const string ResultEndpointMetadataName = "Shokunin.Web.ResultEndpoint`2";
+    private const string ConfigureMethodName = "Configure";
+
+    /// <summary>A route must begin with a version segment: "/v1/", "/v12/". Anchored, so a version
+    /// appearing anywhere else in the path does not satisfy it.</summary>
+    private static readonly Regex VersionSegment = new(@"^/v[0-9]+/", RegexOptions.Compiled);
+
+    /// <summary>The FastEndpoints route-declaring methods. Matched by name inside an endpoint's own
+    /// Configure, which is precise enough here: these names are only in scope on an endpoint base.</summary>
+    private static readonly ImmutableHashSet<string> RouteMethods = ImmutableHashSet.Create(
+        StringComparer.Ordinal, "Get", "Post", "Put", "Patch", "Delete", "Routes");
 
     internal static readonly DiagnosticDescriptor MustDeriveFromResultEndpoint = new(
         id: "SK0001",
@@ -129,6 +142,63 @@ public sealed class EndpointContractAnalyzer : DiagnosticAnalyzer
         {
             context.ReportDiagnostic(Diagnostic.Create(
                 MustDeriveFromResultEndpoint, type.Locations[0], type.Name));
+        }
+
+        InspectRoutes(context, type);
+    }
+
+    private static void InspectRoutes(SymbolAnalysisContext context, INamedTypeSymbol type)
+    {
+        foreach (var reference in type.DeclaringSyntaxReferences)
+        {
+            if (reference.GetSyntax(context.CancellationToken) is not TypeDeclarationSyntax declaration)
+            {
+                continue;
+            }
+
+            var configure = declaration.Members
+                .OfType<MethodDeclarationSyntax>()
+                .FirstOrDefault(m => m.Identifier.ValueText == ConfigureMethodName);
+
+            if (configure is null)
+            {
+                continue;
+            }
+
+            foreach (var invocation in configure.DescendantNodes().OfType<InvocationExpressionSyntax>())
+            {
+                var methodName = invocation.Expression switch
+                {
+                    IdentifierNameSyntax identifier => identifier.Identifier.ValueText,
+                    MemberAccessExpressionSyntax member => member.Name.Identifier.ValueText,
+                    _ => null,
+                };
+
+                if (methodName is null || !RouteMethods.Contains(methodName))
+                {
+                    continue;
+                }
+
+                foreach (var argument in invocation.ArgumentList.Arguments)
+                {
+                    ReportIfNotVersionedLiteral(context, argument, methodName);
+                }
+            }
+        }
+    }
+
+    private static void ReportIfNotVersionedLiteral(
+        SymbolAnalysisContext context, ArgumentSyntax argument, string methodName)
+    {
+        var literal = argument.Expression as LiteralExpressionSyntax;
+        var route = literal?.Token.ValueText;
+
+        // A non-literal route cannot be read here, and a rule that waves through what it cannot
+        // verify is not a rule. Both cases report; the message tells the author to use a literal.
+        if (route is null || !VersionSegment.IsMatch(route))
+        {
+            context.ReportDiagnostic(Diagnostic.Create(
+                RouteMissingVersion, argument.GetLocation(), methodName));
         }
     }
 
