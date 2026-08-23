@@ -222,7 +222,18 @@ public class StaleEnterStateReadTests : IClassFixture<PostgresFixture>
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
     }
 
+    // Quarantined by GitHub issue #26: fails intermittently on CI's 2-core runner, roughly one run
+    // in two, with instance2 still Runnable when its poll expires. The blocking CI job excludes this
+    // trait and the non-blocking flaky-quarantine job runs it, so the sample keeps growing without a
+    // known intermittent gating unrelated work. Delete this trait when #26 closes.
+    //
+    // What is already known, so the next reader does not start from zero: the park budget used to be
+    // 20s while this test performs two 20s polls, so the parked step could un-park mid-scenario and
+    // silently invert what the test proves -- that is fixed, and TimedOut now asserts on it rather
+    // than letting it surface as an opaque launch-count mismatch. The remaining failure is a
+    // different shape and is not yet explained.
     [Fact]
+    [Trait("Stability", "Flaky")]
     public async Task Without_the_per_entity_lock_a_delayed_EnterStateStep_redundantly_launches_against_the_moved_on_state()
     {
         var connectionString = TestDb.NewIsolatedConnectionString(_fixture.ConnectionString);
