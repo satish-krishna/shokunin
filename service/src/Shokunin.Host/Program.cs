@@ -1,13 +1,13 @@
 using FastEndpoints;
 using FastEndpoints.Swagger;
+using Medallion.Threading.Postgres;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Scalar.AspNetCore;
 using Shokunin.Host;
 using Shokunin.Host.Security;
 using Shokunin.Modules.Workflows.Persistence.Postgres;
-using Shokunin.Persistence.EntityFramework;
+using Shokunin.Persistence.Abstractions;
 using Shokunin.Persistence.Postgres;
 using Shokunin.SharedKernel;
 using Shokunin.Web;
@@ -32,45 +32,6 @@ var connectionString = builder.Configuration["Workflows:ConnectionString"]
     ?? throw new InvalidOperationException("Workflows:ConnectionString is not configured.");
 builder.Services.AddPostgresPersistence(connectionString, TimeSpan.FromMilliseconds(250));
 builder.Services.AddTriagePostgresPersistence(connectionString);
-
-// AddPostgresPersistence/AddTriagePostgresPersistence deliberately do not create their contexts'
-// schema (entities/transition_log for the engine's StatechartDbContext, triage_decisions for this
-// module's own TriageDbContext, per ADR-0029's split) -- that stays the composition root's job,
-// same as workflow-core's own UsePostgreSQL(canCreateDB: true, canMigrateDB: true) call above owns
-// its own schema. Short-lived DbContexts/EfSchemaInitializers built directly off the connection
-// string (mirroring the engine and service test fixtures' own pattern) are enough; no DI
-// resolution is needed or possible yet -- this runs before builder.Build(). Database.EnsureCreated
-// is deliberately NOT used here for a second context against an already-seeded database: EF only
-// creates schema objects the first time a given PHYSICAL database is seen, so a second
-// EnsureCreated call against the same database (now that this module's table lives in a separate
-// DbContext) would be a silent no-op -- see StatechartDbContext's remarks. Each EfSchemaInitializer
-// instead runs its own context's migrations, tracked independently via that context's own
-// migrations history table, so both contexts' tables get created regardless of call order.
-using (var schemaContext = new StatechartDbContext(
-    new DbContextOptionsBuilder<StatechartDbContext>()
-        .UseNpgsql(connectionString, npgsql =>
-        {
-            npgsql.MigrationsAssembly(StatechartSchema.MigrationsAssembly);
-            npgsql.MigrationsHistoryTable(StatechartSchema.HistoryTable);
-        })
-        .Options))
-{
-    await new EfSchemaInitializer<StatechartDbContext>(schemaContext, StatechartSchema.ProbeTable)
-        .Initialize(CancellationToken.None);
-}
-
-using (var triageSchemaContext = new TriageDbContext(
-    new DbContextOptionsBuilder<TriageDbContext>()
-        .UseNpgsql(connectionString, npgsql =>
-        {
-            npgsql.MigrationsAssembly(TriageSchema.MigrationsAssembly);
-            npgsql.MigrationsHistoryTable(TriageSchema.HistoryTable);
-        })
-        .Options))
-{
-    await new EfSchemaInitializer<TriageDbContext>(triageSchemaContext, TriageSchema.ProbeTable)
-        .Initialize(CancellationToken.None);
-}
 
 var moduleAssemblies = ModuleDiscovery.DiscoverAndRegister(builder.Services, builder.Configuration);
 
@@ -122,6 +83,29 @@ builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<FallbackExceptionHandler>();
 
 var app = builder.Build();
+
+// Schema comes from the assembly that owns the data (ADR-0029), so it is no longer created
+// pre-Build the way EnsureCreated once was: each provider adapter registers its own
+// ISchemaInitializer, DI-resolved here. Running immediately after Build() and before Run() keeps
+// the ordering the old pre-Build code had -- ahead of every IHostedService, including
+// WorkflowsInitializer, which starts the workflow host. EF Core 8.0.17 has no migration lock (that
+// arrived in EF Core 9), so concurrent pods must be serialized by us: the whole loop runs inside a
+// single Postgres advisory lock lease, acquired directly against Medallion (not via
+// PostgresLockingRegistration.AddPostgresLocking, which would also repoint workflow-core's own
+// host-level lock at Postgres -- out of scope here). A failure to acquire the lease surfaces as a
+// TimeoutException rather than letting a pod start unmigrated.
+Medallion.Threading.IDistributedLockProvider schemaLockProvider =
+    new PostgresDistributedSynchronizationProvider(connectionString);
+await using (await schemaLockProvider.CreateLock(SchemaBootstrap.LockName)
+    .AcquireAsync(TimeSpan.FromSeconds(30), CancellationToken.None))
+{
+    using var schemaScope = app.Services.CreateScope();
+    foreach (var initializer in schemaScope.ServiceProvider.GetServices<ISchemaInitializer>())
+    {
+        await initializer.Initialize(CancellationToken.None);
+    }
+}
+
 app.UseExceptionHandler();
 if (endpointAssemblies.Length > 0)
 {
@@ -136,3 +120,10 @@ app.Run();
 
 // Exposed so the integration tests can drive the host through WebApplicationFactory.
 public partial class Program;
+
+/// <summary>Names the single, deployment-wide Postgres advisory lock key the schema-bootstrap loop
+/// acquires (Task 7, provider-owned-schema) so exactly one pod runs migrations at a time.</summary>
+internal static class SchemaBootstrap
+{
+    public const string LockName = "shokunin-schema-bootstrap";
+}

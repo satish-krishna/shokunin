@@ -22,5 +22,12 @@
          explicit registration calls and the eager-config read-order contract. -->
     <ProjectReference Include="..\Shokunin.Modules.Workflows.Persistence.Postgres\Shokunin.Modules.Workflows.Persistence.Postgres.csproj" />
     <ProjectReference Include="..\..\..\engine\src\Shokunin.Persistence.Postgres\Shokunin.Persistence.Postgres.csproj" />
+    <!-- Task 7 (provider-owned-schema): serializes the schema-bootstrap loop across pods with a
+         Medallion Postgres advisory lock, constructed directly (not via
+         PostgresLockingRegistration.AddPostgresLocking, which would also switch workflow-core's
+         host-level lock to Postgres, out of scope for this slice). This ProjectReference brings
+         Medallion.Threading.Postgres in transitively. -->
+    <ProjectReference Include="..\..\..\engine\src\Shokunin.Locking.Postgres\Shokunin.Locking.Postgres.csproj" />
+    <ProjectReference Include="..\..\..\engine\src\Shokunin.Persistence.Abstractions\Shokunin.Persistence.Abstractions.csproj" />
   </ItemGroup>
 </Project>
