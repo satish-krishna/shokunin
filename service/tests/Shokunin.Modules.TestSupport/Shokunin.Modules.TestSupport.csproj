@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Named Shokunin.Modules.* on purpose: Shokunin.Host's ModuleDiscovery finds module assemblies
+       by scanning DependencyContext for that prefix, so this project is discovered automatically in
+       any process that references it. Only Shokunin.IntegrationTests does, so it is absent from the
+       deployed host's dependency graph entirely and no production code knows it exists.
+       It IS therefore subject to SK0001 and SK0003, which is deliberate: the endpoints here
+       demonstrate the contract rather than being exempt from it. Never reference this from
+       Shokunin.Host. -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="FastEndpoints" />
+    <ProjectReference Include="..\..\src\Shokunin.SharedKernel\Shokunin.SharedKernel.csproj" />
+    <ProjectReference Include="..\..\src\Shokunin.Web\Shokunin.Web.csproj" />
+  </ItemGroup>
+</Project>

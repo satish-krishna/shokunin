@@ -6,6 +6,7 @@ using Shokunin.Host;
 using Shokunin.Modules.Workflows.Persistence.Postgres;
 using Shokunin.Persistence.EntityFramework;
 using Shokunin.Persistence.Postgres;
+using Shokunin.Web;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -61,10 +62,17 @@ if (endpointAssemblies.Length > 0)
 builder.Services.AddHealthChecks()
     .AddCheck("self", () => HealthCheckResult.Healthy(), tags: ["live"]);
 
+// One error contract for every failure class: FastEndpoints validation 400s, ResultEndpoint's
+// modeled 404/400/409, and the fallback 500 all serialize as ProblemDetails, so a caller writes
+// one parser instead of three.
+builder.Services.AddProblemDetails();
+builder.Services.AddExceptionHandler<FallbackExceptionHandler>();
+
 var app = builder.Build();
+app.UseExceptionHandler();
 if (endpointAssemblies.Length > 0)
 {
-    app.UseFastEndpoints();
+    app.UseFastEndpoints(c => c.Errors.UseProblemDetails());
 }
 app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = r => r.Tags.Contains("live") });
 app.Run();

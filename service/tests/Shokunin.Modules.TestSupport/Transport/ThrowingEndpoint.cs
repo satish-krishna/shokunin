@@ -1,0 +1,31 @@
+using System;
+using System.Threading;
+using System.Threading.Tasks;
+using FastEndpoints;
+using Shokunin.Web;
+
+namespace Shokunin.Modules.TestSupport.Transport;
+
+public sealed class ThrowRequest
+{
+}
+
+public sealed class ThrowResponse
+{
+    public string Never { get; set; } = "";
+}
+
+/// <summary>Proves the unhandled-exception path returns one ProblemDetails shape and leaks nothing.
+/// There is no production endpoint that can be made to throw on demand, and a pipeline guarantee
+/// asserted only in a unit test is a guarantee about a mock.</summary>
+internal sealed class ThrowingEndpoint : ResultEndpoint<ThrowRequest, ThrowResponse>
+{
+    public override void Configure()
+    {
+        Get("/v1/__test/throw");
+        AllowAnonymous();
+    }
+
+    public override Task HandleAsync(ThrowRequest req, CancellationToken ct) =>
+        throw new InvalidOperationException("deliberate test failure");
+}

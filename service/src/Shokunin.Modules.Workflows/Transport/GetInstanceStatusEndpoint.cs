@@ -37,17 +37,19 @@ internal sealed class GetInstanceStatusEndpoint(IPersistenceProvider persistence
 
     public override async Task HandleAsync(GetInstanceRequest req, CancellationToken ct)
     {
-        // Observed against the Mongo persistence provider: GetWorkflowInstance does not return
-        // null for an unrecognized id, it throws InvalidOperationException ("Sequence contains no
-        // elements") from its internal single-document lookup. Map that to NotFound rather than
-        // letting it surface as a 500 -- an unknown instance id is a routine client-facing
-        // condition, not a server fault.
+        // GetWorkflowInstance does not return null for an unrecognized id -- both bundled
+        // workflow-core providers throw instead. Observed against the Mongo provider:
+        // InvalidOperationException ("Sequence contains no elements") from its internal
+        // single-document lookup. Observed against the EF/Postgres provider: FormatException
+        // ("Unrecognized Guid format") because it parses the id as a Guid before querying. Map
+        // both to NotFound rather than letting either surface as a 500 -- an unknown or
+        // malformed instance id is a routine client-facing condition, not a server fault.
         WorkflowInstance? instance;
         try
         {
             instance = await persistence.GetWorkflowInstance(req.Id);
         }
-        catch (InvalidOperationException)
+        catch (Exception ex) when (ex is InvalidOperationException or FormatException)
         {
             instance = null;
         }
