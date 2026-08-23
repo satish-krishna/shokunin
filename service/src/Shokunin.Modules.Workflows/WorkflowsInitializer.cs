@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Hosting;
@@ -52,7 +53,7 @@ internal sealed class WorkflowsInitializer(
         {
             host.Stop();
         }
-        catch (NullReferenceException ex)
+        catch (Exception ex) when (IsKnownTeardownRace(ex))
         {
             // workflow-core 3.14.0's WorkflowCore.Services.LifeCycleEventPublisher.Stop() calls
             // `_dispatchTask.Wait()` unconditionally; under a teardown race that field can be null,
@@ -71,6 +72,23 @@ internal sealed class WorkflowsInitializer(
 
         return Task.CompletedTask;
     }
+
+    /// <summary>
+    /// True only for the workflow-core teardown race described at the call site. The thrown type
+    /// matters here: IWorkflowHost.Stop() is a synchronous wrapper over StopAsync(...).Wait(), and
+    /// Task.Wait() re-throws inside an AggregateException rather than surfacing the original. A
+    /// first attempt at this guard caught NullReferenceException alone and did nothing, because
+    /// the exception actually leaving Stop() is an AggregateException wrapping it (GitHub Actions
+    /// run 32615311978). Every inner exception must be a NullReferenceException, so a teardown
+    /// that fails for any other reason still propagates.
+    /// </summary>
+    private static bool IsKnownTeardownRace(Exception ex) => ex switch
+    {
+        NullReferenceException => true,
+        AggregateException aggregate => aggregate.InnerExceptions.Count > 0
+            && aggregate.Flatten().InnerExceptions.All(inner => inner is NullReferenceException),
+        _ => false,
+    };
 
     private static string ReadEmbeddedDefinition(string fileName)
     {
