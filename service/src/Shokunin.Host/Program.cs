@@ -68,9 +68,8 @@ if (endpointAssemblies.Length > 0)
     });
 }
 
-// The caller reaches a module as an ambient abstraction, never as HttpContext (jig ADR-0005,
-// Shokunin ADR-0027). Scoped, because the header implementation reads the current request.
-builder.Services.AddOptions<Shokunin.Host.Security.SecurityOptions>().BindConfiguration("Security");
+// The caller reaches a module as an ambient abstraction, never as HttpContext (ADR-0027).
+// Scoped, because the header implementation reads the current request.
 builder.Services.AddHttpContextAccessor();
 
 var allowActorHeader = builder.Configuration.GetValue<bool>("Security:AllowActorHeader");

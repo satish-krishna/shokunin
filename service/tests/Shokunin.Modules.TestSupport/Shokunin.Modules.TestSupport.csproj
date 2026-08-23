@@ -3,9 +3,12 @@
        by scanning DependencyContext for that prefix, so this project is discovered automatically in
        any process that references it. Only Shokunin.IntegrationTests does, so it is absent from the
        deployed host's dependency graph entirely and no production code knows it exists.
-       It IS therefore subject to SK0001 and SK0003, which is deliberate: the endpoints here
-       demonstrate the contract rather than being exempt from it. Never reference this from
-       Shokunin.Host. -->
+       The EndpointContractAnalyzer (SK0001, SK0003) attaches only through service/src/Directory.Build.props,
+       and this project lives under service/tests/, so it is NOT analyzed. Its endpoints obey the
+       contract by hand instead. That placement is deliberate: keeping test-only endpoints one
+       ProjectReference away from ever reaching the deployed host is a stronger guarantee than a
+       compiler rule checking their shape would have been. See docs/adr/0027-request-pipeline.md,
+       open edges section. Never reference this from Shokunin.Host. -->
   <PropertyGroup>
     <IsPackable>false</IsPackable>
   </PropertyGroup>

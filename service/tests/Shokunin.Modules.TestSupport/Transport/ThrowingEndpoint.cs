@@ -11,7 +11,9 @@ public sealed class ThrowRequest
     // FastEndpoints.Swagger's operation processor rejects a request DTO with no publicly
     // accessible properties (NotSupportedException while generating the document). This DTO
     // carries no real request data -- the endpoint always throws -- so the property exists only
-    // to satisfy that requirement.
+    // to satisfy that requirement. .claude/skills/create-endpoint/SKILL.md tells readers to
+    // prefer Options(x => x.ExcludeFromDescription()) over this pattern; it is kept here, with
+    // this note, so the worked example does not silently teach the pattern the skill warns against.
     public string? Unused { get; set; }
 }
 

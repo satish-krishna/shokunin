@@ -28,14 +28,15 @@ public sealed class EndpointContractAnalyzer : DiagnosticAnalyzer
 
     private const string EndpointInterfaceMetadataName = "FastEndpoints.IEndpoint";
     private const string ResultEndpointMetadataName = "Shokunin.Web.ResultEndpoint`2";
-    private const string ConfigureMethodName = "Configure";
 
     /// <summary>A route must begin with a version segment: "/v1/", "/v12/". Anchored, so a version
     /// appearing anywhere else in the path does not satisfy it.</summary>
     private static readonly Regex VersionSegment = new(@"^/v[0-9]+/", RegexOptions.Compiled);
 
-    /// <summary>The FastEndpoints route-declaring methods. Matched by name inside an endpoint's own
-    /// Configure, which is precise enough here: these names are only in scope on an endpoint base.</summary>
+    /// <summary>The FastEndpoints route-declaring methods. Matched by name anywhere in the endpoint's
+    /// type declaration or any base type declared in this compilation, not only inside a method named
+    /// Configure: a route declared in a shared abstract base, or reached through a sibling method that
+    /// Configure delegates to, ships exactly as one declared directly in Configure does.</summary>
     private static readonly ImmutableHashSet<string> RouteMethods = ImmutableHashSet.Create(
         StringComparer.Ordinal, "Get", "Post", "Put", "Patch", "Delete", "Routes");
 
@@ -66,7 +67,7 @@ public sealed class EndpointContractAnalyzer : DiagnosticAnalyzer
         category: "Transport",
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true,
-        description: "There is no global route prefix, deliberately, so that one endpoint can move to v2 alone. That makes each route literal load-bearing: a missing version segment publishes an unversioned path into the contract. A non-literal route cannot be checked, and unverifiable is treated as failed rather than passed.",
+        description: "There is no global route prefix, deliberately, so that one endpoint can move to v2 alone. That makes each route literal load-bearing: a missing version segment publishes an unversioned path into the contract. A non-literal route cannot be checked, and unverifiable is treated as failed rather than passed. The scan covers the concrete endpoint's whole type declaration and every base type declared in this compilation, not only its Configure method, because a route declared in a shared abstract base or reached through a delegated-to sibling method ships exactly as one written directly in Configure does.",
         customTags: WellKnownDiagnosticTags.NotConfigurable);
 
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } =
@@ -147,42 +148,58 @@ public sealed class EndpointContractAnalyzer : DiagnosticAnalyzer
         InspectRoutes(context, type);
     }
 
+    /// <summary>
+    /// Scans a concrete endpoint's own type declaration and every base type up the chain that still
+    /// has syntax in this compilation, so a route declared on a shared abstract base (which never
+    /// gets its own SK0001/SK0003 pass, because InspectType returns early for abstract types) is
+    /// still checked through each concrete descendant that inherits it. The walk stops the moment it
+    /// reaches a base with no DeclaringSyntaxReferences: that is a framework type (ResultEndpoint,
+    /// Endpoint&lt;,&gt;) with nothing further up worth walking into.
+    ///
+    /// Within each declaration the scan covers every descendant invocation, not only those inside a
+    /// method named Configure, so a route reached by delegation (Configure calling a private sibling
+    /// method that calls Get/Post/...) is still found.
+    /// </summary>
     private static void InspectRoutes(SymbolAnalysisContext context, INamedTypeSymbol type)
     {
-        foreach (var reference in type.DeclaringSyntaxReferences)
+        for (var current = type; current is not null; current = current.BaseType)
         {
-            if (reference.GetSyntax(context.CancellationToken) is not TypeDeclarationSyntax declaration)
+            if (current.DeclaringSyntaxReferences.IsEmpty)
+            {
+                // A framework base (ResultEndpoint, Endpoint<,>, ...) has no syntax in this
+                // compilation. Nothing further up the chain would have syntax either, so stop.
+                break;
+            }
+
+            foreach (var reference in current.DeclaringSyntaxReferences)
+            {
+                if (reference.GetSyntax(context.CancellationToken) is TypeDeclarationSyntax declaration)
+                {
+                    InspectDeclaration(context, declaration);
+                }
+            }
+        }
+    }
+
+    private static void InspectDeclaration(SymbolAnalysisContext context, TypeDeclarationSyntax declaration)
+    {
+        foreach (var invocation in declaration.DescendantNodes().OfType<InvocationExpressionSyntax>())
+        {
+            var methodName = invocation.Expression switch
+            {
+                IdentifierNameSyntax identifier => identifier.Identifier.ValueText,
+                MemberAccessExpressionSyntax member => member.Name.Identifier.ValueText,
+                _ => null,
+            };
+
+            if (methodName is null || !RouteMethods.Contains(methodName))
             {
                 continue;
             }
 
-            var configure = declaration.Members
-                .OfType<MethodDeclarationSyntax>()
-                .FirstOrDefault(m => m.Identifier.ValueText == ConfigureMethodName);
-
-            if (configure is null)
+            foreach (var argument in invocation.ArgumentList.Arguments)
             {
-                continue;
-            }
-
-            foreach (var invocation in configure.DescendantNodes().OfType<InvocationExpressionSyntax>())
-            {
-                var methodName = invocation.Expression switch
-                {
-                    IdentifierNameSyntax identifier => identifier.Identifier.ValueText,
-                    MemberAccessExpressionSyntax member => member.Name.Identifier.ValueText,
-                    _ => null,
-                };
-
-                if (methodName is null || !RouteMethods.Contains(methodName))
-                {
-                    continue;
-                }
-
-                foreach (var argument in invocation.ArgumentList.Arguments)
-                {
-                    ReportIfNotVersionedLiteral(context, argument, methodName);
-                }
+                ReportIfNotVersionedLiteral(context, argument, methodName);
             }
         }
     }

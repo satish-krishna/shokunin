@@ -76,6 +76,14 @@ internal sealed class GetInstanceStatusEndpoint(IPersistenceProvider persistence
     /// <summary>Workflow data is a Newtonsoft JObject (ADR-0003) and the response is serialized by
     /// System.Text.Json, so the two are bridged once, here, rather than by putting Newtonsoft on
     /// the wire path.</summary>
-    private static JsonElement? ToJsonElement(JObject? data) =>
-        data is null ? null : JsonDocument.Parse(data.ToString(Newtonsoft.Json.Formatting.None)).RootElement.Clone();
+    private static JsonElement? ToJsonElement(JObject? data)
+    {
+        if (data is null)
+        {
+            return null;
+        }
+
+        using var document = JsonDocument.Parse(data.ToString(Newtonsoft.Json.Formatting.None));
+        return document.RootElement.Clone();
+    }
 }

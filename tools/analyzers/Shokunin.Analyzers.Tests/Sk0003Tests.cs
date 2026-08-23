@@ -117,4 +117,80 @@ public class Sk0003Tests
 
         await AnalyzerTestHarness.Verify(source);
     }
+
+    [Fact]
+    public async Task Unversioned_route_inherited_from_an_abstract_base_is_reported()
+    {
+        const string source = """
+            using Shokunin.Web;
+
+            internal abstract class ModuleEndpointBase : ResultEndpoint<object, object>
+            {
+                public override void Configure() { Get({|#0:"/things"|}); }
+            }
+
+            internal sealed class BadEndpoint : ModuleEndpointBase { }
+            """;
+
+        await AnalyzerTestHarness.Verify(
+            source,
+            new DiagnosticResult("SK0003", DiagnosticSeverity.Error)
+                .WithLocation(0)
+                .WithArguments("Get"));
+    }
+
+    [Fact]
+    public async Task Versioned_route_inherited_from_an_abstract_base_is_accepted()
+    {
+        const string source = """
+            using Shokunin.Web;
+
+            internal abstract class ModuleEndpointBase : ResultEndpoint<object, object>
+            {
+                public override void Configure() { Get("/v1/things"); }
+            }
+
+            internal sealed class GoodEndpoint : ModuleEndpointBase { }
+            """;
+
+        await AnalyzerTestHarness.Verify(source);
+    }
+
+    [Fact]
+    public async Task Unversioned_route_reached_through_a_delegated_sibling_method_is_reported()
+    {
+        const string source = """
+            using Shokunin.Web;
+
+            internal sealed class BadEndpoint : ResultEndpoint<object, object>
+            {
+                public override void Configure() => SetUpRoutes();
+
+                private void SetUpRoutes() { Get({|#0:"/things"|}); }
+            }
+            """;
+
+        await AnalyzerTestHarness.Verify(
+            source,
+            new DiagnosticResult("SK0003", DiagnosticSeverity.Error)
+                .WithLocation(0)
+                .WithArguments("Get"));
+    }
+
+    [Fact]
+    public async Task Versioned_route_reached_through_a_delegated_sibling_method_is_accepted()
+    {
+        const string source = """
+            using Shokunin.Web;
+
+            internal sealed class GoodEndpoint : ResultEndpoint<object, object>
+            {
+                public override void Configure() => SetUpRoutes();
+
+                private void SetUpRoutes() { Get("/v1/things"); }
+            }
+            """;
+
+        await AnalyzerTestHarness.Verify(source);
+    }
 }

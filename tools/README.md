@@ -37,6 +37,8 @@ bun run codegen
 
 CI's `codegen-drift` job regenerates both files from a fresh boot and runs `git diff --exit-code tools/codegen/openapi.json clients/typescript` — any wire-shape change that was not regenerated and committed fails the pull request there.
 
+The generated client's `baseUrl` (`clients/typescript/shokuninFetcher.ts`) is hard-coded to `http://localhost:5199`, taken verbatim from `openapi.json`'s `servers` entry — the codegen machine's own boot URL, not a real host address. It is the same value on every run, so the drift gate is unaffected, but a consumer of the generated client must override it before pointing at any other environment.
+
 ## Known hazards worth knowing before you touch either
 
 `UseArtifactsOutput` (set in the root `Directory.Build.props`) roots `ArtifactsPath` at the nearest `Directory.Build.props` file found walking up from each project — not necessarily the root one. Adding a `Directory.Build.props` under `service/src` (for the analyzer wiring above) silently re-rooted every service project's build output to `service/src/artifacts/` until the root props pinned `ArtifactsPath` to an absolute path anchored at its own directory. That pin is load-bearing — `dump-spec.ts` locates the built host at `artifacts/bin/Shokunin.Host/release/Shokunin.Host.dll` and depends on it staying put.

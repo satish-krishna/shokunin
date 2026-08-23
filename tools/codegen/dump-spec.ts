@@ -24,7 +24,7 @@ const HOST_CWD = "service/src/Shokunin.Host";
 
 async function dumpSpec(): Promise<unknown> {
   const build = Bun.spawnSync(
-    ["dotnet", "build", "service/src/Shokunin.Host", "--configuration", "Release", "--nologo"],
+    ["dotnet", "build", "service/src/Shokunin.Host", "--configuration", "Release", "--nologo", "-maxcpucount:1"],
     { stdout: "inherit", stderr: "inherit" },
   );
   if (build.exitCode !== 0) throw new Error("the host failed to build");

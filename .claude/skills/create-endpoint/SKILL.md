@@ -25,34 +25,34 @@ Read `docs/adr/0027-request-pipeline.md` first. Two of the rules below are compi
 
 ## The shape it emits
 
-The code sample below is indented here only because this plan cannot nest fenced blocks. In the SKILL.md file itself, wrap it in a ```csharp fence.
+```csharp
+public sealed class GetThingRequest
+{
+    public string Id { get; set; } = "";
+}
 
-    public sealed class GetThingRequest
+public sealed class ThingResponse
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+}
+
+internal sealed class GetThingEndpoint(IThingStore things)
+    : ResultEndpoint<GetThingRequest, ThingResponse>
+{
+    public override void Configure()
     {
-        public string Id { get; set; } = "";
+        Get("/v1/things/{id}");
+        AllowAnonymous();
     }
 
-    public sealed class ThingResponse
+    public override async Task HandleAsync(GetThingRequest req, CancellationToken ct)
     {
-        public string Id { get; set; } = "";
-        public string Name { get; set; } = "";
+        var result = await things.Get(req.Id, ct);
+        await SendResultAsync(result, t => t.ToResponse(), ct);
     }
-
-    internal sealed class GetThingEndpoint(IThingStore things)
-        : ResultEndpoint<GetThingRequest, ThingResponse>
-    {
-        public override void Configure()
-        {
-            Get("/v1/things/{id}");
-            AllowAnonymous();
-        }
-
-        public override async Task HandleAsync(GetThingRequest req, CancellationToken ct)
-        {
-            var result = await things.Get(req.Id, ct);
-            await SendResultAsync(result, t => t.ToResponse(), ct);
-        }
-    }
+}
+```
 
 ## Finally
 
