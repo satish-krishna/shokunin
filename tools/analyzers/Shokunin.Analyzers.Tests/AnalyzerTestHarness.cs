@@ -73,4 +73,29 @@ internal static class AnalyzerTestHarness
             solution.GetProject(projectId)!.WithAssemblyName("Shokunin.Host").Solution);
         await test.RunAsync();
     }
+
+    /// <summary>Runs LayerDependencyAnalyzer over <paramref name="source"/> alone (SK0004-SK0006
+    /// have nothing to do with the endpoint stubs above, so none are prepended) with
+    /// <paramref name="ruleset"/> supplied as ArchLayers.txt via TestState.AdditionalFiles — the
+    /// same mechanism AnalyzerOptions.AdditionalFiles surfaces at compile time, so this exercises
+    /// the same file-name lookup LayerDependencyAnalyzer.ReadRuleset does rather than a shortcut
+    /// around it. <paramref name="ruleset"/> is nullable so a test can prove SK0005's "missing
+    /// file" branch, not only its "present but empty" branch.</summary>
+    public static async Task VerifyLayers(string? ruleset, string source, params DiagnosticResult[] expected)
+    {
+        var test = new CSharpAnalyzerTest<LayerDependencyAnalyzer, DefaultVerifier>
+        {
+            TestCode = source,
+        };
+
+        if (ruleset is not null)
+        {
+            test.TestState.AdditionalFiles.Add((LayerDependencyAnalyzer.RulesetFileName, ruleset));
+        }
+
+        test.ExpectedDiagnostics.AddRange(expected);
+        test.SolutionTransforms.Add((solution, projectId) =>
+            solution.GetProject(projectId)!.WithAssemblyName("Shokunin.Modules.Sample").Solution);
+        await test.RunAsync();
+    }
 }

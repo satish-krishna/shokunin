@@ -8,9 +8,9 @@ Schema-driven orchestration engines built on **unmodified workflow-core 3.14.0**
 
 - `engine/src/` — the reusable libraries, provider- and framework-agnostic: `Shokunin.Workflows` (loader and binding model), `Shokunin.Statecharts` (statechart runtime), `Shokunin.Locking*` and `Shokunin.Persistence*` (per-provider adapters), `Shokunin.Workflows.Http`.
 - `service/src/` — the deployable modular monolith: `Shokunin.Host` is the composition root, `Shokunin.Modules.Workflows` its first module, `Shokunin.Web` and `Shokunin.SharedKernel` the shared transport and cross-module contracts. Run it with `dotnet run --project service/src/Shokunin.Host` after `docker compose up -d`.
-- `tools/analyzers/Shokunin.Analyzers` — the `SK0001`-`SK0003` endpoint-contract rules, attached to service projects only via `service/src/Directory.Build.props`. Test with `dotnet test tools/analyzers/Shokunin.Analyzers.Tests -maxcpucount:1`.
+- `tools/analyzers/Shokunin.Analyzers` — the `SK0001`-`SK0003` endpoint-contract rules and the `SK0004`-`SK0006` layer-dependency rules (map in `ArchLayers.txt`), attached to service projects only via `service/src/Directory.Build.props`. Test with `dotnet test tools/analyzers/Shokunin.Analyzers.Tests -maxcpucount:1`.
 - `tools/codegen/` and `clients/typescript/` — the OpenAPI dump and the generated TypeScript client, both committed and both guarded by CI's `codegen-drift` job.
-- `docs/adr/` (28 files), `NOTES.md`, `ROADMAP.md` — see the progressive-disclosure list below.
+- `docs/adr/` (29 files), `NOTES.md`, `ROADMAP.md` — see the progressive-disclosure list below.
 
 ## The one hard rule
 
@@ -20,8 +20,9 @@ Schema-driven orchestration engines built on **unmodified workflow-core 3.14.0**
 
 Load the deeper doc only when the task calls for it — do not front-load them all.
 
-- **Before changing or extending the architecture** → `docs/adr/` (0000-0027). The settled, load-bearing decisions. Read the relevant one before reopening a question it already answers; if you genuinely disagree, write a superseding ADR rather than quietly diverging.
+- **Before changing or extending the architecture** → `docs/adr/` (0000-0028). The settled, load-bearing decisions. Read the relevant one before reopening a question it already answers; if you genuinely disagree, write a superseding ADR rather than quietly diverging.
 - **Before adding or changing an HTTP endpoint** → `docs/adr/0027-request-pipeline.md`. `SK0001` (must derive from `ResultEndpoint`) and `SK0003` (route must be a versioned string literal) are build errors, not conventions — `.claude/skills/create-endpoint` walks through the shape end to end.
+- **Before adding a folder, project, or reference inside `service/src/`** → `docs/adr/0028-layer-dependency-analyzer.md`. `SK0004` (a layer must not reach a layer `ArchLayers.txt` forbids), `SK0005` (the ruleset vanished), and `SK0006` (a ruleset line is malformed) are build errors. Changing `ArchLayers.txt` is a law change, reviewed as one.
 - **Before wiring a host, or answering "how do I consume this"** → `NOTES.md`. The registration and wiring contract, the DI-primary step-construction model, and the footguns it closes.
 - **Before planning new capabilities or asking "what's next"** → `ROADMAP.md`. The committed follow-ons and the service-phase slice arc.
 - **Before touching workflow-core host start or stop** → `WorkflowsInitializer.StopAsync` catches broadly on purpose, and the comment there carries the decompiled evidence. workflow-core 3.14.0 registers one `LifeCycleEventPublisher` instance under two contracts (as `ILifeCycleEventPublisher` and, via a factory, as an `IBackgroundTask`), and `WorkflowHost.StopAsync` stops it on both paths. Its `Stop()` is not idempotent, so the second call throws — `NullReferenceException` or `ObjectDisposedException` depending on shutdown ordering, each wrapped in an `AggregateException` because `Stop()` is a sync wrapper over `StopAsync().Wait()`. Do not narrow that catch to a specific type; two attempts did and each missed the next one. A no-op publisher is not an option either: `ActivityLifecycleSubscriber` subscribes to the same hub to drive the statechart activity spine.

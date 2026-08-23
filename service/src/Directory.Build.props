@@ -13,4 +13,11 @@
                       OutputItemType="Analyzer"
                       ReferenceOutputAssembly="false" />
   </ItemGroup>
+
+  <!-- The layer map SK0004 reads at analysis time. An AdditionalFiles item, not a ProjectReference:
+       the analyzer resolves it by file name (ArchLayers.txt) through AnalyzerOptions, the standard
+       way an analyzer reads project-supplied configuration that is not itself compiled source. -->
+  <ItemGroup>
+    <AdditionalFiles Include="$(MSBuildThisFileDirectory)..\..\tools\analyzers\Shokunin.Analyzers\ArchLayers.txt" />
+  </ItemGroup>
 </Project>

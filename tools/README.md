@@ -4,13 +4,21 @@ Two independent pieces: a Roslyn analyzer that enforces part of the request-pipe
 
 ## The analyzer
 
-`tools/analyzers/Shokunin.Analyzers` (`EndpointContractAnalyzer.cs`) runs against every project under `service/src/Shokunin.Modules.*` — wired in via `service/src/Directory.Build.props`, which attaches it as an `Analyzer`-only `ProjectReference` scoped to that directory, deliberately not at the repository root (the engine libraries under `engine/src/` have no endpoints and nothing to say about this contract).
+`tools/analyzers/Shokunin.Analyzers` runs against every project under `service/src/Shokunin.Modules.*` — wired in via `service/src/Directory.Build.props`, which attaches it as an `Analyzer`-only `ProjectReference` scoped to that directory, deliberately not at the repository root (the engine libraries under `engine/src/` have a different, intentional shape — `Definition/`, `Durable/`, `Runtime/`, not layered `Domain`/`Application`/`Transport`/`Infrastructure` folders — and nothing either analyzer says applies to them).
+
+### The endpoint contract (`EndpointContractAnalyzer.cs`)
 
 - **`SK0001`** — a concrete class in a module assembly that implements FastEndpoints' `IEndpoint` must derive from `ResultEndpoint<TRequest, TResponse>`. Catches an endpoint that would invent its own status-code handling instead of going through the one place `ErrorKind` becomes an HTTP status.
 - **`SK0002`** — compilation-end liveness check: fires when a module assembly declares at least one endpoint but `Shokunin.Web.ResultEndpoint` could not be resolved as a symbol. Without this, a broken reference to `Shokunin.Web` would make `SK0001` silently check nothing and report a clean pass — a check that passes by finding nothing is paperwork, not a gate.
 - **`SK0003`** — every route argument in an endpoint's `Configure()` must be a string literal beginning with `/v{digits}/`. A non-literal route argument reports too: the rule cannot verify it, and treats unverifiable as failed rather than passed, so nothing sneaks past by being too dynamic to check.
 
-All three carry `WellKnownDiagnosticTags.NotConfigurable` — no `.editorconfig` severity override, `NoWarn`, or `#pragma` can turn them off. A rule a team can quietly disable is a convention, not a gate, and the entire point of moving these off code review is that review forgets.
+### The layer dependency map (`LayerDependencyAnalyzer.cs`, `ArchLayers.txt`)
+
+- **`SK0004`** — a type in one layer namespace (`Domain`, `Application`, `Transport`, `Infrastructure`) must not reference a type in a layer `ArchLayers.txt` forbids reaching. The map is wildcarded on the layer segment, so it covers every module without naming one. **Editing `ArchLayers.txt` is a law change and is reviewed as one** — see the file's own header comment and `docs/adr/0028-layer-dependency-analyzer.md`.
+- **`SK0005`** — compilation-end liveness check: fires when `ArchLayers.txt` is empty or could not be found, so `SK0004` would otherwise report a clean pass by checking nothing.
+- **`SK0006`** — compilation-end check, one diagnostic per bad line: fires when a non-blank, non-comment line in `ArchLayers.txt` does not parse as `<from> -> <to>`. A malformed line still lets every other valid line in the file keep enforcing.
+
+All six carry `WellKnownDiagnosticTags.NotConfigurable` — no `.editorconfig` severity override, `NoWarn`, or `#pragma` can turn them off. A rule a team can quietly disable is a convention, not a gate, and the entire point of moving these off code review is that review forgets.
 
 Run the analyzer's own tests with:
 
@@ -18,7 +26,7 @@ Run the analyzer's own tests with:
 dotnet test tools/analyzers/Shokunin.Analyzers.Tests -maxcpucount:1
 ```
 
-12 tests across `Sk0001Tests.cs`, `Sk0002Tests.cs`, and `Sk0003Tests.cs`, driving the analyzer over in-memory source via `Microsoft.CodeAnalysis.CSharp.Analyzer.Testing.XUnit`.
+25 tests across `Sk0001Tests.cs`, `Sk0002Tests.cs`, `Sk0003Tests.cs`, `Sk0004Tests.cs`, and `Sk0005Sk0006Tests.cs`, driving the analyzers over in-memory source via `Microsoft.CodeAnalysis.CSharp.Analyzer.Testing.XUnit`.
 
 If you bump `Microsoft.CodeAnalysis.CSharp`, check `Directory.Packages.props`'s pin on `Microsoft.CodeAnalysis.CSharp.Workspaces`: the testing package (`Microsoft.CodeAnalysis.CSharp.Analyzer.Testing.XUnit` 1.1.2) hard-pins `Workspaces` at a transitive `1.0.1`, which collides with a modern direct analyzer reference as `CS1705`. `Directory.Packages.props` pins `Workspaces` directly at the same version as `Microsoft.CodeAnalysis.CSharp` to force NuGet to resolve the newer one everywhere in the test project; keep both pins moving together.
 
