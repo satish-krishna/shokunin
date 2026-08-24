@@ -1,17 +1,17 @@
 # The intra-module layer map SK0004 enforces. Patterns are wildcarded on the layer segment
 # ("*.Domain"), not tied to any one module's name, so one map covers every module a host ever
-# grows without an edit — today that is only Shokunin.Modules.Workflows, but the map does not
-# need to change the day a second module adds its own Domain/Application/Transport/Infrastructure
-# folders.
+# grows without an edit. The Definitions module was the second, and it needed no line here, which
+# is what this file was written to claim: a module adds its own Domain/Application/Transport/
+# Infrastructure folders and the map already covers them.
 #
 # Changing this file is a law change. It is reviewed as one.
 #
-# The cross-module rule (a module may reference another only through its .Contracts assembly,
-# never its internals) is deliberately NOT here. This repo has exactly one module and no
-# .Contracts assembly exists yet, so that rule could never fire — a rule that cannot fail teaches
-# people the rules are decorative. ModuleDiscovery.cs already excludes assemblies named
-# "*.Contracts" from module registration, which is the convention anticipated but not yet built.
-# The trigger for adding it is module number two; see docs/adr/0028-layer-dependency-analyzer.md.
+# The cross-module rule (a module may reference another only through its .Contracts assembly, never
+# its internals) is SK0008, and it is not in this file: it is compiled logic in
+# CrossModuleReferenceAnalyzer, because module identity is a naming fact rather than a configurable
+# map. ADR-0028 named module number two as its trigger, and the Definitions module fired it. This
+# file's wildcarded layer patterns needed no edit to cover that second module, which is the claim
+# they were written to make.
 #
 # from            -> forbidden
 *.Domain          -> *.Application

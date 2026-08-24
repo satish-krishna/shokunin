@@ -1,4 +1,5 @@
 using System.Threading.Tasks;
+using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Testing;
 using Microsoft.CodeAnalysis.Testing;
 using Shokunin.Analyzers;
@@ -156,6 +157,34 @@ internal static class AnalyzerTestHarness
         test.ExpectedDiagnostics.AddRange(expected);
         test.SolutionTransforms.Add((solution, projectId) =>
             solution.GetProject(projectId)!.WithAssemblyName("Shokunin.Persistence.Sample").Solution);
+        await test.RunAsync();
+    }
+
+    /// <summary>Runs CrossModuleReferenceAnalyzer with the test source compiled as
+    /// <paramref name="fromAssembly"/> and <paramref name="referencedSource"/> compiled as a SEPARATE
+    /// project named <paramref name="referencedAssembly"/>. Two projects, not one file: SK0008 reads
+    /// ITypeSymbol.ContainingAssembly, and every type declared in one compilation shares that
+    /// compilation's assembly, so a single-source test can only ever prove the silent case.</summary>
+    public static async Task VerifyCrossModule(
+        string fromAssembly,
+        string referencedAssembly,
+        string referencedSource,
+        string source,
+        params DiagnosticResult[] expected)
+    {
+        var test = new CSharpAnalyzerTest<CrossModuleReferenceAnalyzer, DefaultVerifier>
+        {
+            TestCode = source,
+        };
+
+        test.TestState.AdditionalProjects.Add(referencedAssembly, new ProjectState(
+            referencedAssembly, LanguageNames.CSharp, "/Referenced/", "cs"));
+        test.TestState.AdditionalProjects[referencedAssembly].Sources.Add(("Referenced.cs", referencedSource));
+        test.TestState.AdditionalProjectReferences.Add(referencedAssembly);
+
+        test.ExpectedDiagnostics.AddRange(expected);
+        test.SolutionTransforms.Add((solution, projectId) =>
+            solution.GetProject(projectId)!.WithAssemblyName(fromAssembly).Solution);
         await test.RunAsync();
     }
 }
