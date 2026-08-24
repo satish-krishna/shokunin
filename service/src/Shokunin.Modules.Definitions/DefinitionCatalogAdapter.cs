@@ -9,8 +9,7 @@ namespace Shokunin.Modules.Definitions;
 /// <summary>Implements the cross-module surface over the module's own domain service and port. The
 /// translation is deliberate rather than incidental: it is what keeps DefinitionKind, DefinitionStatus,
 /// Result, and Error out of every other module's compile-time graph.</summary>
-internal sealed class DefinitionCatalogAdapter(DefinitionPublisher publisher, IDefinitionStore store)
-    : IDefinitionCatalog
+internal sealed class DefinitionCatalogAdapter(DefinitionPublisher publisher) : IDefinitionCatalog
 {
     public async Task<CatalogEntry> PublishAndRead(string id, string kind, string text, CancellationToken ct)
     {
@@ -31,13 +30,5 @@ internal sealed class DefinitionCatalogAdapter(DefinitionPublisher publisher, ID
         // boot minted it or an earlier one did is exactly the difference it must not care about.
         var record = result.Value!.Record;
         return new CatalogEntry(record.Id, record.Version, record.Kind.ToString(), record.Text);
-    }
-
-    public async Task<CatalogEntry?> Read(string id, int version, CancellationToken ct)
-    {
-        var result = await store.Get(id, version, ct);
-        return result.IsSuccess
-            ? new CatalogEntry(result.Value!.Id, result.Value.Version, result.Value.Kind.ToString(), result.Value.Text)
-            : null;
     }
 }
