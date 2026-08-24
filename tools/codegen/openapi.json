@@ -11,6 +11,181 @@
     }
   ],
   "paths": {
+    "/v1/definitions/{id}/versions/{version}": {
+      "delete": {
+        "tags": [
+          "V1"
+        ],
+        "operationId": "ShokuninModulesDefinitionsTransportDeprecateDefinitionEndpoint",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShokuninModulesDefinitionsTransportDeprecateDefinitionResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "V1"
+        ],
+        "operationId": "ShokuninModulesDefinitionsTransportGetDefinitionVersionEndpoint",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShokuninModulesDefinitionsTransportDefinitionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/definitions/{id}": {
+      "get": {
+        "tags": [
+          "V1"
+        ],
+        "operationId": "ShokuninModulesDefinitionsTransportGetLatestDefinitionEndpoint",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShokuninModulesDefinitionsTransportDefinitionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/definitions": {
+      "get": {
+        "tags": [
+          "V1"
+        ],
+        "operationId": "ShokuninModulesDefinitionsTransportListDefinitionsEndpoint",
+        "parameters": [
+          {
+            "name": "type",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "includeDeprecated",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShokuninModulesDefinitionsTransportListDefinitionsResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "V1"
+        ],
+        "operationId": "ShokuninModulesDefinitionsTransportPublishDefinitionEndpoint",
+        "requestBody": {
+          "x-name": "PublishDefinitionRequest",
+          "description": "",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShokuninModulesDefinitionsTransportPublishDefinitionRequest"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShokuninModulesDefinitionsTransportDefinitionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/instances/{id}": {
       "get": {
         "tags": [
@@ -44,6 +219,128 @@
   },
   "components": {
     "schemas": {
+      "ShokuninModulesDefinitionsTransportDeprecateDefinitionResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "ShokuninModulesDefinitionsTransportDeprecateDefinitionRequest": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "ShokuninModulesDefinitionsTransportDefinitionResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "contentHash": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "createdUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "createdBy": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "ShokuninModulesDefinitionsTransportGetDefinitionVersionRequest": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "ShokuninModulesDefinitionsTransportGetDefinitionRequest": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "ShokuninModulesDefinitionsTransportListDefinitionsResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "definitions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShokuninModulesDefinitionsTransportDefinitionSummaryResponse"
+            }
+          }
+        }
+      },
+      "ShokuninModulesDefinitionsTransportDefinitionSummaryResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "contentHash": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "createdUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "createdBy": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "ShokuninModulesDefinitionsTransportListDefinitionsRequest": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "ShokuninModulesDefinitionsTransportPublishDefinitionRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        }
+      },
       "ShokuninModulesWorkflowsTransportInstanceStatusResponse": {
         "type": "object",
         "additionalProperties": false,

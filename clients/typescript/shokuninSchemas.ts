@@ -3,6 +3,74 @@
  *
  * @version v1
  */
+export type ShokuninModulesDefinitionsTransportDeprecateDefinitionResponse = {
+  id?: string;
+  /**
+   * @format int32
+   */
+  version?: number;
+  status?: string;
+};
+
+export type ShokuninModulesDefinitionsTransportDeprecateDefinitionRequest =
+  Record<string, never>;
+
+export type ShokuninModulesDefinitionsTransportDefinitionResponse = {
+  id?: string;
+  /**
+   * @format int32
+   */
+  version?: number;
+  kind?: string;
+  text?: string;
+  contentHash?: string;
+  status?: string;
+  /**
+   * @format date-time
+   */
+  createdUtc?: string;
+  createdBy?: string | null;
+};
+
+export type ShokuninModulesDefinitionsTransportGetDefinitionVersionRequest =
+  Record<string, never>;
+
+export type ShokuninModulesDefinitionsTransportGetDefinitionRequest = Record<
+  string,
+  never
+>;
+
+export type ShokuninModulesDefinitionsTransportListDefinitionsResponse = {
+  definitions?: ShokuninModulesDefinitionsTransportDefinitionSummaryResponse[];
+};
+
+export type ShokuninModulesDefinitionsTransportDefinitionSummaryResponse = {
+  id?: string;
+  /**
+   * @format int32
+   */
+  version?: number;
+  kind?: string;
+  contentHash?: string;
+  status?: string;
+  /**
+   * @format date-time
+   */
+  createdUtc?: string;
+  createdBy?: string | null;
+};
+
+export type ShokuninModulesDefinitionsTransportListDefinitionsRequest = Record<
+  string,
+  never
+>;
+
+export type ShokuninModulesDefinitionsTransportPublishDefinitionRequest = {
+  id?: string;
+  kind?: string;
+  text?: string;
+};
+
 export type ShokuninModulesWorkflowsTransportInstanceStatusResponse = {
   instanceId?: string;
   status?: string;

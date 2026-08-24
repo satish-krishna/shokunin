@@ -7,6 +7,150 @@ import type * as Fetcher from "./shokuninFetcher";
 import { shokuninFetch } from "./shokuninFetcher";
 import type * as Schemas from "./shokuninSchemas";
 
+export type ShokuninModulesDefinitionsTransportDeprecateDefinitionEndpointPathParams =
+  {
+    id: string;
+    /**
+     * @format int32
+     */
+    version: number;
+  };
+
+export type ShokuninModulesDefinitionsTransportDeprecateDefinitionEndpointError =
+  Fetcher.ErrorWrapper<undefined>;
+
+export type ShokuninModulesDefinitionsTransportDeprecateDefinitionEndpointVariables =
+  {
+    pathParams: ShokuninModulesDefinitionsTransportDeprecateDefinitionEndpointPathParams;
+  };
+
+export const shokuninModulesDefinitionsTransportDeprecateDefinitionEndpoint = (
+  variables: ShokuninModulesDefinitionsTransportDeprecateDefinitionEndpointVariables,
+  signal?: AbortSignal,
+) =>
+  shokuninFetch<
+    Schemas.ShokuninModulesDefinitionsTransportDeprecateDefinitionResponse,
+    ShokuninModulesDefinitionsTransportDeprecateDefinitionEndpointError,
+    undefined,
+    {},
+    {},
+    ShokuninModulesDefinitionsTransportDeprecateDefinitionEndpointPathParams
+  >({
+    url: "/v1/definitions/{id}/versions/{version}",
+    method: "delete",
+    ...variables,
+    signal,
+  });
+
+export type ShokuninModulesDefinitionsTransportGetDefinitionVersionEndpointPathParams =
+  {
+    id: string;
+    /**
+     * @format int32
+     */
+    version: number;
+  };
+
+export type ShokuninModulesDefinitionsTransportGetDefinitionVersionEndpointError =
+  Fetcher.ErrorWrapper<undefined>;
+
+export type ShokuninModulesDefinitionsTransportGetDefinitionVersionEndpointVariables =
+  {
+    pathParams: ShokuninModulesDefinitionsTransportGetDefinitionVersionEndpointPathParams;
+  };
+
+export const shokuninModulesDefinitionsTransportGetDefinitionVersionEndpoint = (
+  variables: ShokuninModulesDefinitionsTransportGetDefinitionVersionEndpointVariables,
+  signal?: AbortSignal,
+) =>
+  shokuninFetch<
+    Schemas.ShokuninModulesDefinitionsTransportDefinitionResponse,
+    ShokuninModulesDefinitionsTransportGetDefinitionVersionEndpointError,
+    undefined,
+    {},
+    {},
+    ShokuninModulesDefinitionsTransportGetDefinitionVersionEndpointPathParams
+  >({
+    url: "/v1/definitions/{id}/versions/{version}",
+    method: "get",
+    ...variables,
+    signal,
+  });
+
+export type ShokuninModulesDefinitionsTransportGetLatestDefinitionEndpointPathParams =
+  {
+    id: string;
+  };
+
+export type ShokuninModulesDefinitionsTransportGetLatestDefinitionEndpointError =
+  Fetcher.ErrorWrapper<undefined>;
+
+export type ShokuninModulesDefinitionsTransportGetLatestDefinitionEndpointVariables =
+  {
+    pathParams: ShokuninModulesDefinitionsTransportGetLatestDefinitionEndpointPathParams;
+  };
+
+export const shokuninModulesDefinitionsTransportGetLatestDefinitionEndpoint = (
+  variables: ShokuninModulesDefinitionsTransportGetLatestDefinitionEndpointVariables,
+  signal?: AbortSignal,
+) =>
+  shokuninFetch<
+    Schemas.ShokuninModulesDefinitionsTransportDefinitionResponse,
+    ShokuninModulesDefinitionsTransportGetLatestDefinitionEndpointError,
+    undefined,
+    {},
+    {},
+    ShokuninModulesDefinitionsTransportGetLatestDefinitionEndpointPathParams
+  >({ url: "/v1/definitions/{id}", method: "get", ...variables, signal });
+
+export type ShokuninModulesDefinitionsTransportListDefinitionsEndpointQueryParams =
+  {
+    type?: string | null;
+    includeDeprecated: boolean;
+  };
+
+export type ShokuninModulesDefinitionsTransportListDefinitionsEndpointError =
+  Fetcher.ErrorWrapper<undefined>;
+
+export type ShokuninModulesDefinitionsTransportListDefinitionsEndpointVariables =
+  {
+    queryParams: ShokuninModulesDefinitionsTransportListDefinitionsEndpointQueryParams;
+  };
+
+export const shokuninModulesDefinitionsTransportListDefinitionsEndpoint = (
+  variables: ShokuninModulesDefinitionsTransportListDefinitionsEndpointVariables,
+  signal?: AbortSignal,
+) =>
+  shokuninFetch<
+    Schemas.ShokuninModulesDefinitionsTransportListDefinitionsResponse,
+    ShokuninModulesDefinitionsTransportListDefinitionsEndpointError,
+    undefined,
+    {},
+    ShokuninModulesDefinitionsTransportListDefinitionsEndpointQueryParams,
+    {}
+  >({ url: "/v1/definitions", method: "get", ...variables, signal });
+
+export type ShokuninModulesDefinitionsTransportPublishDefinitionEndpointError =
+  Fetcher.ErrorWrapper<undefined>;
+
+export type ShokuninModulesDefinitionsTransportPublishDefinitionEndpointVariables =
+  {
+    body?: Schemas.ShokuninModulesDefinitionsTransportPublishDefinitionRequest;
+  };
+
+export const shokuninModulesDefinitionsTransportPublishDefinitionEndpoint = (
+  variables: ShokuninModulesDefinitionsTransportPublishDefinitionEndpointVariables,
+  signal?: AbortSignal,
+) =>
+  shokuninFetch<
+    Schemas.ShokuninModulesDefinitionsTransportDefinitionResponse,
+    ShokuninModulesDefinitionsTransportPublishDefinitionEndpointError,
+    Schemas.ShokuninModulesDefinitionsTransportPublishDefinitionRequest,
+    {},
+    {},
+    {}
+  >({ url: "/v1/definitions", method: "post", ...variables, signal });
+
 export type ShokuninModulesWorkflowsTransportGetInstanceStatusEndpointPathParams =
   {
     id: string;
@@ -34,5 +178,12 @@ export const shokuninModulesWorkflowsTransportGetInstanceStatusEndpoint = (
   >({ url: "/v1/instances/{id}", method: "get", ...variables, signal });
 
 export const operationsByTag = {
-  v1: { shokuninModulesWorkflowsTransportGetInstanceStatusEndpoint },
+  v1: {
+    shokuninModulesDefinitionsTransportDeprecateDefinitionEndpoint,
+    shokuninModulesDefinitionsTransportGetDefinitionVersionEndpoint,
+    shokuninModulesDefinitionsTransportGetLatestDefinitionEndpoint,
+    shokuninModulesDefinitionsTransportListDefinitionsEndpoint,
+    shokuninModulesDefinitionsTransportPublishDefinitionEndpoint,
+    shokuninModulesWorkflowsTransportGetInstanceStatusEndpoint,
+  },
 };
