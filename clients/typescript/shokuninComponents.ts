@@ -106,7 +106,7 @@ export const shokuninModulesDefinitionsTransportGetLatestDefinitionEndpoint = (
 export type ShokuninModulesDefinitionsTransportListDefinitionsEndpointQueryParams =
   {
     type?: string | null;
-    includeDeprecated: boolean;
+    includeDeprecated?: boolean | null;
   };
 
 export type ShokuninModulesDefinitionsTransportListDefinitionsEndpointError =
@@ -114,7 +114,7 @@ export type ShokuninModulesDefinitionsTransportListDefinitionsEndpointError =
 
 export type ShokuninModulesDefinitionsTransportListDefinitionsEndpointVariables =
   {
-    queryParams: ShokuninModulesDefinitionsTransportListDefinitionsEndpointQueryParams;
+    queryParams?: ShokuninModulesDefinitionsTransportListDefinitionsEndpointQueryParams;
   };
 
 export const shokuninModulesDefinitionsTransportListDefinitionsEndpoint = (

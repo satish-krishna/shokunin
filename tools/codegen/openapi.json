@@ -135,9 +135,9 @@
           {
             "name": "includeDeprecated",
             "in": "query",
-            "required": true,
             "schema": {
-              "type": "boolean"
+              "type": "boolean",
+              "nullable": true
             }
           }
         ],
@@ -175,6 +175,16 @@
         "responses": {
           "200": {
             "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShokuninModulesDefinitionsTransportDefinitionResponse"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
             "content": {
               "application/json": {
                 "schema": {

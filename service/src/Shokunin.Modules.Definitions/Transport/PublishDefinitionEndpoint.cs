@@ -1,6 +1,7 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.AspNetCore.Http;
 using Shokunin.Modules.Definitions.Domain;
 using Shokunin.SharedKernel;
 using Shokunin.Web;
@@ -20,6 +21,18 @@ internal sealed class PublishDefinitionEndpoint(DefinitionPublisher publisher, I
     {
         Post("/v1/definitions");
         AllowAnonymous();
+
+        // The framework infers only the 200 from the endpoint's response type, so the primary success
+        // path — 201 with a Location on a new version — was absent from the published document and from
+        // every client generated off it. BOTH are declared here: declaring only the 201 does not ADD to
+        // the inferred set, it REPLACES it, and the 200 a content-hash match returns would go missing
+        // in the other direction. The Location header the 201 carries is still undeclared: neither
+        // FastEndpoints 8.2.0 nor the RouteHandlerBuilder surface it routes through can attach a
+        // response header to a declared status, and reaching it would take a custom NSwag operation
+        // processor registered host-wide — a bigger change than the status this fix exists to correct.
+        Description(x => x
+            .Produces<DefinitionResponse>(200)
+            .Produces<DefinitionResponse>(201));
     }
 
     public override async Task HandleAsync(PublishDefinitionRequest req, CancellationToken ct)

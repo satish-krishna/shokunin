@@ -214,8 +214,11 @@ public sealed class EndpointContractAnalyzer : DiagnosticAnalyzer
             // RS1030 warns that a diagnostic analyzer should not build its own semantic model, because
             // the model it builds is not the one the compiler caches. A symbol action is handed no
             // model, and this rule deliberately scans base-type declarations that belong to OTHER
-            // symbols, so no node-, operation-, or symbol-start-scoped context can reach them. The
-            // model is built at most once per declaration and only after a name has already matched.
+            // symbols, so there is no alternative that preserves reporting through each concrete
+            // descendant: a RegisterSymbolStartAction on the abstract base CAN reach these declarations,
+            // but it reports once per base rather than once per descendant, which is a different
+            // diagnostic multiplicity than this rule is written to produce. The model is built at most
+            // once per declaration and only after a name has already matched.
 #pragma warning disable RS1030
             semanticModel ??= context.Compilation.GetSemanticModel(declaration.SyntaxTree);
 #pragma warning restore RS1030

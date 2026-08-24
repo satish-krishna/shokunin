@@ -81,7 +81,10 @@ public sealed class ListDefinitionsRequest
     [FastEndpoints.BindFrom("type")]
     public string? Kind { get; set; }
 
-    public bool IncludeDeprecated { get; set; }
+    /// <summary>Nullable so the generated spec renders it optional. A non-nullable bool is emitted as
+    /// required:true even though the endpoint defaults it happily, which tells every generated client
+    /// that a plain list call must send a value it does not have to send. Null means false.</summary>
+    public bool? IncludeDeprecated { get; set; }
 }
 
 /// <summary>Wrapped in an object rather than returned as a bare array: a top-level array has nowhere to

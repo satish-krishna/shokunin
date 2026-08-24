@@ -37,7 +37,7 @@ internal sealed class ListDefinitionsEndpoint(IDefinitionStore store)
             kind = parsed;
         }
 
-        var summaries = await store.List(new DefinitionQuery(kind, req.IncludeDeprecated), ct);
+        var summaries = await store.List(new DefinitionQuery(kind, req.IncludeDeprecated ?? false), ct);
 
         Result<ListDefinitionsResponse> result = new ListDefinitionsResponse
         {
