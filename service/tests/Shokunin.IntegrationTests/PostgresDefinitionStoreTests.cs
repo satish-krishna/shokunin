@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
@@ -12,22 +13,41 @@ namespace Shokunin.IntegrationTests;
 
 /// <summary>Runs the shared DefinitionStoreContractTests suite against PgDefinitionStore on a real
 /// Postgres container. Each NewStore() truncates the table on the class-shared container, so the facts
-/// never see another fact's rows; NewStoreOnSameData() returns a second context over that same
-/// truncated table, which is what makes the concurrent-publish fact genuinely concurrent.</summary>
-public class PostgresDefinitionStoreTests : DefinitionStoreContractTests, IClassFixture<TriagePostgresFixture>
+/// never see another fact's rows; NewStoreOnSameData() returns a further context over that same
+/// truncated table, which is what makes the concurrency fact genuinely concurrent.</summary>
+/// <remarks>Every context this class opens is owned by the class and disposed with it. xUnit builds a
+/// new instance per fact, so that is the tightest lifetime available: the contexts a fact opened —
+/// several per round of the concurrency fact — close when that fact ends, rather than being left to a
+/// finalizer that never runs while the container is still up.</remarks>
+public class PostgresDefinitionStoreTests : DefinitionStoreContractTests, IClassFixture<TriagePostgresFixture>, IDisposable
 {
     private readonly TriagePostgresFixture _pg;
+    private readonly List<DefinitionsDbContext> _contexts = new();
 
     public PostgresDefinitionStoreTests(TriagePostgresFixture pg) => _pg = pg;
+
+    public void Dispose()
+    {
+        foreach (var context in _contexts)
+        {
+            context.Dispose();
+        }
+
+        _contexts.Clear();
+        GC.SuppressFinalize(this);
+    }
 
     protected override IDefinitionStore NewStore()
     {
         var db = NewContext();
-        db.Database.ExecuteSqlRaw("TRUNCATE TABLE definitions");
-        return new PgDefinitionStore(db);
+        // Concatenated rather than interpolated: ProbeTable is a const, so this folds to a literal
+        // and no EF raw-SQL analyzer has an interpolation to complain about.
+        db.Database.ExecuteSqlRaw("TRUNCATE TABLE " + DefinitionsSchema.ProbeTable);
+        return new PgDefinitionStore(db, Races.For<PgDefinitionStore>());
     }
 
-    protected override IDefinitionStore NewStoreOnSameData() => new PgDefinitionStore(NewContext());
+    protected override IDefinitionStore NewStoreOnSameData() =>
+        new PgDefinitionStore(NewContext(), Races.For<PgDefinitionStore>());
 
     /// <summary>
     /// The shared suite's concurrent-publish fact only proves {1, 2} shows up -- it cannot tell a
@@ -43,7 +63,7 @@ public class PostgresDefinitionStoreTests : DefinitionStoreContractTests, IClass
         await store.Publish(
             new DefinitionDraft("ticket", DefinitionKind.Statechart, "{}", "user:pm"), CancellationToken.None);
 
-        using var db = NewContext();
+        var db = NewContext();
         db.Definitions.Add(new DefinitionRow
         {
             Id = "ticket",
@@ -73,6 +93,7 @@ public class PostgresDefinitionStoreTests : DefinitionStoreContractTests, IClass
             })
             .Options;
         var db = new DefinitionsDbContext(options);
+        _contexts.Add(db);
         new EfSchemaInitializer<DefinitionsDbContext>(db, DefinitionsSchema.ProbeTable)
             .Initialize(CancellationToken.None).GetAwaiter().GetResult();
         return db;

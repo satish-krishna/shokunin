@@ -11,7 +11,7 @@ namespace Shokunin.IntegrationTests;
 
 /// <summary>Runs the shared DefinitionStoreContractTests suite against MongoDefinitionStore on a real
 /// ephemeral mongod. Each NewStore() gets a uniquely-named database; NewStoreOnSameData() returns a
-/// second store over that same database, which is what makes the concurrent-publish fact concurrent.
+/// further store over that same database, which is what makes the concurrency fact concurrent.
 /// The schema initializer runs on every NewStore() because the unique index IS the arbiter — without
 /// it the concurrency fact would pass by accident on an unconstrained collection.</summary>
 public class MongoDefinitionStoreTests : DefinitionStoreContractTests, IClassFixture<TriageMongoFixture>
@@ -27,7 +27,7 @@ public class MongoDefinitionStoreTests : DefinitionStoreContractTests, IClassFix
         _current = client.GetDatabase($"shokunin_definitions_{Guid.NewGuid():N}");
         new MongoDefinitionsSchemaInitializer(_current).Initialize(CancellationToken.None)
             .GetAwaiter().GetResult();
-        return new MongoDefinitionStore(_current);
+        return new MongoDefinitionStore(_current, Races.For<MongoDefinitionStore>());
     }
 
     protected override IDefinitionStore NewStoreOnSameData()
@@ -37,8 +37,9 @@ public class MongoDefinitionStoreTests : DefinitionStoreContractTests, IClassFix
             throw new InvalidOperationException("NewStore must be called before NewStoreOnSameData.");
         }
 
-        return new MongoDefinitionStore(new MongoClient(_mongo.ConnectionString)
-            .GetDatabase(_current.DatabaseNamespace.DatabaseName));
+        return new MongoDefinitionStore(
+            new MongoClient(_mongo.ConnectionString).GetDatabase(_current.DatabaseNamespace.DatabaseName),
+            Races.For<MongoDefinitionStore>());
     }
 
     /// <summary>

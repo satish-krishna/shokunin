@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Shokunin.Modules.Definitions.Domain;
 using Shokunin.Persistence.Postgres;
 using Shokunin.SharedKernel;
@@ -22,19 +23,24 @@ namespace Shokunin.Modules.Definitions.Persistence.Postgres;
 /// same reason PgTriageDecisionStore is public.
 /// </para>
 /// <para>
-/// The retry budget is three attempts, not unbounded. Under a genuine pile-up, an unbounded loop turns
-/// a contention problem into a hang; three attempts absorb realistic concurrency and then say Conflict,
-/// which a caller can retry deliberately.
+/// The retry budget is bounded, not unbounded. Under a genuine pile-up, an unbounded loop turns a
+/// contention problem into a hang; a bounded budget absorbs realistic concurrency and then says
+/// Conflict, which a caller can retry deliberately. The bound has to exceed the number of publishers
+/// that can realistically collide on ONE id at once, because N simultaneous publishers can, in the
+/// worst interleaving, cost the last of them N attempts: each retry re-reads, and every loser that
+/// re-reads before the next winner commits computes the same next version again. A budget below that
+/// turns ordinary contention into a Conflict the caller did nothing to deserve.
 /// </para>
 /// <para>
 /// Reads use AsNoTracking and the failed row is detached before retrying. Without both, EF's identity
 /// map hands back the stale row it already tracks and the second attempt re-sends the same rejected
-/// INSERT, which turns the retry into three identical failures.
+/// INSERT, which turns the retry into a run of identical failures.
 /// </para>
 /// </remarks>
-public sealed class PgDefinitionStore(DefinitionsDbContext db) : IDefinitionStore
+public sealed class PgDefinitionStore(DefinitionsDbContext db, ILogger<PgDefinitionStore> logger)
+    : IDefinitionStore
 {
-    private const int PublishAttempts = 3;
+    private const int PublishAttempts = 8;
 
     private static readonly NpgsqlUniqueViolationClassifier Violations = new();
 
@@ -42,16 +48,19 @@ public sealed class PgDefinitionStore(DefinitionsDbContext db) : IDefinitionStor
     {
         var hash = DefinitionContentHash.Of(draft.Text);
         var kind = draft.Kind.ToString();
+        var active = DefinitionStatus.Active.ToString();
 
         for (var attempt = 0; attempt < PublishAttempts; attempt++)
         {
+            // Deliberately NOT filtered to Active: version assignment has to see a deprecated head to
+            // know the next number. Only the idempotency short-circuit below requires Active.
             var latest = await db.Definitions
                 .AsNoTracking()
                 .Where(r => r.Id == draft.Id)
                 .OrderByDescending(r => r.Version)
                 .FirstOrDefaultAsync(ct);
 
-            if (latest is not null && latest.Kind == kind && latest.ContentHash == hash)
+            if (latest is not null && latest.Status == active && latest.Kind == kind && latest.ContentHash == hash)
             {
                 return new PublishOutcome(ToRecord(latest), Created: false);
             }
@@ -76,6 +85,17 @@ public sealed class PgDefinitionStore(DefinitionsDbContext db) : IDefinitionStor
             }
             catch (Exception ex) when (Violations.IsUniqueViolation(ex))
             {
+                // Debug, not warning: losing a version race is the design working, not a fault. It is
+                // logged at all because the Conflict below otherwise reports a budget exhausted with no
+                // record of how many collisions preceded it, or whether any occurred.
+                logger.LogDebug(
+                    DefinitionStoreLog.VersionRaceLost,
+                    ex,
+                    "Definition {DefinitionId} lost version {Version} to a concurrent publish on attempt {Attempt} of {Attempts}; recomputing",
+                    draft.Id,
+                    row.Version,
+                    attempt + 1,
+                    PublishAttempts);
                 db.Entry(row).State = EntityState.Detached;
             }
         }

@@ -15,10 +15,18 @@ namespace Shokunin.IntegrationTests;
 /// backend; the facts below are identical for both, which is the whole point.
 /// </summary>
 /// <remarks>
-/// NewStore() must return a store over a FRESH, EMPTY catalog on every call. NewStoreOnSameData()
-/// must return a SECOND store over the SAME data as the most recent NewStore() call — the concurrent
-/// publish fact needs two independent connections/contexts pointed at one catalog, because two
-/// operations on one EF context are not concurrent in any meaningful sense.
+/// <para>
+/// NewStore() must return a store over a FRESH, EMPTY catalog on every call. NewStoreOnSameData() must
+/// return an ADDITIONAL independent store over the SAME data as the most recent NewStore() call, and
+/// must be callable repeatedly — the concurrency fact needs five independent connections/contexts
+/// pointed at one catalog, because five operations on one EF context are not concurrent in any
+/// meaningful sense.
+/// </para>
+/// <para>
+/// Every store a subclass builds must be given Races.For&lt;T&gt;() as its logger. That is what turns
+/// the concurrency fact from "these versions are consistent with a collision" into "a collision
+/// happened, and the loser recovered".
+/// </para>
 /// </remarks>
 public abstract class DefinitionStoreContractTests
 {
@@ -26,11 +34,18 @@ public abstract class DefinitionStoreContractTests
 
     protected abstract IDefinitionStore NewStoreOnSameData();
 
+    /// <summary>The collision counter every store built by a subclass must log into. See the remarks
+    /// on this class.</summary>
+    protected DefinitionStoreRaceLog Races { get; } = new();
+
     private const string TextA = "{\"entityType\":\"ticket\",\"initial\":\"open\"}";
     private const string TextB = "{\"entityType\":\"ticket\",\"initial\":\"triage\"}";
 
     private static DefinitionDraft Draft(string id, string text, DefinitionKind kind = DefinitionKind.Statechart) =>
         new(id, kind, text, "user:pm");
+
+    /// <summary>Distinct content per racer, so no racer's publish can short-circuit on another's.</summary>
+    private static string RacerText(int racer) => $"{{\"entityType\":\"ticket\",\"initial\":\"s{racer}\"}}";
 
     [Fact]
     public async Task First_publish_gets_version_1_and_is_active()
@@ -76,21 +91,88 @@ public abstract class DefinitionStoreContractTests
         pinned.Value!.Text.Should().Be(TextA, "an entity pinned to version 1 keeps running version 1's text");
     }
 
+    /// <summary>
+    /// The reason the uniqueness constraint exists, and the one fact that proves the recompute-and-retry
+    /// loop rather than assuming it. Every racer computes the same next version from the same read; the
+    /// WRITE decides who gets it, and the losers recompute. A check-then-act pre-read would let two of
+    /// them write the same version.
+    /// </summary>
+    /// <remarks>
+    /// Five racers rather than two, and a collision asserted rather than hoped for. Two publishes
+    /// landing on {1, 2} is satisfied equally well by two writes that merely serialized and never
+    /// collided, so the old two-publisher fact could not tell the retry loop working apart from the
+    /// retry loop never running — a missing Detach in PgDefinitionStore would have surfaced only as an
+    /// occasional flake. Five racers against one row force genuine collisions on essentially every run,
+    /// and Races counts them, so a round in which nothing collided is retried rather than counted as
+    /// proof. The two-publisher fact is gone rather than kept beside this one: it asserts a strictly
+    /// weaker form of the same property and would only cost wall-clock time on the suite's slowest path.
+    /// </remarks>
     [Fact]
-    public async Task Concurrent_publishes_of_different_content_are_arbitrated_into_distinct_versions()
+    public async Task Concurrent_publishes_of_different_content_collide_and_are_arbitrated_into_a_gapless_run()
     {
-        // The reason the unique (id, version) constraint exists. Both callers compute the same next
-        // version from the same read; the WRITE decides which one gets it, and the loser recomputes.
-        // A check-then-act pre-check would let both write version 1.
-        var first = NewStore();
-        var second = NewStoreOnSameData();
+        const int racers = 5;
+        const int rounds = 5;
 
-        var results = await Task.WhenAll(
-            first.Publish(Draft("ticket", TextA), CancellationToken.None),
-            second.Publish(Draft("ticket", TextB), CancellationToken.None));
+        for (var round = 1; round <= rounds; round++)
+        {
+            Races.Reset();
 
-        results.Should().OnlyContain(r => r.IsSuccess);
-        results.Select(r => r.Value!.Record.Version).Should().BeEquivalentTo(new[] { 1, 2 });
+            var stores = new IDefinitionStore[racers];
+            stores[0] = NewStore();
+            for (var i = 1; i < racers; i++)
+            {
+                stores[i] = NewStoreOnSameData();
+            }
+
+            // Started in a tight loop and awaited together: each Publish runs synchronously only as far
+            // as its first read, so all five reads are in flight before any of them writes.
+            var publishes = new Task<Result<PublishOutcome>>[racers];
+            for (var i = 0; i < racers; i++)
+            {
+                publishes[i] = stores[i].Publish(Draft("ticket", RacerText(i)), CancellationToken.None);
+            }
+
+            var results = await Task.WhenAll(publishes);
+
+            results.Should().OnlyContain(
+                r => r.IsSuccess,
+                "losing a version race is ordinary contention the retry budget must absorb, not a Conflict");
+            results.Select(r => r.Value!.Record.Version).Should().BeEquivalentTo(
+                Enumerable.Range(1, racers),
+                "every racer must end up on its own version, with no duplicates and no gaps");
+
+            if (Races.Collisions > 0)
+            {
+                return;
+            }
+        }
+
+        Assert.Fail(
+            $"{rounds} rounds of {racers} concurrent publishes produced no version collision at all, so " +
+            "nothing here exercised the recompute-and-retry path this fact exists to prove.");
+    }
+
+    [Fact]
+    public async Task Republishing_identical_content_over_a_deprecated_latest_mints_a_new_active_version()
+    {
+        // The idempotency short-circuit compares content against the latest version; if it ignores that
+        // version's status, deprecating the only version of a definition traps it: the republish matches
+        // the deprecated head, writes nothing, and the id stays unreadable and unlisted forever, with
+        // "change your bytes" as the only way out.
+        var store = NewStore();
+        await store.Publish(Draft("ticket", TextA), CancellationToken.None);
+        await store.Deprecate("ticket", 1, CancellationToken.None);
+
+        var republished = await store.Publish(Draft("ticket", TextA), CancellationToken.None);
+
+        republished.Value!.Created.Should().BeTrue("a deprecated head is not something to be idempotent against");
+        republished.Value.Record.Version.Should().Be(2);
+        republished.Value.Record.Status.Should().Be(DefinitionStatus.Active);
+
+        (await store.Latest("ticket", CancellationToken.None)).Value!.Version.Should()
+            .Be(2, "the definition is readable again");
+        (await store.List(new DefinitionQuery(null, false), CancellationToken.None))
+            .Should().ContainSingle().Which.Version.Should().Be(2);
     }
 
     [Fact]

@@ -24,7 +24,12 @@ public sealed class FakeDefinitionStore : IDefinitionStore
         var latest = _records.Where(r => r.Id == draft.Id).OrderByDescending(r => r.Version).FirstOrDefault();
         var hash = DefinitionContentHash.Of(draft.Text);
 
-        if (latest is not null && latest.Kind == draft.Kind && latest.ContentHash == hash)
+        // Status included for the same reason both real stores include it: an idempotency match against
+        // a DEPRECATED head would write nothing and leave the definition unreadable forever.
+        if (latest is not null
+            && latest.Status == DefinitionStatus.Active
+            && latest.Kind == draft.Kind
+            && latest.ContentHash == hash)
         {
             return Task.FromResult(Result<PublishOutcome>.Success(new PublishOutcome(latest, Created: false)));
         }
@@ -49,6 +54,7 @@ public sealed class FakeDefinitionStore : IDefinitionStore
             .Where(r => query.IncludeDeprecated || r.Status == DefinitionStatus.Active)
             .GroupBy(r => r.Id)
             .Select(g => g.OrderByDescending(r => r.Version).First())
+            .OrderBy(r => r.Id, StringComparer.Ordinal)
             .Select(r => new DefinitionSummary(
                 r.Id, r.Version, r.Kind, r.ContentHash, r.Status, r.CreatedUtc, r.CreatedBy))
             .ToList());

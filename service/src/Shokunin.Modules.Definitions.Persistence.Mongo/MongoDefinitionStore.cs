@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Logging;
 using MongoDB.Driver;
 using Shokunin.Modules.Definitions.Domain;
 using Shokunin.SharedKernel;
@@ -14,29 +15,43 @@ namespace Shokunin.Modules.Definitions.Persistence.Mongo;
 /// shared DefinitionStoreContractTests suite. Version assignment is arbitrated by the unique
 /// (definitionId, version) index, never by a pre-check.
 /// </summary>
-/// <remarks>Public rather than internal: the contract-test subclass constructs this type directly from
-/// a separate test assembly, without going through DI.</remarks>
+/// <remarks>
+/// <para>Public rather than internal: the contract-test subclass constructs this type directly from a
+/// separate test assembly, without going through DI.</para>
+/// <para>
+/// The retry budget matches PgDefinitionStore's, and for the reason recorded there: N simultaneous
+/// publishers of one id can, in the worst interleaving, cost the last of them N attempts, so a budget
+/// below the realistic collision count turns ordinary contention into a Conflict the caller did nothing
+/// to deserve. Both stores keep the same number because the shared contract suite holds them to the
+/// same behavior under the same concurrency.
+/// </para>
+/// </remarks>
 public sealed class MongoDefinitionStore : IDefinitionStore
 {
-    private const int PublishAttempts = 3;
+    private const int PublishAttempts = 8;
 
     private readonly IMongoCollection<DefinitionDocument> _collection;
+    private readonly ILogger<MongoDefinitionStore> _logger;
 
-    public MongoDefinitionStore(IMongoDatabase database)
+    public MongoDefinitionStore(IMongoDatabase database, ILogger<MongoDefinitionStore> logger)
     {
         _collection = database.GetCollection<DefinitionDocument>("definitions");
+        _logger = logger;
     }
 
     public async Task<Result<PublishOutcome>> Publish(DefinitionDraft draft, CancellationToken ct)
     {
         var hash = DefinitionContentHash.Of(draft.Text);
         var kind = draft.Kind.ToString();
+        var active = DefinitionStatus.Active.ToString();
 
         for (var attempt = 0; attempt < PublishAttempts; attempt++)
         {
+            // activeOnly: false is deliberate: version assignment has to see a deprecated head to know
+            // the next number. Only the idempotency short-circuit below requires Active.
             var latest = await LatestDocument(draft.Id, activeOnly: false, ct);
 
-            if (latest is not null && latest.Kind == kind && latest.ContentHash == hash)
+            if (latest is not null && latest.Status == active && latest.Kind == kind && latest.ContentHash == hash)
             {
                 return new PublishOutcome(ToRecord(latest), Created: false);
             }
@@ -62,7 +77,18 @@ public sealed class MongoDefinitionStore : IDefinitionStore
             }
             catch (Exception ex) when (MongoDuplicateKeyClassifier.IsDuplicateKey(ex))
             {
-                // Another publisher took this version. Recompute from a fresh read.
+                // Another publisher took this version; recompute from a fresh read. Debug, not warning:
+                // losing a version race is the design working, not a fault. It is logged at all because
+                // the Conflict below otherwise reports a budget exhausted with no record of how many
+                // collisions preceded it, or whether any occurred.
+                _logger.LogDebug(
+                    DefinitionStoreLog.VersionRaceLost,
+                    ex,
+                    "Definition {DefinitionId} lost version {Version} to a concurrent publish on attempt {Attempt} of {Attempts}; recomputing",
+                    draft.Id,
+                    version,
+                    attempt + 1,
+                    PublishAttempts);
             }
         }
 
