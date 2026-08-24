@@ -28,6 +28,7 @@ public sealed class EndpointContractAnalyzer : DiagnosticAnalyzer
 
     private const string EndpointInterfaceMetadataName = "FastEndpoints.IEndpoint";
     private const string ResultEndpointMetadataName = "Shokunin.Web.ResultEndpoint`2";
+    private const string BaseEndpointMetadataName = "FastEndpoints.BaseEndpoint";
 
     /// <summary>A route must begin with a version segment: "/v1/", "/v12/". Anchored, so a version
     /// appearing anywhere else in the path does not satisfy it.</summary>
@@ -36,7 +37,11 @@ public sealed class EndpointContractAnalyzer : DiagnosticAnalyzer
     /// <summary>The FastEndpoints route-declaring methods. Matched by name anywhere in the endpoint's
     /// type declaration or any base type declared in this compilation, not only inside a method named
     /// Configure: a route declared in a shared abstract base, or reached through a sibling method that
-    /// Configure delegates to, ships exactly as one declared directly in Configure does.</summary>
+    /// Configure delegates to, ships exactly as one declared directly in Configure does.
+    ///
+    /// The name is a filter, not the decision. A domain port is free to call a member Get, and one did:
+    /// matching on the name alone made IDefinitionStore.Get(id, version, ct) look like a route with
+    /// three unversioned arguments. The receiver is checked too — see IsRouteDeclaration.</summary>
     private static readonly ImmutableHashSet<string> RouteMethods = ImmutableHashSet.Create(
         StringComparer.Ordinal, "Get", "Post", "Put", "Patch", "Delete", "Routes");
 
@@ -98,13 +103,15 @@ public sealed class EndpointContractAnalyzer : DiagnosticAnalyzer
         }
 
         var resultEndpoint = context.Compilation.GetTypeByMetadataName(ResultEndpointMetadataName);
+        var baseEndpoint = context.Compilation.GetTypeByMetadataName(BaseEndpointMetadataName);
 
         // Shared across concurrent symbol callbacks (EnableConcurrentExecution is on), so this is a
         // boxed int mutated with Interlocked rather than a bool field.
         var sawEndpoint = new StrongBox<int>(0);
 
         context.RegisterSymbolAction(
-            symbolContext => InspectType(symbolContext, endpointInterface, resultEndpoint, sawEndpoint),
+            symbolContext => InspectType(
+                symbolContext, endpointInterface, resultEndpoint, baseEndpoint, sawEndpoint),
             SymbolKind.NamedType);
 
         if (resultEndpoint is null)
@@ -124,6 +131,7 @@ public sealed class EndpointContractAnalyzer : DiagnosticAnalyzer
         SymbolAnalysisContext context,
         INamedTypeSymbol endpointInterface,
         INamedTypeSymbol? resultEndpoint,
+        INamedTypeSymbol? baseEndpoint,
         StrongBox<int> sawEndpoint)
     {
         var type = (INamedTypeSymbol)context.Symbol;
@@ -145,7 +153,7 @@ public sealed class EndpointContractAnalyzer : DiagnosticAnalyzer
                 MustDeriveFromResultEndpoint, type.Locations[0], type.Name));
         }
 
-        InspectRoutes(context, type);
+        InspectRoutes(context, type, baseEndpoint);
     }
 
     /// <summary>
@@ -160,7 +168,8 @@ public sealed class EndpointContractAnalyzer : DiagnosticAnalyzer
     /// method named Configure, so a route reached by delegation (Configure calling a private sibling
     /// method that calls Get/Post/...) is still found.
     /// </summary>
-    private static void InspectRoutes(SymbolAnalysisContext context, INamedTypeSymbol type)
+    private static void InspectRoutes(
+        SymbolAnalysisContext context, INamedTypeSymbol type, INamedTypeSymbol? baseEndpoint)
     {
         for (var current = type; current is not null; current = current.BaseType)
         {
@@ -175,14 +184,19 @@ public sealed class EndpointContractAnalyzer : DiagnosticAnalyzer
             {
                 if (reference.GetSyntax(context.CancellationToken) is TypeDeclarationSyntax declaration)
                 {
-                    InspectDeclaration(context, declaration);
+                    InspectDeclaration(context, declaration, baseEndpoint);
                 }
             }
         }
     }
 
-    private static void InspectDeclaration(SymbolAnalysisContext context, TypeDeclarationSyntax declaration)
+    private static void InspectDeclaration(
+        SymbolAnalysisContext context, TypeDeclarationSyntax declaration, INamedTypeSymbol? baseEndpoint)
     {
+        // Resolved lazily and reused: a semantic model is only needed once a name matches, and most
+        // endpoint declarations contain calls that never do.
+        SemanticModel? semanticModel = null;
+
         foreach (var invocation in declaration.DescendantNodes().OfType<InvocationExpressionSyntax>())
         {
             var methodName = invocation.Expression switch
@@ -197,11 +211,70 @@ public sealed class EndpointContractAnalyzer : DiagnosticAnalyzer
                 continue;
             }
 
+            // RS1030 warns that a diagnostic analyzer should not build its own semantic model, because
+            // the model it builds is not the one the compiler caches. A symbol action is handed no
+            // model, and this rule deliberately scans base-type declarations that belong to OTHER
+            // symbols, so no node-, operation-, or symbol-start-scoped context can reach them. The
+            // model is built at most once per declaration and only after a name has already matched.
+#pragma warning disable RS1030
+            semanticModel ??= context.Compilation.GetSemanticModel(declaration.SyntaxTree);
+#pragma warning restore RS1030
+            if (!IsRouteDeclaration(semanticModel, invocation, baseEndpoint, context.CancellationToken))
+            {
+                continue;
+            }
+
             foreach (var argument in invocation.ArgumentList.Arguments)
             {
                 ReportIfNotVersionedLiteral(context, argument, methodName);
             }
         }
+    }
+
+    /// <summary>
+    /// True when the invocation really is one of FastEndpoints' route-declaring methods, rather than
+    /// a same-named member of something else the endpoint happens to hold — a domain port with a Get
+    /// on it is the case that forced this check to exist.
+    ///
+    /// An invocation that resolves to nothing at all is NOT treated as a route. The rule's "a route
+    /// that cannot be verified is failed, not passed" philosophy governs the CONTENT of a route
+    /// argument once the call is known to be a route; extending it to an unresolved symbol would
+    /// resurrect the same false positive for every call site whose reference failed to load, and the
+    /// compiler already errors on code that does not bind, so nothing would be caught that is not
+    /// caught already. Overload resolution that fails with candidates still counts as a route: the
+    /// candidates say which member was meant.
+    ///
+    /// When BaseEndpoint itself cannot be resolved the check has nothing to check against, so the
+    /// name-only match stands. Failing closed there matches SK0002's stance: a rule that goes quiet
+    /// because it lost its bearings is paperwork.
+    /// </summary>
+    private static bool IsRouteDeclaration(
+        SemanticModel semanticModel,
+        InvocationExpressionSyntax invocation,
+        INamedTypeSymbol? baseEndpoint,
+        CancellationToken cancellationToken)
+    {
+        if (baseEndpoint is null)
+        {
+            return true;
+        }
+
+        var info = semanticModel.GetSymbolInfo(invocation, cancellationToken);
+        var symbol = info.Symbol ?? info.CandidateSymbols.FirstOrDefault();
+        if (symbol is null)
+        {
+            return false;
+        }
+
+        for (var current = symbol.ContainingType; current is not null; current = current.BaseType)
+        {
+            if (SymbolEqualityComparer.Default.Equals(current.OriginalDefinition, baseEndpoint))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static void ReportIfNotVersionedLiteral(
