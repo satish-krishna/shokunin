@@ -23,5 +23,6 @@ internal sealed class DefinitionsModule : IModule
     {
         services.AddSingleton<StatechartLoader>();
         services.AddScoped<DefinitionPublisher>();
+        services.AddScoped<Contracts.IDefinitionCatalog, DefinitionCatalogAdapter>();
     }
 }

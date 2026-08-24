@@ -89,6 +89,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Shokunin.Modules.Definition
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Shokunin.Modules.Definitions.Persistence.Mongo", "service\src\Shokunin.Modules.Definitions.Persistence.Mongo\Shokunin.Modules.Definitions.Persistence.Mongo.csproj", "{F86FECA3-55E5-4972-87AA-EA074DB21B07}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Shokunin.Modules.Definitions.Contracts", "service\src\Shokunin.Modules.Definitions.Contracts\Shokunin.Modules.Definitions.Contracts.csproj", "{7288DB40-9307-4CB9-AEBF-130AF9DA4EFA}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -507,6 +509,18 @@ Global
 		{F86FECA3-55E5-4972-87AA-EA074DB21B07}.Release|x64.Build.0 = Release|Any CPU
 		{F86FECA3-55E5-4972-87AA-EA074DB21B07}.Release|x86.ActiveCfg = Release|Any CPU
 		{F86FECA3-55E5-4972-87AA-EA074DB21B07}.Release|x86.Build.0 = Release|Any CPU
+		{7288DB40-9307-4CB9-AEBF-130AF9DA4EFA}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{7288DB40-9307-4CB9-AEBF-130AF9DA4EFA}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{7288DB40-9307-4CB9-AEBF-130AF9DA4EFA}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{7288DB40-9307-4CB9-AEBF-130AF9DA4EFA}.Debug|x64.Build.0 = Debug|Any CPU
+		{7288DB40-9307-4CB9-AEBF-130AF9DA4EFA}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{7288DB40-9307-4CB9-AEBF-130AF9DA4EFA}.Debug|x86.Build.0 = Debug|Any CPU
+		{7288DB40-9307-4CB9-AEBF-130AF9DA4EFA}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{7288DB40-9307-4CB9-AEBF-130AF9DA4EFA}.Release|Any CPU.Build.0 = Release|Any CPU
+		{7288DB40-9307-4CB9-AEBF-130AF9DA4EFA}.Release|x64.ActiveCfg = Release|Any CPU
+		{7288DB40-9307-4CB9-AEBF-130AF9DA4EFA}.Release|x64.Build.0 = Release|Any CPU
+		{7288DB40-9307-4CB9-AEBF-130AF9DA4EFA}.Release|x86.ActiveCfg = Release|Any CPU
+		{7288DB40-9307-4CB9-AEBF-130AF9DA4EFA}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -551,5 +565,6 @@ Global
 		{E97AB790-C260-45E5-9CD1-296646C71A96} = {06FA278B-6512-19AD-3E11-13C005693F38}
 		{B256EF80-3842-41E8-8F11-E547F7FEEBE0} = {06FA278B-6512-19AD-3E11-13C005693F38}
 		{F86FECA3-55E5-4972-87AA-EA074DB21B07} = {06FA278B-6512-19AD-3E11-13C005693F38}
+		{7288DB40-9307-4CB9-AEBF-130AF9DA4EFA} = {06FA278B-6512-19AD-3E11-13C005693F38}
 	EndGlobalSection
 EndGlobal

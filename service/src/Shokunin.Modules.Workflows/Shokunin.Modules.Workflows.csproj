@@ -7,6 +7,9 @@
     <ProjectReference Include="..\Shokunin.SharedKernel\Shokunin.SharedKernel.csproj" />
     <ProjectReference Include="..\Shokunin.Web\Shokunin.Web.csproj" />
     <ProjectReference Include="..\..\..\engine\src\Shokunin.Workflows\Shokunin.Workflows.csproj" />
+    <!-- The ONLY legal way to reach another module (SK0008): its Contracts assembly, never its
+         internals. -->
+    <ProjectReference Include="..\Shokunin.Modules.Definitions.Contracts\Shokunin.Modules.Definitions.Contracts.csproj" />
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="triage-workflow.json" />
