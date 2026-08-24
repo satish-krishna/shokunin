@@ -87,6 +87,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Shokunin.Modules.Definition
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Shokunin.Modules.Definitions.Persistence.Postgres", "service\src\Shokunin.Modules.Definitions.Persistence.Postgres\Shokunin.Modules.Definitions.Persistence.Postgres.csproj", "{B256EF80-3842-41E8-8F11-E547F7FEEBE0}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Shokunin.Modules.Definitions.Persistence.Mongo", "service\src\Shokunin.Modules.Definitions.Persistence.Mongo\Shokunin.Modules.Definitions.Persistence.Mongo.csproj", "{F86FECA3-55E5-4972-87AA-EA074DB21B07}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -493,6 +495,18 @@ Global
 		{B256EF80-3842-41E8-8F11-E547F7FEEBE0}.Release|x64.Build.0 = Release|Any CPU
 		{B256EF80-3842-41E8-8F11-E547F7FEEBE0}.Release|x86.ActiveCfg = Release|Any CPU
 		{B256EF80-3842-41E8-8F11-E547F7FEEBE0}.Release|x86.Build.0 = Release|Any CPU
+		{F86FECA3-55E5-4972-87AA-EA074DB21B07}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{F86FECA3-55E5-4972-87AA-EA074DB21B07}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{F86FECA3-55E5-4972-87AA-EA074DB21B07}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{F86FECA3-55E5-4972-87AA-EA074DB21B07}.Debug|x64.Build.0 = Debug|Any CPU
+		{F86FECA3-55E5-4972-87AA-EA074DB21B07}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{F86FECA3-55E5-4972-87AA-EA074DB21B07}.Debug|x86.Build.0 = Debug|Any CPU
+		{F86FECA3-55E5-4972-87AA-EA074DB21B07}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{F86FECA3-55E5-4972-87AA-EA074DB21B07}.Release|Any CPU.Build.0 = Release|Any CPU
+		{F86FECA3-55E5-4972-87AA-EA074DB21B07}.Release|x64.ActiveCfg = Release|Any CPU
+		{F86FECA3-55E5-4972-87AA-EA074DB21B07}.Release|x64.Build.0 = Release|Any CPU
+		{F86FECA3-55E5-4972-87AA-EA074DB21B07}.Release|x86.ActiveCfg = Release|Any CPU
+		{F86FECA3-55E5-4972-87AA-EA074DB21B07}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -536,5 +550,6 @@ Global
 		{2BD14B70-7F5B-478C-AB49-4B4B783690C1} = {F4A69A46-AF86-AB4E-7D23-4CCCB7B9A519}
 		{E97AB790-C260-45E5-9CD1-296646C71A96} = {06FA278B-6512-19AD-3E11-13C005693F38}
 		{B256EF80-3842-41E8-8F11-E547F7FEEBE0} = {06FA278B-6512-19AD-3E11-13C005693F38}
+		{F86FECA3-55E5-4972-87AA-EA074DB21B07} = {06FA278B-6512-19AD-3E11-13C005693F38}
 	EndGlobalSection
 EndGlobal
