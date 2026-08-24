@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="FastEndpoints" />
+    <ProjectReference Include="..\Shokunin.SharedKernel\Shokunin.SharedKernel.csproj" />
+    <ProjectReference Include="..\Shokunin.Web\Shokunin.Web.csproj" />
+    <!-- Publish validates through the REAL loaders, so a definition that cannot load never enters
+         the store (spec decision 4). Domain/ may reference these: the layer map forbids
+         *.Domain -> *.Application, *.Transport, and *.Infrastructure, and an engine assembly is
+         none of those. -->
+    <ProjectReference Include="..\..\..\engine\src\Shokunin.Workflows\Shokunin.Workflows.csproj" />
+    <ProjectReference Include="..\..\..\engine\src\Shokunin.Statecharts\Shokunin.Statecharts.csproj" />
+    <ProjectReference Include="..\Shokunin.Modules.Definitions.Contracts\Shokunin.Modules.Definitions.Contracts.csproj" />
+  </ItemGroup>
+</Project>

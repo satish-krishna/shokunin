@@ -12,3 +12,4 @@ SK0004 | Architecture | Error | Layer dependency violation, see LayerDependencyA
 SK0005 | Architecture | Error | Architecture ruleset is empty or missing; SK0004 enforced nothing, see LayerDependencyAnalyzer
 SK0006 | Architecture | Error | Architecture ruleset line is malformed, see LayerDependencyAnalyzer
 SK0007 | Persistence | Error | Identity must be minted by the domain, not assigned by the store, see DomainMintedIdentityAnalyzer
+SK0008 | Architecture | Error | Cross-module reference bypasses the Contracts assembly, see CrossModuleReferenceAnalyzer

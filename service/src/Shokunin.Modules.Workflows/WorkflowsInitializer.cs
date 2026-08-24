@@ -2,8 +2,10 @@ using System;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Shokunin.Modules.Definitions.Contracts;
 using Shokunin.Workflows.ErrorHandling;
 using Shokunin.Workflows.Loading;
 using WorkflowCore.Interface;
@@ -24,18 +26,40 @@ internal sealed class WorkflowsInitializer(
     IWorkflowRegistry registry,
     ShokuninDefinitionLoader loader,
     StepErrorPolicyEnforcer enforcer,
-    ILogger<WorkflowsInitializer> logger) : IHostedService
+    ILogger<WorkflowsInitializer> logger,
+    IServiceScopeFactory scopeFactory) : IHostedService
 {
     private bool _started;
 
-    public Task StartAsync(CancellationToken cancellationToken)
+    public async Task StartAsync(CancellationToken cancellationToken)
     {
-        registry.RegisterWorkflow(loader.Load(ReadEmbeddedDefinition("triage-workflow.json")));
+        // Seeded THROUGH the catalog rather than registered straight from the embedded resource, so the
+        // catalog is exercised by a real definition at every boot instead of being decorative until
+        // Slice 2. Publishing is content-hash idempotent, so a restart re-reads version 1 rather than
+        // minting version 2 on every process start.
+        //
+        // A scope, because IDefinitionCatalog is scoped (it sits over a scoped EF context) and this is
+        // a singleton IHostedService. Resolving a scoped service from the root provider throws under
+        // ValidateScopes, which Program.cs turns on deliberately.
+        using (var scope = scopeFactory.CreateScope())
+        {
+            var catalog = scope.ServiceProvider.GetRequiredService<IDefinitionCatalog>();
+            var entry = await catalog.PublishAndRead(
+                "triage-workflow",
+                "Workflow",
+                ReadEmbeddedDefinition("triage-workflow.json"),
+                cancellationToken);
+
+            logger.LogInformation(
+                "Registered workflow definition {DefinitionId} version {Version} from the catalog.",
+                entry.Id, entry.Version);
+
+            registry.RegisterWorkflow(loader.Load(entry.Text));
+        }
 
         host.OnStepError += enforcer.Handle;
         host.Start();
         _started = true;
-        return Task.CompletedTask;
     }
 
     public Task StopAsync(CancellationToken cancellationToken)

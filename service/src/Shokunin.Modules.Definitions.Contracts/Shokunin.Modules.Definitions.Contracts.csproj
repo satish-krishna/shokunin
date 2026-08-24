@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Deliberately references nothing. A Contracts assembly that reaches into the shared kernel, the
+       web layer, or an engine library stops being a narrow surface and starts being a second front
+       door. ModuleDiscovery excludes "*.Contracts" from module registration by name, so nothing here
+       is ever scanned for an IModule. -->
+</Project>
