@@ -1,5 +1,7 @@
 using System;
 using System.Threading;
+using System.Threading.Tasks;
+using FluentAssertions;
 using MongoDB.Driver;
 using Shokunin.Modules.Definitions.Domain;
 using Shokunin.Modules.Definitions.Persistence.Mongo;
@@ -37,5 +39,41 @@ public class MongoDefinitionStoreTests : DefinitionStoreContractTests, IClassFix
 
         return new MongoDefinitionStore(new MongoClient(_mongo.ConnectionString)
             .GetDatabase(_current.DatabaseNamespace.DatabaseName));
+    }
+
+    /// <summary>
+    /// The shared suite's concurrent-publish fact only proves {1, 2} shows up -- it cannot tell a
+    /// genuine collision (one insert rejected, the loser retries) apart from two publishes that never
+    /// overlapped at all. This fact forces the collision deterministically. The inserted document
+    /// deliberately carries a DIFFERENT _id than the published one: reusing the same _id would be
+    /// rejected by _id's own implicit uniqueness and would prove nothing about the explicit
+    /// (definitionId, version) index this design actually names as the arbiter.
+    /// </summary>
+    [Fact]
+    public async Task A_duplicate_id_and_version_is_rejected_by_the_store_and_classified_as_a_uniqueness_violation()
+    {
+        var store = NewStore();
+        await store.Publish(
+            new DefinitionDraft("ticket", DefinitionKind.Statechart, "{}", "user:pm"), CancellationToken.None);
+
+        var collection = _current!.GetCollection<DefinitionDocument>("definitions");
+        var duplicate = new DefinitionDocument
+        {
+            Id = "a-different-id-entirely",
+            DefinitionId = "ticket",
+            Version = 1,
+            Kind = DefinitionKind.Statechart.ToString(),
+            Text = "{}",
+            ContentHash = DefinitionContentHash.Of("{}"),
+            Status = DefinitionStatus.Active.ToString(),
+            CreatedUtc = DateTime.UtcNow,
+            CreatedBy = "user:pm",
+        };
+
+        var thrown = await Record.ExceptionAsync(() => collection.InsertOneAsync(duplicate, cancellationToken: CancellationToken.None));
+
+        thrown.Should().NotBeNull("a second document with the same (definitionId, version) violates ux_definitions_id_version");
+        MongoDuplicateKeyClassifier.IsDuplicateKey(thrown!).Should()
+            .BeTrue("this is the exact exception shape MongoDefinitionStore.Publish's catch filter depends on");
     }
 }
