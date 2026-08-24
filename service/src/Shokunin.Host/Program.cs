@@ -6,6 +6,7 @@ using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Scalar.AspNetCore;
 using Shokunin.Host;
 using Shokunin.Host.Security;
+using Shokunin.Modules.Definitions.Persistence.Postgres;
 using Shokunin.Modules.Workflows.Persistence.Postgres;
 using Shokunin.Persistence.Abstractions;
 using Shokunin.Persistence.Postgres;
@@ -32,6 +33,7 @@ var connectionString = builder.Configuration["Workflows:ConnectionString"]
     ?? throw new InvalidOperationException("Workflows:ConnectionString is not configured.");
 builder.Services.AddPostgresPersistence(connectionString, TimeSpan.FromMilliseconds(250));
 builder.Services.AddTriagePostgresPersistence(connectionString);
+builder.Services.AddDefinitionsPostgresPersistence(connectionString);
 
 var moduleAssemblies = ModuleDiscovery.DiscoverAndRegister(builder.Services, builder.Configuration);
 

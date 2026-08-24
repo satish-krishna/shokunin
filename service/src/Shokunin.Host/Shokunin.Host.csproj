@@ -7,6 +7,8 @@
     <ProjectReference Include="..\Shokunin.SharedKernel\Shokunin.SharedKernel.csproj" />
     <ProjectReference Include="..\Shokunin.Web\Shokunin.Web.csproj" />
     <ProjectReference Include="..\Shokunin.Modules.Workflows\Shokunin.Modules.Workflows.csproj" />
+    <ProjectReference Include="..\Shokunin.Modules.Definitions\Shokunin.Modules.Definitions.csproj" />
+    <ProjectReference Include="..\Shokunin.Modules.Definitions.Persistence.Postgres\Shokunin.Modules.Definitions.Persistence.Postgres.csproj" />
     <!-- Task 8 (ADR-0021, persistence-provider-rework): the deployable's ONE selected provider.
          Referenced directly and called explicitly from Program.cs (AddPostgresPersistence +
          AddTriagePostgresPersistence), NOT auto-discovered via an IModule. Provider persistence
