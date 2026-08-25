@@ -39,5 +39,7 @@ internal sealed class EntitiesModule : IModule
     {
         services.AddScoped<EntityCreator>();
         services.AddScoped<EntityReader>();
+        services.AddScoped<CommandSubmitter>();
+        services.AddScoped<CommandReader>();
     }
 }

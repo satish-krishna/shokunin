@@ -21,6 +21,12 @@ public static class ActivityConventions
     /// (routing the entity to a failure transition). Not yet published by anything in this task.</summary>
     public const string FailedEvent = "activity.failed";
 
+    /// <summary>The namespace reserved for the activity spine's own events. HTTP intake rejects any
+    /// event type starting with this, because a caller able to post one could complete an activity
+    /// that never ran or forge the terminal failure mark. Matched as a PREFIX rather than against a
+    /// list of known names, so a reserved event added later is covered without a second edit.</summary>
+    public const string ReservedEventPrefix = "activity.";
+
     /// <summary>Builds the reference stamped on an activity's <c>WorkflowInstance</c>: the entity id and
     /// the launch epoch (the entity's <c>Seq</c> at launch time), joined so
     /// <see cref="TryParseReference"/> can recover both later.</summary>
