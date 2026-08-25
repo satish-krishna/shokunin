@@ -44,6 +44,14 @@ public sealed class PgCommandStore(CommandsDbContext db) : ICommandStore
         try
         {
             await db.SaveChangesAsync(ct);
+
+            // Detached after a successful write too, not only on the violation path below: without
+            // this, the row stays tracked in this context's identity map, so a second Create for the
+            // same CommandId on the same context throws InvalidOperationException out of EF's identity
+            // map -- before Postgres is ever consulted -- instead of reaching SaveChangesAsync and
+            // producing the modeled Conflict. Detaching makes this store stateless per call, which is
+            // also the right shape for a Scoped store reused across a request.
+            db.Entry(row).State = EntityState.Detached;
             return Unit.Value;
         }
         catch (Exception ex) when (Violations.IsUniqueViolation(ex))
