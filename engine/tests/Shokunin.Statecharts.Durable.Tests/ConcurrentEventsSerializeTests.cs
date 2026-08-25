@@ -247,18 +247,8 @@ public class ConcurrentEventsSerializeTests : IClassFixture<PostgresFixture>
             // (via `gate`) holds both ApplyTransitionSteps after their reads until both have read, so
             // both provably observed that same seq before either can write, regardless of which
             // StartWorkflow call the host schedules first.
-            var instanceAId = await host.StartWorkflow(TransitionWorkflow.Id, new StateEventInput
-            {
-                EntityId = "f1",
-                Type = "build.succeeded",
-                By = "user:a",
-            }.Data);
-            var instanceBId = await host.StartWorkflow(TransitionWorkflow.Id, new StateEventInput
-            {
-                EntityId = "f1",
-                Type = "build.failed",
-                By = "user:b",
-            }.Data);
+            var instanceAId = await host.StartWorkflow(TransitionWorkflow.Id, StateEventInput.Seed("f1", "build.succeeded", by: "user:a"));
+            var instanceBId = await host.StartWorkflow(TransitionWorkflow.Id, StateEventInput.Seed("f1", "build.failed", by: "user:b"));
 
             var instanceA = await Poll.UntilComplete(persistence, instanceAId, TestTimeouts.ToFinish(TimeSpan.FromSeconds(20)));
             var instanceB = await Poll.UntilComplete(persistence, instanceBId, TestTimeouts.ToFinish(TimeSpan.FromSeconds(20)));

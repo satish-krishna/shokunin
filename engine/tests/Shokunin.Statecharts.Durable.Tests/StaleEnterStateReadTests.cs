@@ -284,12 +284,7 @@ public class StaleEnterStateReadTests : IClassFixture<PostgresFixture>
         {
             // Transition 1: plan -> build. Fire-and-forget, exactly like the OLD Dispatch -- this
             // call returns long before EnterStateStep even starts.
-            var t1Id = await host.StartWorkflow(TransitionWorkflow.Id, new StateEventInput
-            {
-                EntityId = "f1",
-                Type = "prd.approved",
-                By = "user:a",
-            }.Data);
+            var t1Id = await host.StartWorkflow(TransitionWorkflow.Id, StateEventInput.Seed("f1", "prd.approved", by: "user:a"));
 
             // Wait until transition 1's OWN EnterStateStep has issued its Load call and is parked --
             // ApplyTransitionStep's write (plan->build, seq 0->1) has already landed by this point.
@@ -298,12 +293,7 @@ public class StaleEnterStateReadTests : IClassFixture<PostgresFixture>
             // Transition 2: build -> test (build.succeeded, guarded on riskLevel=='high', which this
             // entity is). A second, entirely independent, entirely VALID transition -- also
             // fire-and-forget, also bypassing any lock.
-            var t2Id = await host.StartWorkflow(TransitionWorkflow.Id, new StateEventInput
-            {
-                EntityId = "f1",
-                Type = "build.succeeded",
-                By = "user:b",
-            }.Data);
+            var t2Id = await host.StartWorkflow(TransitionWorkflow.Id, StateEventInput.Seed("f1", "build.succeeded", by: "user:b"));
 
             var instance2 = await Poll.UntilComplete(persistence, t2Id, TestTimeouts.ToFinish(TimeSpan.FromSeconds(20)));
             instance2.Status.Should().Be(WorkflowStatus.Complete);

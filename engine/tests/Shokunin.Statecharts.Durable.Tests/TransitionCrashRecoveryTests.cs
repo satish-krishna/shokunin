@@ -251,12 +251,7 @@ public class TransitionCrashRecoveryTests : IClassFixture<PostgresFixture>
         host1.OnStepError += enforcer1.Handle;
         host1.Start();
 
-        await host1.StartWorkflow(TransitionWorkflow.Id, new StateEventInput
-        {
-            EntityId = "f1",
-            Type = "prd.approved",
-            By = "user:pm",
-        }.Data);
+        await host1.StartWorkflow(TransitionWorkflow.Id, StateEventInput.Seed("f1", "prd.approved", by: "user:pm"));
 
         // Pin the crash point: wait until EnterStateStep has actually entered Launch (proof
         // ApplyTransitionStep already finished as its own pointer) but has NOT yet published anything

@@ -178,12 +178,7 @@ public class DurableTransitionTests : IClassFixture<PostgresFixture>
             var observerId = await host.StartWorkflow("activity-launch-observer", new JObject());
 
             // No dispatcher yet: a bare host.StartWorkflow drives the one transition directly.
-            await host.StartWorkflow(TransitionWorkflow.Id, new StateEventInput
-            {
-                EntityId = "f1",
-                Type = "prd.approved",
-                By = "user:pm",
-            }.Data);
+            await host.StartWorkflow(TransitionWorkflow.Id, StateEventInput.Seed("f1", "prd.approved", by: "user:pm"));
 
             // Poll the persisted entity row until the transition lands. Since Task 8's SaveWithLog
             // fix, ApplyTransitionStep's seq-fenced entity write and its log append are ONE atomic

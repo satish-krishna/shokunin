@@ -174,13 +174,7 @@ public sealed class StatechartDispatcher : IStatechartDispatcher
             }
         }
 
-        var input = new StateEventInput
-        {
-            EntityId = entityId,
-            Type = evt.Type,
-            Payload = evt.Payload,
-            By = evt.By,
-        };
+        var input = StateEventInput.Seed(entityId, evt.Type, evt.Payload, evt.By);
 
         // Run the transition SYNCHRONOUSLY to completion under the lock, persistSate:true so the
         // split-step instance is still persisted per pointer and ADR-0022 crash recovery is
@@ -191,7 +185,7 @@ public sealed class StatechartDispatcher : IStatechartDispatcher
         try
         {
             instance = await _syncRunner.RunWorkflowSync(
-                TransitionWorkflow.Id, 1, input.Data, reference: null,
+                TransitionWorkflow.Id, 1, input, reference: null,
                 timeOut: TimeSpan.FromSeconds(30), persistSate: true).ConfigureAwait(false);
         }
         catch (Exception ex)

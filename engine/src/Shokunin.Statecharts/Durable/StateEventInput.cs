@@ -15,9 +15,9 @@ namespace Shokunin.Statecharts.Durable;
 /// This type is NOT the workflow's <c>DataType</c> and is never persisted itself. It holds no state of
 /// its own beyond the <see cref="Data"/> reference: every property reads and writes members of that
 /// one <see cref="JObject"/>, so mutating a property through this view mutates the live instance data
-/// workflow-core persists. Callers hand <see cref="Data"/> to <c>StartWorkflow</c>/
-/// <c>RunWorkflowSync</c>; step bodies wrap <c>ctx.Workflow.Data</c> back up with
-/// <see cref="StateEventInput(JObject)"/>. See <see cref="TransitionWorkflow.Build"/> for why the
+/// workflow-core persists. Callers seed the data with <see cref="Seed"/>, which hands back the
+/// <see cref="JObject"/> for <c>StartWorkflow</c>/<c>RunWorkflowSync</c>; step bodies wrap
+/// <c>ctx.Workflow.Data</c> back up with <see cref="StateEventInput(JObject)"/>. See <see cref="TransitionWorkflow.Build"/> for why the
 /// persisted shape must be a <see cref="JObject"/> and not this class.
 /// </para>
 /// <para>
@@ -37,10 +37,31 @@ public sealed class StateEventInput
 
     private readonly JObject _data;
 
-    /// <summary>Creates a view over a fresh, empty <see cref="JObject"/> -- the seeding path.</summary>
-    public StateEventInput()
-        : this(new JObject())
+    /// <summary>
+    /// The seeding path: builds the workflow data for one inbound event, ready to hand to
+    /// <c>StartWorkflow</c>/<c>RunWorkflowSync</c>.
+    /// </summary>
+    /// <remarks>
+    /// Returns the <see cref="JObject"/> itself rather than a typed <see cref="StateEventInput"/>
+    /// instance, deliberately: workflow data must be a <see cref="JObject"/> (ADR-0003), and the Mongo
+    /// adapter enforces it -- its amended <c>WorkflowInstance.Data</c> Bson member serializer rejects
+    /// anything else. A POCO handed to <c>StartWorkflow</c> works silently on the EF/Postgres adapter
+    /// and fails EVERY dispatch on Mongo, which is exactly the defect this shape exists to make
+    /// unrepresentable. Because <c>StartWorkflow</c>'s data parameter is typed <c>object</c>, a
+    /// seeding constructor would let a caller pass the view itself and still compile; there is no such
+    /// constructor, so the only thing a caller can seed is the <see cref="JObject"/>.
+    /// </remarks>
+    public static JObject Seed(string entityId, string type, JObject? payload = null, string? by = null)
     {
+        var input = new StateEventInput(new JObject())
+        {
+            EntityId = entityId,
+            Type = type,
+            Payload = payload,
+            By = by,
+        };
+
+        return input.Data;
     }
 
     /// <summary>Creates a view over an existing <see cref="JObject"/> -- the step-body read path.</summary>
