@@ -73,13 +73,14 @@ public class CommandFingerprintTests
         CommandFingerprint.Of("E1", "e", null).Should().NotBe(CommandFingerprint.Of("E1", "e", new JObject()));
 
     [Fact]
-    public void Component_content_cannot_be_mistaken_for_the_framing()
+    public void Framing_keeps_a_shifted_component_boundary_distinct()
     {
-        // Length-prefixing prevents component content from mimicking the framing. Test with eventType
-        // that looks like framing ("5:hello" resembles a prefix), ensuring it is treated as content,
-        // not a boundary. Two distinct triples with such component content must produce different fingerprints.
-        var a = CommandFingerprint.Of("E1", "5:hello", JObject.Parse("""{"x":1}"""));
-        var b = CommandFingerprint.Of("E1", "5", JObject.Parse("""{"hello":{"x":1}}"""));
+        // Under an unframed concatenation both of these collapse to the identical material
+        // "E1xynull", so a fingerprint built by joining the components without framing would
+        // answer one request with the other's stored outcome. The length prefixes keep them
+        // apart: "3:E1x1:y4:null" against "2:E12:xy4:null".
+        var a = CommandFingerprint.Of("E1x", "y", null);
+        var b = CommandFingerprint.Of("E1", "xy", null);
 
         a.Should().NotBe(b);
     }
