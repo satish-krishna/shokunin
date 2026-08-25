@@ -160,6 +160,37 @@ public abstract class EntityStoreContractTests
     }
 
     [Fact]
+    public void Create_rejects_a_duplicate_id()
+    {
+        var s = NewStore();
+        var first = new EntityInstance
+        {
+            Id = "dup",
+            EntityType = "feature",
+            DefinitionId = "feature-statechart",
+            DefinitionVersion = 1,
+            State = "plan",
+            Data = new JObject(),
+            Seq = 0
+        };
+        s.Create(first);
+
+        var second = new EntityInstance
+        {
+            Id = "dup",
+            EntityType = "feature",
+            DefinitionId = "feature-statechart",
+            DefinitionVersion = 1,
+            State = "plan",
+            Data = new JObject(),
+            Seq = 0
+        };
+
+        var act = () => s.Create(second);
+        act.Should().Throw<ConcurrencyException>();
+    }
+
+    [Fact]
     public void Log_appends_and_reads_back_in_order()
     {
         var s = NewStore();
