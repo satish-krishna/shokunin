@@ -1,5 +1,4 @@
 using System;
-using System.IO;
 using System.Net.Http;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -10,7 +9,6 @@ using Newtonsoft.Json.Linq;
 using Shokunin.Statecharts.Durable;
 using Shokunin.Statecharts.Runtime;
 using Shokunin.TestSupport;
-using Shokunin.Workflows.Loading;
 using WorkflowCore.Interface;
 using WorkflowCore.Models;
 using Xunit;
@@ -182,50 +180,18 @@ public abstract class StatechartWalkTests
         return state;
     }
 
-    private static readonly string FeatureChart = File.ReadAllText("fixtures/feature.statechart.json");
+    private static readonly string FeatureChart = StatechartFixtures.FeatureChart;
 
     /// <summary>
-    /// A one-step activity workflow that completes immediately and emits NOTHING. The step is a zero
-    /// delay rather than a step body, because the loader resolves <c>stepType</c> through
-    /// <c>IStepTypeRegistry</c> only for the shapes <c>SchemaStepStrategy</c> claims: a <c>delay</c>
-    /// step is claimed by <c>DelayStrategy</c> first and never consults the registry, so this stub
-    /// needs no step type registered in the host. Its terminal data carries no <c>event</c> member, so
-    /// <c>ActivityOutcomeDispatcher</c> dispatches nothing back into the statechart when it completes,
-    /// and the entity stays where the walk put it. That silence is what the two non-routing facts
-    /// below depend on; the route-back proof uses <see cref="EmitOutcomeStubStep"/> instead.
+    /// Publishes the statechart and registers stub workflows for the activities it names, via the
+    /// shared <see cref="StatechartFixtures"/> helper, plus this suite's own emitting stub for the
+    /// route-back proof.
     /// </summary>
-    private const string StubActivity = """
-    {
-      "id": "PLACEHOLDER",
-      "version": 1,
-      "steps": [ { "id": "done", "stepType": "noop", "delay": "00:00:00" } ]
-    }
-    """;
-
-    /// <summary>
-    /// Publishes the statechart and registers stub workflows for the activities it names.
-    /// </summary>
-    /// <remarks>
-    /// The stubs exist in the TEST host only, never in Shokunin.Host. feature.statechart.json's build
-    /// state declares activity "build-wf", and EnterStateStep launches a target state's activity AFTER
-    /// ApplyTransitionStep has already committed the write, with both steps ErrorBehavior=Terminate, so
-    /// an unregistered activity id leaves the entity persisted in "build", InProgress, with nothing
-    /// running. That is why this slice boot-seeds no statechart: keeping the fixture and its stubs out
-    /// of the deployed host means that silent stall cannot ship.
-    /// </remarks>
     private static async Task PublishFeatureChartAndStubs(HttpClient client, IServiceProvider services)
     {
-        var registry = services.GetRequiredService<IWorkflowRegistry>();
-        var loader = services.GetRequiredService<ShokuninDefinitionLoader>();
+        await StatechartFixtures.PublishFeatureChartAndStubs(client, services);
 
-        // Both facts in a subclass share one host, and RegisterWorkflow throws on a duplicate id.
-        // workflow-core 3.14.0 has no IsRegistered predicate; GetDefinition returns null for an
-        // unknown id, which is the only available probe.
-        foreach (var activityId in new[] { "build-wf", "test-wf", "deploy-wf" })
-        {
-            if (registry.GetDefinition(activityId, 1) is not null) continue;
-            registry.RegisterWorkflow(loader.Load(StubActivity.Replace("PLACEHOLDER", activityId)));
-        }
+        var registry = services.GetRequiredService<IWorkflowRegistry>();
 
         // The one stub that emits an outcome, for the route-back proof. Hand-built rather than
         // loader-built: see EmitOutcomeStubStep for why a test cannot add a stepType to this host.
@@ -233,12 +199,6 @@ public abstract class StatechartWalkTests
         {
             registry.RegisterWorkflow(BuildEmittingStub(EmittingActivityId));
         }
-
-        var response = await client.PostAsJsonAsync("/v1/definitions", new
-        {
-            id = "feature-statechart", kind = "Statechart", text = FeatureChart
-        });
-        response.IsSuccessStatusCode.Should().BeTrue();
     }
 
     /// <summary>The definition id the route-back proof publishes its own chart under.</summary>
