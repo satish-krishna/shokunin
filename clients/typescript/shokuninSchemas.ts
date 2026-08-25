@@ -71,6 +71,58 @@ export type ShokuninModulesDefinitionsTransportPublishDefinitionRequest = {
   text?: string;
 };
 
+export type ShokuninModulesEntitiesTransportEntityResponse = {
+  id?: string;
+  entityType?: string;
+  definitionId?: string;
+  /**
+   * @format int32
+   */
+  definitionVersion?: number;
+  state?: string;
+  status?: string;
+  /**
+   * @format int64
+   */
+  seq?: number;
+  data?: void | null;
+  /**
+   * @format date-time
+   */
+  closedAt?: string | null;
+};
+
+export type ShokuninModulesEntitiesTransportCreateEntityRequest = {
+  id?: string;
+  definitionId?: string;
+  /**
+   * @format int32
+   */
+  version?: number | null;
+  data?: void;
+};
+
+export type ShokuninModulesEntitiesTransportGetEntityRequest = Record<
+  string,
+  never
+>;
+
+export type ShokuninModulesEntitiesTransportTransitionResponse = {
+  /**
+   * @format int64
+   */
+  seq?: number;
+  from?: string;
+  event?: string;
+  guard?: string | null;
+  to?: string;
+  by?: string | null;
+  /**
+   * @format date-time
+   */
+  at?: string;
+};
+
 export type ShokuninModulesWorkflowsTransportInstanceStatusResponse = {
   instanceId?: string;
   status?: string;

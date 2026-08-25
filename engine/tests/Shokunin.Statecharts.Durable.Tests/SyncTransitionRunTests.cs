@@ -11,6 +11,7 @@ using Shokunin.Persistence.Postgres;
 using Shokunin.Statecharts.Definition;
 using Shokunin.Statecharts.Durable;
 using Shokunin.Statecharts.Runtime;
+using Shokunin.TestSupport;
 using Shokunin.Workflows.Binding;
 using Shokunin.Workflows.Steps;
 using WorkflowCore.Interface;
@@ -61,16 +62,14 @@ public class SyncTransitionRunTests : IClassFixture<PostgresFixture>
         public Task Launch(string activityId, EntityInstance entity) => Task.CompletedTask;
     }
 
-    private static ServiceProvider BuildHost(string connectionString, StatechartDefinition def, IPathBinder binder)
+    private static ServiceProvider BuildHost(string connectionString, string json, IPathBinder binder)
     {
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddPostgresPersistence(connectionString, pollInterval: TimeSpan.FromMilliseconds(250));
 
-        services.AddSingleton(def);
+        services.AddSingleton(TestCatalog.Over(json));
         services.AddSingleton(binder);
-        services.AddSingleton(new TransitionResolver(binder));
-        services.AddSingleton(new DataSchemaValidator(def.DataSchema));
         services.AddSingleton<Func<DateTimeOffset>>(() => DateTimeOffset.UtcNow);
         services.AddSingleton<IActivityLauncher, NoOpActivityLauncher>();
 
@@ -88,12 +87,10 @@ public class SyncTransitionRunTests : IClassFixture<PostgresFixture>
     {
         var connectionString = TestDb.NewIsolatedConnectionString(_fixture.ConnectionString);
 
-        var loader = new StatechartLoader();
         var json = File.ReadAllText(Path.Combine("fixtures", "feature.statechart.json"));
-        var def = loader.Load(json);
         var binder = new BinderRegistry().Resolve("jmespath");
 
-        using var provider = BuildHost(connectionString, def, binder);
+        using var provider = BuildHost(connectionString, json, binder);
 
         using (var schemaScope = provider.CreateScope())
         {
@@ -109,6 +106,8 @@ public class SyncTransitionRunTests : IClassFixture<PostgresFixture>
             {
                 Id = "f1",
                 EntityType = "feature",
+                DefinitionId = "test-def",
+                DefinitionVersion = 1,
                 State = "build",
                 Status = EntityStatus.InProgress,
                 Data = new JObject { ["title"] = "SSO login", ["riskLevel"] = "high" },
@@ -124,7 +123,7 @@ public class SyncTransitionRunTests : IClassFixture<PostgresFixture>
         try
         {
             var syncRunner = provider.GetRequiredService<ISyncWorkflowRunner>();
-            var input = new StateEventInput { EntityId = "f1", Type = "build.failed", By = "user:a" };
+            var input = StateEventInput.Seed("f1", "build.failed", by: "user:a");
 
             var instance = await syncRunner.RunWorkflowSync(
                 TransitionWorkflow.Id, 1, input, reference: null, timeOut: TestTimeouts.ToFinish(TimeSpan.FromSeconds(30)), persistSate: true);

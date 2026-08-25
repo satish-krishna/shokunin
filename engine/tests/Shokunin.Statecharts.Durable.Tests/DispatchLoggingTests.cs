@@ -8,6 +8,7 @@ using Shokunin.Persistence.Postgres;
 using Shokunin.Statecharts.Definition;
 using Shokunin.Statecharts.Locking;
 using Shokunin.Statecharts.Runtime;
+using Shokunin.TestSupport;
 using Shokunin.Workflows.Binding;
 using WorkflowCore.Interface;
 using Xunit;
@@ -36,16 +37,14 @@ public class DispatchLoggingTests : IClassFixture<PostgresFixture>
     }
 
     private static ServiceProvider BuildHost(
-        string connectionString, StatechartDefinition def, IPathBinder binder, CapturingLoggerProvider logs)
+        string connectionString, string json, IPathBinder binder, CapturingLoggerProvider logs)
     {
         var services = new ServiceCollection();
         services.AddLogging(b => b.AddProvider(logs));
         services.AddPostgresPersistence(connectionString, pollInterval: TimeSpan.FromMilliseconds(250));
 
-        services.AddSingleton(def);
+        services.AddSingleton(TestCatalog.Over(json));
         services.AddSingleton(binder);
-        services.AddSingleton(new TransitionResolver(binder));
-        services.AddSingleton(new DataSchemaValidator(def.DataSchema));
         services.AddSingleton<Func<DateTimeOffset>>(() => DateTimeOffset.UtcNow);
         services.AddSingleton<IActivityLauncher, NoopActivityLauncher>();
         services.AddSingleton<IEntityLock, InMemoryEntityLock>();
@@ -62,13 +61,11 @@ public class DispatchLoggingTests : IClassFixture<PostgresFixture>
     {
         var connectionString = TestDb.NewIsolatedConnectionString(_fixture.ConnectionString);
 
-        var loader = new StatechartLoader();
         var json = System.IO.File.ReadAllText(System.IO.Path.Combine("fixtures", "feature.statechart.json"));
-        var def = loader.Load(json);
         var binder = new BinderRegistry().Resolve("jmespath");
 
         var logs = new CapturingLoggerProvider();
-        using var provider = BuildHost(connectionString, def, binder, logs);
+        using var provider = BuildHost(connectionString, json, binder, logs);
 
         using (var schemaScope = provider.CreateScope())
         {
@@ -84,6 +81,8 @@ public class DispatchLoggingTests : IClassFixture<PostgresFixture>
             {
                 Id = "f1",
                 EntityType = "feature",
+                DefinitionId = "test-def",
+                DefinitionVersion = 1,
                 State = "deploy",
                 Status = EntityStatus.InProgress,
                 Data = new JObject { ["title"] = "Some feature", ["riskLevel"] = "high" },
@@ -119,13 +118,11 @@ public class DispatchLoggingTests : IClassFixture<PostgresFixture>
     {
         var connectionString = TestDb.NewIsolatedConnectionString(_fixture.ConnectionString);
 
-        var loader = new StatechartLoader();
         var json = System.IO.File.ReadAllText(System.IO.Path.Combine("fixtures", "feature.statechart.json"));
-        var def = loader.Load(json);
         var binder = new BinderRegistry().Resolve("jmespath");
 
         var logs = new CapturingLoggerProvider();
-        using var provider = BuildHost(connectionString, def, binder, logs);
+        using var provider = BuildHost(connectionString, json, binder, logs);
 
         using (var schemaScope = provider.CreateScope())
         {
@@ -141,6 +138,8 @@ public class DispatchLoggingTests : IClassFixture<PostgresFixture>
             {
                 Id = "f1",
                 EntityType = "feature",
+                DefinitionId = "test-def",
+                DefinitionVersion = 1,
                 State = "plan",
                 Status = EntityStatus.WaitingOnHuman,
                 Data = new JObject { ["title"] = "Some feature", ["riskLevel"] = "high" },
@@ -184,13 +183,11 @@ public class DispatchLoggingTests : IClassFixture<PostgresFixture>
     {
         var connectionString = TestDb.NewIsolatedConnectionString(_fixture.ConnectionString);
 
-        var loader = new StatechartLoader();
         var json = System.IO.File.ReadAllText(System.IO.Path.Combine("fixtures", "feature.statechart.json"));
-        var def = loader.Load(json);
         var binder = new BinderRegistry().Resolve("jmespath");
 
         var logs = new CapturingLoggerProvider();
-        using var provider = BuildHost(connectionString, def, binder, logs);
+        using var provider = BuildHost(connectionString, json, binder, logs);
 
         using (var schemaScope = provider.CreateScope())
         {
@@ -206,6 +203,8 @@ public class DispatchLoggingTests : IClassFixture<PostgresFixture>
             {
                 Id = "f1",
                 EntityType = "feature",
+                DefinitionId = "test-def",
+                DefinitionVersion = 1,
                 State = "plan",
                 Status = EntityStatus.WaitingOnHuman,
                 Data = new JObject { ["title"] = "Some feature", ["riskLevel"] = "high" },

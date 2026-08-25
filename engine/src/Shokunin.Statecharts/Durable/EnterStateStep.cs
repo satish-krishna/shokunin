@@ -23,17 +23,17 @@ namespace Shokunin.Statecharts.Durable;
 public sealed class EnterStateStep : StepBodyAsync
 {
     private readonly IServiceScopeFactory _scopeFactory;
-    private readonly StatechartDefinition _def;
+    private readonly StatechartCatalog _catalog;
     private readonly IActivityLauncher _launcher;
     private readonly IWorkflowHost _host;
     private readonly ILogger<EnterStateStep> _logger;
 
     public EnterStateStep(
-        IServiceScopeFactory scopeFactory, StatechartDefinition def, IActivityLauncher launcher, IWorkflowHost host,
+        IServiceScopeFactory scopeFactory, StatechartCatalog catalog, IActivityLauncher launcher, IWorkflowHost host,
         ILogger<EnterStateStep> logger)
     {
         _scopeFactory = scopeFactory;
-        _def = def;
+        _catalog = catalog;
         _launcher = launcher;
         _host = host;
         _logger = logger;
@@ -41,7 +41,7 @@ public sealed class EnterStateStep : StepBodyAsync
 
     public override async Task<ExecutionResult> RunAsync(IStepExecutionContext ctx)
     {
-        var input = (StateEventInput)ctx.Workflow.Data;
+        var input = new StateEventInput((JObject)ctx.Workflow.Data);
 
         // ApplyTransitionStep no-op'd (unhandled event, no write) -- nothing was entered.
         if (input.PostWriteSeq is null)
@@ -52,7 +52,9 @@ public sealed class EnterStateStep : StepBodyAsync
         var entity = store.Load(input.EntityId)
             ?? throw new InvalidOperationException($"Entity '{input.EntityId}' not found.");
 
-        var target = _def.States[entity.State];
+        // Same resolution as ApplyTransitionStep: the entity's pin, not an injected definition.
+        var def = (await _catalog.Get(entity, ctx.CancellationToken).ConfigureAwait(false)).Definition;
+        var target = def.States[entity.State];
 
         // A terminal target never launches an activity, mirroring StatechartRuntime.Drain/Create.
         if (!target.Terminal && target.Activity is not null)

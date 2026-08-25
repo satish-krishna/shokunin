@@ -11,6 +11,7 @@ using Shokunin.Persistence.Postgres;
 using Shokunin.Statecharts.Definition;
 using Shokunin.Statecharts.Durable;
 using Shokunin.Statecharts.Runtime;
+using Shokunin.TestSupport;
 using Shokunin.Workflows.Binding;
 using WorkflowCore.Interface;
 using WorkflowCore.Models;
@@ -166,16 +167,14 @@ public class ConcurrentEventsSerializeTests : IClassFixture<PostgresFixture>
     // ------------------------------------------------------------------------------------------
 
     private static ServiceProvider BuildHost(
-        string connectionString, StatechartDefinition def, IPathBinder binder, RacingGate gate)
+        string connectionString, string json, IPathBinder binder, RacingGate gate)
     {
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddPostgresPersistence(connectionString, pollInterval: TimeSpan.FromMilliseconds(250));
 
-        services.AddSingleton(def);
+        services.AddSingleton(TestCatalog.Over(json));
         services.AddSingleton(binder);
-        services.AddSingleton(new TransitionResolver(binder));
-        services.AddSingleton(new DataSchemaValidator(def.DataSchema));
         services.AddSingleton<Func<DateTimeOffset>>(() => DateTimeOffset.UtcNow);
         services.AddSingleton<IActivityLauncher, NoOpActivityLauncher>();
 
@@ -204,13 +203,11 @@ public class ConcurrentEventsSerializeTests : IClassFixture<PostgresFixture>
     {
         var connectionString = TestDb.NewIsolatedConnectionString(_fixture.ConnectionString);
 
-        var loader = new StatechartLoader();
         var json = File.ReadAllText(Path.Combine("fixtures", "feature.statechart.json"));
-        var def = loader.Load(json);
         var binder = new BinderRegistry().Resolve("jmespath");
 
         var gate = new RacingGate("f1");
-        using var provider = BuildHost(connectionString, def, binder, gate);
+        using var provider = BuildHost(connectionString, json, binder, gate);
 
         using (var schemaScope = provider.CreateScope())
         {
@@ -228,6 +225,8 @@ public class ConcurrentEventsSerializeTests : IClassFixture<PostgresFixture>
             {
                 Id = "f1",
                 EntityType = "feature",
+                DefinitionId = "test-def",
+                DefinitionVersion = 1,
                 State = "build",
                 Status = EntityStatus.InProgress,
                 Data = new JObject { ["title"] = "Some feature", ["riskLevel"] = "high" },
@@ -249,18 +248,8 @@ public class ConcurrentEventsSerializeTests : IClassFixture<PostgresFixture>
             // (via `gate`) holds both ApplyTransitionSteps after their reads until both have read, so
             // both provably observed that same seq before either can write, regardless of which
             // StartWorkflow call the host schedules first.
-            var instanceAId = await host.StartWorkflow(TransitionWorkflow.Id, new StateEventInput
-            {
-                EntityId = "f1",
-                Type = "build.succeeded",
-                By = "user:a",
-            });
-            var instanceBId = await host.StartWorkflow(TransitionWorkflow.Id, new StateEventInput
-            {
-                EntityId = "f1",
-                Type = "build.failed",
-                By = "user:b",
-            });
+            var instanceAId = await host.StartWorkflow(TransitionWorkflow.Id, StateEventInput.Seed("f1", "build.succeeded", by: "user:a"));
+            var instanceBId = await host.StartWorkflow(TransitionWorkflow.Id, StateEventInput.Seed("f1", "build.failed", by: "user:b"));
 
             var instanceA = await Poll.UntilComplete(persistence, instanceAId, TestTimeouts.ToFinish(TimeSpan.FromSeconds(20)));
             var instanceB = await Poll.UntilComplete(persistence, instanceBId, TestTimeouts.ToFinish(TimeSpan.FromSeconds(20)));

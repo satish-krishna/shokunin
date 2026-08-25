@@ -12,6 +12,7 @@ using Shokunin.Persistence.EntityFramework;
 using Shokunin.Persistence.Postgres;
 using Shokunin.Statecharts.Definition;
 using Shokunin.Statecharts.Runtime;
+using Shokunin.TestSupport;
 using Shokunin.Workflows.Binding;
 using Shokunin.Workflows.ErrorHandling;
 using Shokunin.Workflows.Loading;
@@ -48,7 +49,7 @@ public class ActivitySweepRecoveryTests : IClassFixture<PostgresFixture>
     /// production.
     /// </summary>
     private static ServiceProvider BuildHost(
-        string connectionString, StatechartDefinition def, IPathBinder binder,
+        string connectionString, string json, IPathBinder binder,
         IReadOnlyDictionary<string, Type> stepTypes)
     {
         var services = new ServiceCollection();
@@ -66,10 +67,8 @@ public class ActivitySweepRecoveryTests : IClassFixture<PostgresFixture>
             services.AddTransient(stepType);
         }
 
-        services.AddSingleton(def);
+        services.AddSingleton(TestCatalog.Over(json));
         services.AddSingleton(binder);
-        services.AddSingleton(new TransitionResolver(binder));
-        services.AddSingleton(new DataSchemaValidator(def.DataSchema));
         services.AddSingleton<Func<DateTimeOffset>>(() => DateTimeOffset.UtcNow);
 
         services.AddSingleton<IActivityLauncher, WorkflowActivityLauncher>();
@@ -139,11 +138,10 @@ public class ActivitySweepRecoveryTests : IClassFixture<PostgresFixture>
     {
         var connectionString = TestDb.NewIsolatedConnectionString(_fixture.ConnectionString);
 
-        var statechartLoader = new StatechartLoader();
-        var def = statechartLoader.Load(File.ReadAllText(Path.Combine("fixtures", "feature.statechart.json")));
+        var json = File.ReadAllText(Path.Combine("fixtures", "feature.statechart.json"));
         var binder = new BinderRegistry().Resolve("jmespath");
 
-        using var provider = BuildHost(connectionString, def, binder, new Dictionary<string, Type>
+        using var provider = BuildHost(connectionString, json, binder, new Dictionary<string, Type>
         {
             ["emit-outcome"] = typeof(EmitOutcomeStep),
         });
@@ -182,6 +180,8 @@ public class ActivitySweepRecoveryTests : IClassFixture<PostgresFixture>
             {
                 Id = "f1",
                 EntityType = "feature",
+                DefinitionId = "test-def",
+                DefinitionVersion = 1,
                 State = "build",
                 Status = EntityStatus.InProgress,
                 Data = new JObject { ["title"] = "SSO login", ["riskLevel"] = "high" },
@@ -248,11 +248,10 @@ public class ActivitySweepRecoveryTests : IClassFixture<PostgresFixture>
     {
         var connectionString = TestDb.NewIsolatedConnectionString(_fixture.ConnectionString);
 
-        var statechartLoader = new StatechartLoader();
-        var def = statechartLoader.Load(File.ReadAllText(Path.Combine("fixtures", "failing.statechart.json")));
+        var json = File.ReadAllText(Path.Combine("fixtures", "failing.statechart.json"));
         var binder = new BinderRegistry().Resolve("jmespath");
 
-        using var provider = BuildHost(connectionString, def, binder, new Dictionary<string, Type>
+        using var provider = BuildHost(connectionString, json, binder, new Dictionary<string, Type>
         {
             ["throw"] = typeof(ThrowingStep),
         });
@@ -293,6 +292,8 @@ public class ActivitySweepRecoveryTests : IClassFixture<PostgresFixture>
             {
                 Id = "w1",
                 EntityType = "widget",
+                DefinitionId = "test-def",
+                DefinitionVersion = 1,
                 State = "working",
                 Status = EntityStatus.InProgress,
                 Data = new JObject(),

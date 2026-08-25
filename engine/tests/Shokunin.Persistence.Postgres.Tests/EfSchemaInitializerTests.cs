@@ -4,6 +4,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Npgsql;
 using Shokunin.Persistence.EntityFramework;
 using Xunit;
@@ -41,14 +43,27 @@ public class EfSchemaInitializerTests : IClassFixture<PostgresFixture>
         // Reproduce the pre-slice world exactly: schema created by EnsureCreated, so the tables are
         // real and no history table exists. Pointing MigrateAsync at this without stamping fails
         // with "relation already exists".
+        //
+        // EnsureCreatedAsync against the LIVE context would build today's full current model,
+        // including every column added by every migration after the baseline (e.g.
+        // AddEntityDefinitionPin) -- indistinguishable from an up-to-date database and unable to
+        // exercise the stamp-then-migrate path this test exists for. Instead, generate and run the
+        // SQL for exactly the first migration, which is what a database created by EnsureCreated
+        // before migrations existed actually looked like.
         await using (var legacy = NewContext(connectionString))
         {
-            await legacy.Database.EnsureCreatedAsync();
-            legacy.Entities.Add(new EntityRow
-            {
-                Id = "pre-existing", EntityType = "t", State = "s", Seq = 1,
-            });
-            await legacy.SaveChangesAsync();
+            var migrator = legacy.GetService<IMigrator>();
+            var baseline = legacy.Database.GetMigrations().First();
+            var script = migrator.GenerateScript(fromMigration: Migration.InitialDatabase, toMigration: baseline);
+            await legacy.Database.ExecuteSqlRawAsync(script);
+
+            // Inserted via raw SQL, not legacy.Entities.Add/SaveChangesAsync: the EF model maps
+            // DefinitionId/DefinitionVersion, which the InitialCreate-only schema above does not have
+            // yet, so a change-tracked insert would reference columns that do not exist on this
+            // legacy table.
+            await legacy.Database.ExecuteSqlRawAsync(
+                "INSERT INTO entities (\"Id\", \"EntityType\", \"State\", \"Status\", \"Data\", \"Seq\") " +
+                "VALUES ('pre-existing', 't', 's', 0, '{{}}', 1)");
         }
 
         await using var db = NewContext(connectionString);

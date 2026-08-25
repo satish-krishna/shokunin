@@ -25,8 +25,7 @@ namespace Shokunin.Statecharts.Durable;
 public sealed class StatechartDispatcher : IStatechartDispatcher
 {
     private readonly IServiceScopeFactory _scopeFactory;
-    private readonly StatechartDefinition _def;
-    private readonly DataSchemaValidator _validator;
+    private readonly StatechartCatalog _catalog;
     private readonly Func<DateTimeOffset> _clock;
     private readonly ISyncWorkflowRunner _syncRunner;
     private readonly IEntityLock _entityLock;
@@ -34,50 +33,43 @@ public sealed class StatechartDispatcher : IStatechartDispatcher
 
     public StatechartDispatcher(
         IServiceScopeFactory scopeFactory,
-        StatechartDefinition def,
+        StatechartCatalog catalog,
         Func<DateTimeOffset> clock,
         ISyncWorkflowRunner syncRunner,
         IEntityLock entityLock,
         ILogger<StatechartDispatcher> logger)
     {
-        // Fail fast at host boot: the durable path cannot launch an initial state's activity (Create
-        // writes the entity InProgress and returns without launching it -- see Create's own note), so
-        // such an entity would sit InProgress forever with no running work. Reject it loudly here
-        // rather than silently stall at runtime. NOT a load-time check: Plan 1's in-memory
-        // StatechartRuntime.Create DOES launch an initial activity, so this shape is valid there --
-        // rejecting it in the shared StatechartLoader would break a real in-memory capability.
-        var initial = def.States[def.Initial];
-        if (!initial.Terminal && initial.Activity is not null)
-            throw new NotSupportedException(
-                $"The durable dispatcher cannot launch an initial state's activity: initial state " +
-                $"'{def.Initial}' declares activity '{initial.Activity}'. Model the kickoff as a " +
-                "transition out of an activity-less initial state until the durable path grows a real " +
-                "initial-activity launch (Plan 1's in-memory runtime does launch it).");
-
         _scopeFactory = scopeFactory;
-        _def = def;
-        _validator = new DataSchemaValidator(def.DataSchema);
+        _catalog = catalog;
         _clock = clock;
         _syncRunner = syncRunner;
         _entityLock = entityLock;
         _logger = logger;
     }
 
-    public Task<string> Create(string id, JObject data)
+    public async Task<string> Create(string id, string definitionId, int definitionVersion, JObject data)
     {
-        _validator.Validate(data);
+        var compiled = await _catalog.Get(definitionId, definitionVersion, CancellationToken.None)
+            .ConfigureAwait(false);
+        compiled.Validator.Validate(data);
 
         // Mirrors StatechartRuntime.Create's status computation exactly (Plan 1 parity).
-        var state = _def.States[_def.Initial];
+        var def = compiled.Definition;
+        var state = def.States[def.Initial];
         var status = state.Terminal ? EntityStatus.Completed
                    : state.Activity is null ? EntityStatus.WaitingOnHuman
                    : EntityStatus.InProgress;
 
+        // The pin (ADR-0031): written once, here, and never rewritten -- EntityInstance's
+        // DefinitionId/DefinitionVersion are init-only so a transition cannot drift it to a later
+        // publish of the same definition id.
         var entity = new EntityInstance
         {
             Id = id,
-            EntityType = _def.EntityType,
-            State = _def.Initial,
+            EntityType = def.EntityType,
+            DefinitionId = definitionId,
+            DefinitionVersion = definitionVersion,
+            State = def.Initial,
             Status = status,
             Data = data,
             Seq = 0,
@@ -92,15 +84,12 @@ public sealed class StatechartDispatcher : IStatechartDispatcher
             store.Create(entity);   // the SINGLE creating write
         }
 
-        // A non-terminal initial state that declares an activity is out of scope here: no fixture
-        // in this plan's suite has one (feature.statechart.json's "plan" state has no activity), and
-        // launching it from the dispatcher would need IActivityLauncher on this constructor, which
-        // an activity-launcher test double that routes completions back through Dispatch (this
-        // task's own chaining mechanism) would turn into a genuine constructor cycle. A general
-        // fix routes an initial activity launch through the same EnterStateStep the transition
-        // workflow already uses (a synthetic first transition) rather than duplicating the launch
-        // logic here -- left for when a fixture actually needs it.
-        return Task.FromResult(id);
+        // A non-terminal initial state that declares an activity never reaches here: StatechartCatalog
+        // rejects that shape at compile time (its own remarks carry the reasoning), so Create never
+        // has to launch an initial activity -- which would need IActivityLauncher on this constructor,
+        // and an activity-launcher double that routes completions back through Dispatch (this type's
+        // own chaining mechanism) would turn that into a genuine constructor cycle.
+        return id;
     }
 
     /// <remarks>
@@ -111,26 +100,57 @@ public sealed class StatechartDispatcher : IStatechartDispatcher
     /// </remarks>
     public async Task Dispatch(string entityId, StateEvent evt)
     {
-        // One root span per inbound event (ADR: one-trace-per-dispatch). Started BEFORE the lock so
-        // acquisition contention lives inside the span; the outcome tag is set on every exit path --
-        // most importantly dropped_stale below, the epoch-gate drop that is otherwise silent.
+        // One root span per inbound event (ADR: one-trace-per-dispatch). Started BEFORE the entity
+        // load and BEFORE the lock, so both a missing entity and lock-acquisition contention live
+        // inside the span; the outcome tag is set on every exit path -- most importantly
+        // dropped_stale below, the epoch-gate drop that is otherwise silent.
         using var activity = StatechartDiagnostics.Source.StartActivity(StatechartDiagnostics.Spans.Dispatch);
-        activity?.SetTag(StatechartDiagnostics.Tags.EntityType, _def.EntityType);
         activity?.SetTag(StatechartDiagnostics.Tags.EntityId, entityId);
         activity?.SetTag(StatechartDiagnostics.Tags.EventType, evt.Type);
         if (evt.By is not null) activity?.SetTag(StatechartDiagnostics.Tags.EventBy, evt.By);
         if (evt.ArmedSeq is { } armed) activity?.SetTag(StatechartDiagnostics.Tags.ArmedSeq, armed);
 
+        // The entity type is read off the ENTITY, not off an injected definition: this host may be
+        // running many statecharts, and the entity already stores the value both the span tag and the
+        // lock key need. Resolving the entity's compiled definition merely to learn it would be a
+        // wasted catalog round trip.
+        //
+        // A STRING escapes the scope, never the entity. EntityInstance is materialized by a store whose
+        // DbContext dies with the scope below, so an instance held past that point is one lazily-read
+        // member away from being wrong. Only EntityType is wanted out here, so only EntityType leaves.
+        string entityType;
+        using (var typeScope = _scopeFactory.CreateScope())
+        {
+            var typeStore = typeScope.ServiceProvider.GetRequiredService<IEntityStore>();
+            var loaded = typeStore.Load(entityId);
+            if (loaded is null)
+            {
+                // The same message ApplyTransitionStep uses for the same condition. Stamped on the
+                // span before it is thrown: an unknown entity id must not become the one dispatch
+                // outcome that leaves no trace at all.
+                var message = $"Entity '{entityId}' not found.";
+                activity?.SetTag(StatechartDiagnostics.Tags.Outcome, StatechartDiagnostics.Outcomes.Error);
+                activity?.SetStatus(ActivityStatusCode.Error, message);
+                _logger.LogWarning(
+                    "Event {EventType} dispatched to unknown entity {EntityId}.", evt.Type, entityId);
+                throw new InvalidOperationException(message);
+            }
+
+            entityType = loaded.EntityType;
+        }
+
+        activity?.SetTag(StatechartDiagnostics.Tags.EntityType, entityType);
+
         // Correlation scope: every log inside this dispatch carries the same frozen keys the span
         // does, so traces and console logs stitch by one vocabulary (ADR).
         using var logScope = _logger.BeginScope(new Dictionary<string, object?>
         {
-            [StatechartDiagnostics.Tags.EntityType] = _def.EntityType,
+            [StatechartDiagnostics.Tags.EntityType] = entityType,
             [StatechartDiagnostics.Tags.EntityId] = entityId,
             [StatechartDiagnostics.Tags.EventType] = evt.Type,
         });
 
-        var key = $"{_def.EntityType}:{entityId}";
+        var key = $"{entityType}:{entityId}";
         await using var handle = await _entityLock.Acquire(
             key, wait: TimeSpan.FromSeconds(30), CancellationToken.None)
             .ConfigureAwait(false);
@@ -157,13 +177,7 @@ public sealed class StatechartDispatcher : IStatechartDispatcher
             }
         }
 
-        var input = new StateEventInput
-        {
-            EntityId = entityId,
-            Type = evt.Type,
-            Payload = evt.Payload,
-            By = evt.By,
-        };
+        var input = StateEventInput.Seed(entityId, evt.Type, evt.Payload, evt.By);
 
         // Run the transition SYNCHRONOUSLY to completion under the lock, persistSate:true so the
         // split-step instance is still persisted per pointer and ADR-0022 crash recovery is

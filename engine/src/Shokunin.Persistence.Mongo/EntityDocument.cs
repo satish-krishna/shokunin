@@ -25,14 +25,31 @@ namespace Shokunin.Persistence.Mongo;
 /// <see cref="JObject"/> (not <c>object</c>), so <see cref="JObjectBsonSerializer"/>'s
 /// <c>ValueType == typeof(JObject)</c> matches the member's declared type exactly.
 /// </para>
+/// <para>
+/// This type deliberately declares NO member named Id. The MongoDB C# driver's IdMemberConvention
+/// maps any member named Id/id/_id onto _id regardless of whether [BsonId] is present, so the
+/// rename -- not the removal of an attribute -- is what keeps the caller's domain-meaningful entity
+/// id out of _id. The server assigns its own ObjectId for _id, which nothing here reads;
+/// [BsonIgnoreExtraElements] is what stops that unmapped element from throwing on deserialization,
+/// and is load-bearing rather than tidiness. Uniqueness of entityId is therefore NOT implicit any
+/// more: MongoStatechartSchemaInitializer creates the unique index that MongoEntityStore.Create's
+/// duplicate-key catch depends on.
+/// </para>
 /// </remarks>
+[BsonIgnoreExtraElements]
 public sealed class EntityDocument
 {
-    [BsonId]
-    public string Id { get; set; } = string.Empty;
+    [BsonElement("entityId")]
+    public string EntityId { get; set; } = string.Empty;
 
     [BsonElement("entityType")]
     public string EntityType { get; set; } = string.Empty;
+
+    [BsonElement("definitionId")]
+    public string DefinitionId { get; set; } = string.Empty;
+
+    [BsonElement("definitionVersion")]
+    public int DefinitionVersion { get; set; }
 
     [BsonElement("state")]
     public string State { get; set; } = string.Empty;

@@ -8,6 +8,7 @@ using Newtonsoft.Json.Linq;
 using Shokunin.Persistence.EntityFramework;
 using Shokunin.Persistence.Postgres;
 using Shokunin.Statecharts.Runtime;
+using Shokunin.TestSupport;
 using Shokunin.Workflows.Steps;
 using WorkflowCore.Interface;
 using WorkflowCore.Models;
@@ -69,7 +70,8 @@ public class TerminateByReferenceSpikeTests : IClassFixture<PostgresFixture>
     // This double exists purely to satisfy DI construction of that step type.
     private sealed class NoopDispatcher : IStatechartDispatcher
     {
-        public Task<string> Create(string id, JObject data) => Task.FromResult(id);
+        public Task<string> Create(string id, string definitionId, int definitionVersion, JObject data) =>
+            Task.FromResult(id);
         public Task Dispatch(string entityId, StateEvent evt) => Task.CompletedTask;
     }
 

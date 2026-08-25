@@ -12,6 +12,7 @@ using Shokunin.Persistence.EntityFramework;
 using Shokunin.Persistence.Postgres;
 using Shokunin.Statecharts.Definition;
 using Shokunin.Statecharts.Runtime;
+using Shokunin.TestSupport;
 using Shokunin.Workflows.Binding;
 using Shokunin.Workflows.ErrorHandling;
 using Shokunin.Workflows.Loading;
@@ -53,14 +54,14 @@ public class FeatureOnRealActivitiesTests : IClassFixture<PostgresFixture>
 
     /// <summary>
     /// The full stack: the loader plumbing (for the real activity JSON definitions), the statechart
-    /// durable plumbing (def/binder/resolver/validator/dispatcher), the REAL
+    /// durable plumbing (catalog/binder/dispatcher), the REAL
     /// <see cref="WorkflowActivityLauncher"/> (not a scripted double), the real Postgres-backed
     /// distributed lock (mirrors <c>DispatcherLifecycleTests.BuildHost</c> -- the invariant this
     /// suite's off-stack dispatch relies on is specifically THAT lock's non-reentrancy), and this
     /// task's two new singletons.
     /// </summary>
     private static ServiceProvider BuildHost(
-        string connectionString, StatechartDefinition def, IPathBinder binder,
+        string connectionString, string json, IPathBinder binder,
         IReadOnlyDictionary<string, Type> stepTypes)
     {
         var services = new ServiceCollection();
@@ -81,10 +82,8 @@ public class FeatureOnRealActivitiesTests : IClassFixture<PostgresFixture>
         }
 
         // Statechart durable plumbing.
-        services.AddSingleton(def);
+        services.AddSingleton(TestCatalog.Over(json));
         services.AddSingleton(binder);
-        services.AddSingleton(new TransitionResolver(binder));
-        services.AddSingleton(new DataSchemaValidator(def.DataSchema));
         services.AddSingleton<Func<DateTimeOffset>>(() => DateTimeOffset.UtcNow);
 
         // The REAL launcher -- starts each activity as its own durable workflow-core instance,
@@ -120,11 +119,10 @@ public class FeatureOnRealActivitiesTests : IClassFixture<PostgresFixture>
     {
         var connectionString = TestDb.NewIsolatedConnectionString(_fixture.ConnectionString);
 
-        var statechartLoader = new StatechartLoader();
-        var def = statechartLoader.Load(File.ReadAllText(Path.Combine("fixtures", "feature.statechart.json")));
+        var json = File.ReadAllText(Path.Combine("fixtures", "feature.statechart.json"));
         var binder = new BinderRegistry().Resolve("jmespath");
 
-        using var provider = BuildHost(connectionString, def, binder, new Dictionary<string, Type>
+        using var provider = BuildHost(connectionString, json, binder, new Dictionary<string, Type>
         {
             ["emit-outcome"] = typeof(EmitOutcomeStep),
         });
@@ -159,7 +157,7 @@ public class FeatureOnRealActivitiesTests : IClassFixture<PostgresFixture>
         try
         {
             // Create: sits in 'plan' (no activity) waiting on human PRD approval.
-            await dispatcher.Create("f1", new JObject { ["title"] = "SSO login", ["riskLevel"] = "high" });
+            await dispatcher.Create("f1", TestCatalog.DefinitionId, TestCatalog.Version, new JObject { ["title"] = "SSO login", ["riskLevel"] = "high" });
 
             // The ONLY manual Dispatch in this test. Every hop after this one is driven entirely by a
             // real activity completing and the subscriber routing that completion back through
@@ -200,11 +198,10 @@ public class FeatureOnRealActivitiesTests : IClassFixture<PostgresFixture>
     {
         var connectionString = TestDb.NewIsolatedConnectionString(_fixture.ConnectionString);
 
-        var statechartLoader = new StatechartLoader();
-        var def = statechartLoader.Load(File.ReadAllText(Path.Combine("fixtures", "failing.statechart.json")));
+        var json = File.ReadAllText(Path.Combine("fixtures", "failing.statechart.json"));
         var binder = new BinderRegistry().Resolve("jmespath");
 
-        using var provider = BuildHost(connectionString, def, binder, new Dictionary<string, Type>
+        using var provider = BuildHost(connectionString, json, binder, new Dictionary<string, Type>
         {
             ["throw"] = typeof(ThrowingStep),
         });
@@ -233,7 +230,7 @@ public class FeatureOnRealActivitiesTests : IClassFixture<PostgresFixture>
         try
         {
             // Create: "start" has no activity -> WaitingOnHuman.
-            await dispatcher.Create("w1", new JObject());
+            await dispatcher.Create("w1", TestCatalog.DefinitionId, TestCatalog.Version, new JObject());
 
             // "go" -> "working", whose activity (fail-wf) throws and terminates. The subscriber's
             // WorkflowTerminated (or WorkflowError, if that fires instead -- see the class remarks and

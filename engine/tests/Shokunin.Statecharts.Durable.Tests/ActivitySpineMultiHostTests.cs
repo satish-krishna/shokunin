@@ -12,6 +12,7 @@ using Shokunin.Persistence.EntityFramework;
 using Shokunin.Persistence.Postgres;
 using Shokunin.Statecharts.Definition;
 using Shokunin.Statecharts.Runtime;
+using Shokunin.TestSupport;
 using Shokunin.Workflows.Binding;
 using Shokunin.Workflows.ErrorHandling;
 using Shokunin.Workflows.Loading;
@@ -59,7 +60,7 @@ public class ActivitySpineMultiHostTests : IClassFixture<PostgresFixture>
     /// idempotency test.
     /// </summary>
     private static ServiceProvider BuildHost(
-        string connectionString, StatechartDefinition def, IPathBinder binder,
+        string connectionString, string json, IPathBinder binder,
         IReadOnlyDictionary<string, Type> stepTypes)
     {
         var services = new ServiceCollection();
@@ -77,10 +78,8 @@ public class ActivitySpineMultiHostTests : IClassFixture<PostgresFixture>
             services.AddTransient(stepType);
         }
 
-        services.AddSingleton(def);
+        services.AddSingleton(TestCatalog.Over(json));
         services.AddSingleton(binder);
-        services.AddSingleton(new TransitionResolver(binder));
-        services.AddSingleton(new DataSchemaValidator(def.DataSchema));
         services.AddSingleton<Func<DateTimeOffset>>(() => DateTimeOffset.UtcNow);
 
         services.AddSingleton<IActivityLauncher, WorkflowActivityLauncher>();
@@ -155,13 +154,12 @@ public class ActivitySpineMultiHostTests : IClassFixture<PostgresFixture>
         // advisory lock is genuinely cross-host here, not two isolated in-memory locks.
         var connectionString = TestDb.NewIsolatedConnectionString(_fixture.ConnectionString);
 
-        var statechartLoader = new StatechartLoader();
-        var def = statechartLoader.Load(File.ReadAllText(Path.Combine("fixtures", "feature.statechart.json")));
+        var json = File.ReadAllText(Path.Combine("fixtures", "feature.statechart.json"));
         var binder = new BinderRegistry().Resolve("jmespath");
         var stepTypes = new Dictionary<string, Type> { ["emit-outcome"] = typeof(EmitOutcomeStep) };
 
-        using var provider1 = BuildHost(connectionString, def, binder, stepTypes);
-        using var provider2 = BuildHost(connectionString, def, binder, stepTypes);
+        using var provider1 = BuildHost(connectionString, json, binder, stepTypes);
+        using var provider2 = BuildHost(connectionString, json, binder, stepTypes);
 
         // Schema created ONCE -- both hosts share it (same database, same connection string).
         using (var schemaScope = provider1.CreateScope())
@@ -193,7 +191,7 @@ public class ActivitySpineMultiHostTests : IClassFixture<PostgresFixture>
             // RUNS each build-wf/test-wf/deploy-wf activity instance, and which host's subscriber
             // observes its completion, is entirely workflow-core's non-deterministic choice -- do not
             // try to steer it.
-            await dispatcher1.Create("f1", new JObject { ["title"] = "SSO login", ["riskLevel"] = "high" });
+            await dispatcher1.Create("f1", TestCatalog.DefinitionId, TestCatalog.Version, new JObject { ["title"] = "SSO login", ["riskLevel"] = "high" });
             await dispatcher1.Dispatch("f1", new StateEvent("prd.approved", By: "user:pm"));
 
             EntityInstance? loaded = null;
@@ -231,12 +229,11 @@ public class ActivitySpineMultiHostTests : IClassFixture<PostgresFixture>
     {
         var connectionString = TestDb.NewIsolatedConnectionString(_fixture.ConnectionString);
 
-        var statechartLoader = new StatechartLoader();
-        var def = statechartLoader.Load(File.ReadAllText(Path.Combine("fixtures", "feature.statechart.json")));
+        var json = File.ReadAllText(Path.Combine("fixtures", "feature.statechart.json"));
         var binder = new BinderRegistry().Resolve("jmespath");
         var stepTypes = new Dictionary<string, Type> { ["emit-outcome"] = typeof(EmitOutcomeStep) };
 
-        using var provider = BuildHost(connectionString, def, binder, stepTypes);
+        using var provider = BuildHost(connectionString, json, binder, stepTypes);
 
         using (var schemaScope = provider.CreateScope())
         {
@@ -265,6 +262,8 @@ public class ActivitySpineMultiHostTests : IClassFixture<PostgresFixture>
             {
                 Id = "f1",
                 EntityType = "feature",
+                DefinitionId = "test-def",
+                DefinitionVersion = 1,
                 State = "build",
                 Status = EntityStatus.InProgress,
                 Data = new JObject { ["title"] = "SSO login", ["riskLevel"] = "high" },

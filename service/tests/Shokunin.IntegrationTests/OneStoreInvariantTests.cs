@@ -10,23 +10,23 @@ using Xunit;
 namespace Shokunin.IntegrationTests;
 
 /// <summary>
-/// The structural proof for ADR-0021's one-store invariant (persistence-provider-rework Task 8):
-/// the running, composed host resolves both shared-store ports -- <see cref="IEntityStore"/> and
-/// <see cref="ITriageDecisionStore"/> -- to the EF/Postgres implementations, never the Mongo ones,
-/// because the deployable (<c>Shokunin.Host</c>) references only the Postgres persistence
-/// assemblies and its composition root (<c>Program.cs</c>) calls only
-/// <c>AddPostgresPersistence</c>/<c>AddTriagePostgresPersistence</c> -- there is no runtime branch
-/// that could resolve the Mongo implementations even though this TEST PROJECT also references the
-/// Mongo persistence assemblies (for the direct-instantiation contract tests). If a future change
-/// reintroduced auto-discovered provider persistence (an <c>IModule</c> picked up by
-/// <c>ModuleDiscovery</c>), this test would start failing the moment both providers' assemblies
-/// were in one process's <c>DependencyContext</c> -- exactly the two-backends-in-one-host bug this
-/// task's controller ruling exists to prevent.
+/// The structural proof for ADR-0021's one-store invariant: <c>Program.cs</c> selects exactly ONE
+/// persistence provider explicitly, in code, and this test asserts that the deployed default is
+/// Postgres -- the running, composed host resolves both shared-store ports (<see cref="IEntityStore"/>
+/// and <see cref="ITriageDecisionStore"/>) to the EF/Postgres implementations.
+/// Both providers' assemblies are now referenced by <c>Shokunin.Host</c> so that
+/// <c>HostComposition</c> can compose either, so the structural argument that used to back this
+/// test -- that the Mongo implementations were unreachable because the deployable did not
+/// reference them -- is gone. What it still catches is someone reintroducing auto-discovered
+/// provider persistence (an <c>IModule</c> picked up by <c>ModuleDiscovery</c>), which would wire
+/// two backends into one process the moment both providers' assemblies sat in one
+/// <c>DependencyContext</c> -- exactly the bug explicit composition-root selection exists to
+/// prevent.
 /// </summary>
 public class OneStoreInvariantTests
 {
     [Fact]
-    public async Task Host_resolves_both_shared_store_ports_to_the_EF_Postgres_implementations()
+    public async Task The_deployed_default_composes_the_EF_Postgres_stores()
     {
         var factory = new SkeletonAppFactory();
         await ((IAsyncLifetime)factory).InitializeAsync();

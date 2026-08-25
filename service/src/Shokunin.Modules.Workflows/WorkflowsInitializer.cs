@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Shokunin.Modules.Definitions.Contracts;
+using Shokunin.Statecharts.Durable;
 using Shokunin.Workflows.ErrorHandling;
 using Shokunin.Workflows.Loading;
 using WorkflowCore.Interface;
@@ -27,8 +28,17 @@ internal sealed class WorkflowsInitializer(
     ShokuninDefinitionLoader loader,
     StepErrorPolicyEnforcer enforcer,
     ILogger<WorkflowsInitializer> logger,
-    IServiceScopeFactory scopeFactory) : IHostedService
+    IServiceScopeFactory scopeFactory,
+    ActivityLifecycleSubscriber activitySubscriber,
+    ActivitySweep activitySweep) : IHostedService
 {
+    /// <summary>How stale the durable backstop is allowed to be. The fast path is the subscriber; this
+    /// only bounds the delay for a completion the subscriber missed, so the cadence is a cost tradeoff
+    /// rather than a correctness one.</summary>
+    private static readonly TimeSpan SweepInterval = TimeSpan.FromSeconds(30);
+
+    private readonly CancellationTokenSource _sweepCancellation = new();
+
     private bool _started;
 
     public async Task StartAsync(CancellationToken cancellationToken)
@@ -57,9 +67,47 @@ internal sealed class WorkflowsInitializer(
             registry.RegisterWorkflow(loader.Load(entry.Text));
         }
 
+        // THE STATECHART RUNTIME'S LIFECYCLE LIVES HERE, in an auto-discovered module, while its
+        // SERVICES are registered at the composition root by HostComposition.AddStatechartRuntime.
+        // The split is deliberate rather than an oversight: the services depend on which persistence
+        // provider the composition root selected, and cannot be registered by a module that cannot see
+        // that selection; the three lifecycle acts below (registering the transition and escalation
+        // definitions, subscribing the activity spine, starting the sweep) all hang off workflow-core's
+        // own host start and stop, which THIS module owns and no other place in the process does.
+        //
+        // The cost, stated plainly: a host composed WITHOUT this module would have every statechart
+        // service registered and none of them started -- no transition workflow in the registry, no
+        // activity outcome routed back, no sweep. Registered and fully inert. Moving these three acts
+        // to an IHostedService owned alongside the registrations, ordered after workflow-core's host
+        // start, is recorded in ROADMAP.md as a known structural wrinkle for a later slice.
+        //
+        // Hand-built, so they get none of the loader's ValidateStepConstructible protection: an
+        // unregistered DI-dependent step here stalls the instance forever instead of throwing.
+        // ApplyTransitionStep and EnterStateStep are registered explicitly at the composition root.
+        //
+        // All three are registered together, and the two escalation definitions are NOT optional.
+        // EnterStateStep arms the timer/bridge pair on entry to ANY deadline-bearing state, via
+        // IWorkflowHost.StartWorkflow, which throws for an unregistered definition id. That step is
+        // ErrorBehavior.Terminate and it runs AFTER ApplyTransitionStep has already committed its
+        // seq-fenced write, so a missing registration does not surface as a failed request: the
+        // entity moves into the deadline-bearing state, the arming throws, the transition workflow
+        // terminates, and the entity sits there with no timer armed and nothing to advance it.
+        registry.RegisterWorkflow(TransitionWorkflow.Build());
+        registry.RegisterWorkflow(EscalationTimerWorkflow.Build());
+        registry.RegisterWorkflow(EscalationBridgeWorkflow.Build());
+
         host.OnStepError += enforcer.Handle;
         host.Start();
         _started = true;
+
+        // Without the subscriber a completed activity workflow never routes its outcome back into the
+        // statechart, and the entity sits in its activity state forever with nothing to advance it.
+        // The sweep reconciles anything the best-effort subscriber drops.
+        activitySubscriber.Subscribe();
+
+        // Start returns a Task that only completes on cancellation, so it is deliberately not awaited:
+        // awaiting it here would never let the host finish starting. StopAsync cancels it.
+        _ = activitySweep.Start(SweepInterval, _sweepCancellation.Token);
     }
 
     public Task StopAsync(CancellationToken cancellationToken)
@@ -69,8 +117,11 @@ internal sealed class WorkflowsInitializer(
         // calling Stop() beforehand has nothing valid to tear down.
         if (!_started)
         {
+            _sweepCancellation.Dispose();
             return Task.CompletedTask;
         }
+
+        _sweepCancellation.Cancel();
 
         try
         {
@@ -113,6 +164,8 @@ internal sealed class WorkflowsInitializer(
                 "Ignored a workflow-core 3.14.0 shutdown fault from LifeCycleEventPublisher.Stop(); "
                 + "the host is stopping and the publisher is stopped twice by workflow-core's own registration.");
         }
+
+        _sweepCancellation.Dispose();
 
         return Task.CompletedTask;
     }

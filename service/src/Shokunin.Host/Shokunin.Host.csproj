@@ -8,28 +8,34 @@
     <ProjectReference Include="..\Shokunin.Web\Shokunin.Web.csproj" />
     <ProjectReference Include="..\Shokunin.Modules.Workflows\Shokunin.Modules.Workflows.csproj" />
     <ProjectReference Include="..\Shokunin.Modules.Definitions\Shokunin.Modules.Definitions.csproj" />
+    <ProjectReference Include="..\Shokunin.Modules.Entities\Shokunin.Modules.Entities.csproj" />
+    <!-- Both providers' persistence and locking assemblies are referenced so HostComposition can
+         compose either one (ADR-0021). Referencing both is not auto-discovery: selection is still
+         explicit and still made in code at a composition root: Program.cs builds a
+         PersistenceSelection and HostComposition calls exactly one provider's Add* methods, so
+         exactly one provider is composed per process. Provider persistence used to be wired
+         through an auto-discovered Mongo IModule (ModuleDiscovery enumerates every
+         "Shokunin.Modules.*" assembly in the process's DependencyContext), and that shape breaks
+         the moment a second provider's persistence assembly is also in the graph: it would
+         register BOTH providers' persistence in one host process, two backends in one host,
+         violating the one-store invariant (ADR-0021). Explicit composition-root calls are
+         structurally immune to that. See Program.cs for the selection and the eager-config
+         read-order contract, and HostComposition for the branch. -->
     <ProjectReference Include="..\Shokunin.Modules.Definitions.Persistence.Postgres\Shokunin.Modules.Definitions.Persistence.Postgres.csproj" />
-    <!-- Task 8 (ADR-0021, persistence-provider-rework): the deployable's ONE selected provider.
-         Referenced directly and called explicitly from Program.cs (AddPostgresPersistence +
-         AddTriagePostgresPersistence), NOT auto-discovered via an IModule. Provider persistence
-         used to be wired through an auto-discovered Mongo IModule (ModuleDiscovery enumerates
-         every "Shokunin.Modules.*" assembly in the process's DependencyContext), but that shape
-         breaks the moment a second provider's persistence assembly is also in the graph: the
-         integration test project references BOTH providers' persistence assemblies (it needs both
-         for the direct-instantiation contract tests), so ModuleDiscovery would register BOTH
-         providers' persistence in one host process, two backends in one host, violating the
-         one-store invariant (ADR-0021). Explicit composition-root calls are structurally immune to
-         that: only the assemblies actually referenced here can ever be wired, and this project
-         references exactly one provider's persistence assemblies. See Program.cs for the
-         explicit registration calls and the eager-config read-order contract. -->
+    <ProjectReference Include="..\Shokunin.Modules.Definitions.Persistence.Mongo\Shokunin.Modules.Definitions.Persistence.Mongo.csproj" />
     <ProjectReference Include="..\Shokunin.Modules.Workflows.Persistence.Postgres\Shokunin.Modules.Workflows.Persistence.Postgres.csproj" />
+    <ProjectReference Include="..\Shokunin.Modules.Workflows.Persistence.Mongo\Shokunin.Modules.Workflows.Persistence.Mongo.csproj" />
     <ProjectReference Include="..\..\..\engine\src\Shokunin.Persistence.Postgres\Shokunin.Persistence.Postgres.csproj" />
-    <!-- Task 7 (provider-owned-schema): serializes the schema-bootstrap loop across pods with a
-         Medallion Postgres advisory lock, constructed directly (not via
-         PostgresLockingRegistration.AddPostgresLocking, which would also switch workflow-core's
-         host-level lock to Postgres, out of scope for this slice). This ProjectReference brings
-         Medallion.Threading.Postgres in transitively. -->
+    <ProjectReference Include="..\..\..\engine\src\Shokunin.Persistence.Mongo\Shokunin.Persistence.Mongo.csproj" />
+    <!-- The lock substrate, one per provider. HostComposition registers exactly one of them
+         (AddPostgresLocking / AddMongoLocking), which points BOTH the statechart per-entity lock
+         and workflow-core's own host-level lock at the selected store, a deliberate adoption of
+         ADR-0025's stated intent: before this slice the host registered no lock substrate at all
+         and only constructed a Medallion provider inline for the schema lease. The Postgres
+         reference also brings Medallion.Threading.Postgres in transitively, which that lease
+         still uses directly. -->
     <ProjectReference Include="..\..\..\engine\src\Shokunin.Locking.Postgres\Shokunin.Locking.Postgres.csproj" />
+    <ProjectReference Include="..\..\..\engine\src\Shokunin.Locking.Mongo\Shokunin.Locking.Mongo.csproj" />
     <ProjectReference Include="..\..\..\engine\src\Shokunin.Persistence.Abstractions\Shokunin.Persistence.Abstractions.csproj" />
   </ItemGroup>
 </Project>

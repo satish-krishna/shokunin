@@ -11,6 +11,7 @@ using Shokunin.Persistence.Postgres;
 using Shokunin.Statecharts.Definition;
 using Shokunin.Statecharts.Locking;
 using Shokunin.Statecharts.Runtime;
+using Shokunin.TestSupport;
 using Shokunin.Workflows.Binding;
 using Shokunin.Workflows.Steps;
 using WorkflowCore.Interface;
@@ -64,17 +65,15 @@ public class EscalationCancelOnExitTests : IClassFixture<PostgresFixture>
     }
 
     private static ServiceProvider BuildHost(
-        string connectionString, StatechartDefinition def, IPathBinder binder,
+        string connectionString, string json, IPathBinder binder,
         Func<IServiceProvider, IActivityLauncher> launcherFactory)
     {
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddPostgresPersistence(connectionString, pollInterval: TimeSpan.FromMilliseconds(250));
 
-        services.AddSingleton(def);
+        services.AddSingleton(TestCatalog.Over(json));
         services.AddSingleton(binder);
-        services.AddSingleton(new TransitionResolver(binder));
-        services.AddSingleton(new DataSchemaValidator(def.DataSchema));
         services.AddSingleton<Func<DateTimeOffset>>(() => DateTimeOffset.UtcNow);
         // This test does not test lock DISTRIBUTION -- an in-process lock double is enough (avoids
         // spinning a Redis container for an incidental dispatcher test), mirroring every other
@@ -96,22 +95,21 @@ public class EscalationCancelOnExitTests : IClassFixture<PostgresFixture>
     {
         var connectionString = TestDb.NewIsolatedConnectionString(_fixture.ConnectionString);
 
-        var loader = new StatechartLoader();
         var json = File.ReadAllText(Path.Combine("fixtures", "feature.statechart.json"));
-        var def = loader.Load(json);
         // Long enough that the deadline never fires during this test (it proves the DECISION cancels
         // the pair, not that a stale timer's fire is merely epoch-gated) -- short enough that a
         // failing implementation (nothing cancels it) still shows up as "still Runnable" well inside
-        // any sane assertion timeout, on this test's OWN loaded StatechartDefinition instance only
+        // any sane assertion timeout, on this test's OWN copy of the definition TEXT only
         // (mirrors EscalationRaceTests' own override -- never touches the shared fixture file).
         // Scaled with this test's completion waits, deliberately: this is a GUARD chosen to sit
         // beyond the test's patience, so it has to widen when that patience widens. See
         // TestTimeouts.ToFinish.
-        def.States["deploy"].Deadline!.After = TestTimeouts.ToFinish(TimeSpan.FromSeconds(20)).ToString("c");
+        json = TestCatalog.WithDeadlineAfter(
+            json, "deploy", TestTimeouts.ToFinish(TimeSpan.FromSeconds(20)).ToString("c"));
         var binder = new BinderRegistry().Resolve("jmespath");
 
         using var provider = BuildHost(
-            connectionString, def, binder,
+            connectionString, json, binder,
             sp => new AutoBuildLauncher(sp.GetRequiredService<IStatechartDispatcher>()));
 
         using (var schemaScope = provider.CreateScope())
@@ -132,7 +130,7 @@ public class EscalationCancelOnExitTests : IClassFixture<PostgresFixture>
         host.Start();
         try
         {
-            await dispatcher.Create("f1", new JObject { ["title"] = "Some feature", ["riskLevel"] = "low" });
+            await dispatcher.Create("f1", TestCatalog.DefinitionId, TestCatalog.Version, new JObject { ["title"] = "Some feature", ["riskLevel"] = "low" });
             await dispatcher.Dispatch("f1", new StateEvent("prd.approved", By: "user:pm"));
 
             // plan -> build (AutoBuildLauncher immediately fires build.succeeded) -> deploy, arming
@@ -176,12 +174,10 @@ public class EscalationCancelOnExitTests : IClassFixture<PostgresFixture>
     {
         var connectionString = TestDb.NewIsolatedConnectionString(_fixture.ConnectionString);
 
-        var loader = new StatechartLoader();
         var json = File.ReadAllText(Path.Combine("fixtures", "self-loop-deadline.statechart.json"));
-        var def = loader.Load(json);
         var binder = new BinderRegistry().Resolve("jmespath");
 
-        using var provider = BuildHost(connectionString, def, binder, _ => new NoopLauncher());
+        using var provider = BuildHost(connectionString, json, binder, _ => new NoopLauncher());
 
         using (var schemaScope = provider.CreateScope())
         {
@@ -201,7 +197,7 @@ public class EscalationCancelOnExitTests : IClassFixture<PostgresFixture>
         host.Start();
         try
         {
-            await dispatcher.Create("w1", new JObject { ["name"] = "widget" });
+            await dispatcher.Create("w1", TestCatalog.DefinitionId, TestCatalog.Version, new JObject { ["name"] = "widget" });
             await dispatcher.Dispatch("w1", new StateEvent("go"));
 
             var firstEntry = await PollUntilState(provider, "w1", "loop", TestTimeouts.ToFinish(TimeSpan.FromSeconds(10)));

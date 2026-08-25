@@ -15,7 +15,7 @@ namespace Shokunin.Persistence.Mongo;
 /// <remarks>
 /// <para>
 /// <b>The seq fence is EXPLICIT</b> -- <see cref="Save"/> issues a <see cref="IMongoCollection{TDocument}.ReplaceOne"/>
-/// filtered on <c>_id == entity.Id AND seq == entity.Seq</c>. If <c>MatchedCount == 0</c> (no document
+/// filtered on <c>entityId == entity.Id AND seq == entity.Seq</c>. If <c>MatchedCount == 0</c> (no document
 /// matched -- either the id does not exist, or another writer already advanced <c>Seq</c> past what
 /// this caller read), this throws <see cref="ConcurrencyException"/>. This deliberately does NOT lean
 /// on any Mongo optimistic-concurrency plugin or on write ordering: the contract test's stale-seq case
@@ -45,7 +45,7 @@ public sealed class MongoEntityStore : IEntityStore
 
     public EntityInstance? Load(string id)
     {
-        var document = _entities.Find(Builders<EntityDocument>.Filter.Eq(e => e.Id, id)).FirstOrDefault();
+        var document = _entities.Find(Builders<EntityDocument>.Filter.Eq(e => e.EntityId, id)).FirstOrDefault();
         return document is null ? null : ToInstance(document);
     }
 
@@ -131,13 +131,20 @@ public sealed class MongoEntityStore : IEntityStore
     /// once so <see cref="Save"/> and <see cref="SaveWithLog"/> cannot drift apart.</summary>
     private static FilterDefinition<EntityDocument> SeqFence(string id, long expectedSeq) =>
         Builders<EntityDocument>.Filter.And(
-            Builders<EntityDocument>.Filter.Eq(e => e.Id, id),
+            Builders<EntityDocument>.Filter.Eq(e => e.EntityId, id),
             Builders<EntityDocument>.Filter.Eq(e => e.Seq, expectedSeq));
 
+    // Save/SaveWithLog both build their write via ToDocument(entity, seq) fed into a full-document
+    // ReplaceOne, never an explicit Builders<EntityDocument>.Update field set. Because ToDocument
+    // reads DefinitionId/DefinitionVersion off the loaded entity being replaced, the pin travels with
+    // every replace as-is -- there is no separate field-level update path that could omit or overwrite
+    // it, so no additional guard is needed here beyond Create's own initial write (ADR-0031, slice 2).
     private static EntityDocument ToDocument(EntityInstance e, long seq) => new()
     {
-        Id = e.Id,
+        EntityId = e.Id,
         EntityType = e.EntityType,
+        DefinitionId = e.DefinitionId,
+        DefinitionVersion = e.DefinitionVersion,
         State = e.State,
         Status = e.Status,
         Data = e.Data,
@@ -147,8 +154,10 @@ public sealed class MongoEntityStore : IEntityStore
 
     private static EntityInstance ToInstance(EntityDocument d) => new()
     {
-        Id = d.Id,
+        Id = d.EntityId,
         EntityType = d.EntityType,
+        DefinitionId = d.DefinitionId,
+        DefinitionVersion = d.DefinitionVersion,
         State = d.State,
         Status = d.Status,
         Data = d.Data,

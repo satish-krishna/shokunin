@@ -13,6 +13,7 @@ using Shokunin.Statecharts.Definition;
 using Shokunin.Statecharts.Durable;
 using Shokunin.Statecharts.Locking;
 using Shokunin.Statecharts.Runtime;
+using Shokunin.TestSupport;
 using Shokunin.Workflows.Binding;
 using Shokunin.Workflows.ErrorHandling;
 using Shokunin.Workflows.Loading;
@@ -144,7 +145,7 @@ public class TransitionCrashRecoveryTests : IClassFixture<PostgresFixture>
     // ------------------------------------------------------------------------------------------
 
     private static ServiceProvider BuildHost(
-        string connectionString, StatechartDefinition def, IPathBinder binder, Action<IServiceCollection> registerLauncher,
+        string connectionString, string json, IPathBinder binder, Action<IServiceCollection> registerLauncher,
         bool wireDispatcher = false)
     {
         var services = new ServiceCollection();
@@ -162,10 +163,8 @@ public class TransitionCrashRecoveryTests : IClassFixture<PostgresFixture>
         services.AddSingleton<StepErrorPolicyEnforcer>();
         services.AddTransient<NoopMarkerStep>();
 
-        services.AddSingleton(def);
+        services.AddSingleton(TestCatalog.Over(json));
         services.AddSingleton(binder);
-        services.AddSingleton(new TransitionResolver(binder));
-        services.AddSingleton(new DataSchemaValidator(def.DataSchema));
         services.AddSingleton<Func<DateTimeOffset>>(() => DateTimeOffset.UtcNow);
         registerLauncher(services);
 
@@ -199,9 +198,7 @@ public class TransitionCrashRecoveryTests : IClassFixture<PostgresFixture>
     {
         var connectionString = TestDb.NewIsolatedConnectionString(_fixture.ConnectionString);
 
-        var loader = new StatechartLoader();
         var json = File.ReadAllText(Path.Combine("fixtures", "feature.statechart.json"));
-        var def = loader.Load(json);
         var binder = new BinderRegistry().Resolve("jmespath");
 
         // --- host1: start the transition, let it complete ApplyTransitionStep (its own pointer,
@@ -220,7 +217,7 @@ public class TransitionCrashRecoveryTests : IClassFixture<PostgresFixture>
         // in-memory gate), workflow-core does not re-dispatch a pointer that is already mid-flight in
         // the same host, and the isolated per-test database means it cannot race any other test. ---
         var provider1 = BuildHost(
-            connectionString, def, binder, s => s.AddSingleton<IActivityLauncher, BlockingActivityLauncher>());
+            connectionString, json, binder, s => s.AddSingleton<IActivityLauncher, BlockingActivityLauncher>());
 
         using (var schemaScope = provider1.CreateScope())
         {
@@ -236,6 +233,8 @@ public class TransitionCrashRecoveryTests : IClassFixture<PostgresFixture>
             {
                 Id = "f1",
                 EntityType = "feature",
+                DefinitionId = "test-def",
+                DefinitionVersion = 1,
                 State = "plan",
                 Status = EntityStatus.WaitingOnHuman,
                 Data = new JObject { ["title"] = "Some feature", ["riskLevel"] = "high" },
@@ -253,12 +252,7 @@ public class TransitionCrashRecoveryTests : IClassFixture<PostgresFixture>
         host1.OnStepError += enforcer1.Handle;
         host1.Start();
 
-        await host1.StartWorkflow(TransitionWorkflow.Id, new StateEventInput
-        {
-            EntityId = "f1",
-            Type = "prd.approved",
-            By = "user:pm",
-        });
+        await host1.StartWorkflow(TransitionWorkflow.Id, StateEventInput.Seed("f1", "prd.approved", by: "user:pm"));
 
         // Pin the crash point: wait until EnterStateStep has actually entered Launch (proof
         // ApplyTransitionStep already finished as its own pointer) but has NOT yet published anything
@@ -286,7 +280,7 @@ public class TransitionCrashRecoveryTests : IClassFixture<PostgresFixture>
         // else that would drive recovery -- host2's own poll loop must discover and re-run the
         // stalled EnterState pointer entirely on its own. ---
         using var provider2 = BuildHost(
-            connectionString, def, binder, s => s.AddSingleton<IActivityLauncher, ScriptedActivityLauncher>());
+            connectionString, json, binder, s => s.AddSingleton<IActivityLauncher, ScriptedActivityLauncher>());
 
         var host2 = provider2.GetRequiredService<IWorkflowHost>();
         var registry2 = provider2.GetRequiredService<IWorkflowRegistry>();
@@ -359,9 +353,7 @@ public class TransitionCrashRecoveryTests : IClassFixture<PostgresFixture>
     {
         var connectionString = TestDb.NewIsolatedConnectionString(_fixture.ConnectionString);
 
-        var loader = new StatechartLoader();
         var json = File.ReadAllText(Path.Combine("fixtures", "feature.statechart.json"));
-        var def = loader.Load(json);
         var binder = new BinderRegistry().Resolve("jmespath");
 
         // --- host1: same crash-forcing shape as the test above, but the transition is driven through
@@ -370,7 +362,7 @@ public class TransitionCrashRecoveryTests : IClassFixture<PostgresFixture>
         // see the class remarks / the test above for why that is the faithful shape of a process
         // crash, not a bug to route around. ---
         var provider1 = BuildHost(
-            connectionString, def, binder, s => s.AddSingleton<IActivityLauncher, BlockingActivityLauncher>(),
+            connectionString, json, binder, s => s.AddSingleton<IActivityLauncher, BlockingActivityLauncher>(),
             wireDispatcher: true);
 
         using (var schemaScope = provider1.CreateScope())
@@ -387,6 +379,8 @@ public class TransitionCrashRecoveryTests : IClassFixture<PostgresFixture>
             {
                 Id = "f1",
                 EntityType = "feature",
+                DefinitionId = "test-def",
+                DefinitionVersion = 1,
                 State = "plan",
                 Status = EntityStatus.WaitingOnHuman,
                 Data = new JObject { ["title"] = "Some feature", ["riskLevel"] = "high" },
@@ -434,7 +428,7 @@ public class TransitionCrashRecoveryTests : IClassFixture<PostgresFixture>
         // registered at all -- recovery here is purely workflow-core's own poll loop resuming the
         // stalled EnterState pointer, never a second Dispatch call. ---
         using var provider2 = BuildHost(
-            connectionString, def, binder, s => s.AddSingleton<IActivityLauncher, ScriptedActivityLauncher>());
+            connectionString, json, binder, s => s.AddSingleton<IActivityLauncher, ScriptedActivityLauncher>());
 
         var host2 = provider2.GetRequiredService<IWorkflowHost>();
         var registry2 = provider2.GetRequiredService<IWorkflowRegistry>();

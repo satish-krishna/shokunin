@@ -62,7 +62,9 @@ public sealed class InMemoryEntityStore : IEntityStore
     // Clone so callers cannot mutate stored state without going through Save (models a real store).
     private static EntityInstance Clone(EntityInstance e) => new()
     {
-        Id = e.Id, EntityType = e.EntityType, State = e.State, Status = e.Status,
+        Id = e.Id, EntityType = e.EntityType,
+        DefinitionId = e.DefinitionId, DefinitionVersion = e.DefinitionVersion,
+        State = e.State, Status = e.Status,
         Data = (Newtonsoft.Json.Linq.JObject)e.Data.DeepClone(), Seq = e.Seq, ClosedAt = e.ClosedAt
     };
 }

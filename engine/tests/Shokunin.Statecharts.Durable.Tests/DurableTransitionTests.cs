@@ -12,6 +12,7 @@ using Shokunin.Persistence.Postgres;
 using Shokunin.Statecharts.Definition;
 using Shokunin.Statecharts.Durable;
 using Shokunin.Statecharts.Runtime;
+using Shokunin.TestSupport;
 using Shokunin.Workflows.Binding;
 using Shokunin.Workflows.ErrorHandling;
 using Shokunin.Workflows.Loading;
@@ -89,7 +90,7 @@ public class DurableTransitionTests : IClassFixture<PostgresFixture>
     // hand-built TransitionWorkflow's DI-dependent step types, and IActivityLauncher).
     // ------------------------------------------------------------------------------------------
 
-    private static ServiceProvider BuildHost(string connectionString, StatechartDefinition def, IPathBinder binder)
+    private static ServiceProvider BuildHost(string connectionString, string json, IPathBinder binder)
     {
         var services = new ServiceCollection();
         services.AddLogging();
@@ -108,10 +109,8 @@ public class DurableTransitionTests : IClassFixture<PostgresFixture>
         services.AddTransient<NoopMarkerStep>();
 
         // Statechart durable plumbing.
-        services.AddSingleton(def);
+        services.AddSingleton(TestCatalog.Over(json));
         services.AddSingleton(binder);
-        services.AddSingleton(new TransitionResolver(binder));
-        services.AddSingleton(new DataSchemaValidator(def.DataSchema));
         services.AddSingleton<Func<DateTimeOffset>>(() => DateTimeOffset.UtcNow);
         services.AddSingleton<IActivityLauncher, ScriptedActivityLauncher>();
 
@@ -130,12 +129,10 @@ public class DurableTransitionTests : IClassFixture<PostgresFixture>
     {
         var connectionString = TestDb.NewIsolatedConnectionString(_fixture.ConnectionString);
 
-        var loader = new StatechartLoader();
         var json = File.ReadAllText(Path.Combine("fixtures", "feature.statechart.json"));
-        var def = loader.Load(json);
         var binder = new BinderRegistry().Resolve("jmespath");
 
-        using var provider = BuildHost(connectionString, def, binder);
+        using var provider = BuildHost(connectionString, json, binder);
 
         // The StatechartDbContext schema (entities/transition_log) isn't created by
         // AddPostgresPersistence itself -- run its migrations once against this test's isolated
@@ -155,6 +152,8 @@ public class DurableTransitionTests : IClassFixture<PostgresFixture>
             {
                 Id = "f1",
                 EntityType = "feature",
+                DefinitionId = "test-def",
+                DefinitionVersion = 1,
                 State = "plan",
                 Status = EntityStatus.WaitingOnHuman,
                 Data = new JObject { ["title"] = "Some feature", ["riskLevel"] = "high" },
@@ -180,12 +179,7 @@ public class DurableTransitionTests : IClassFixture<PostgresFixture>
             var observerId = await host.StartWorkflow("activity-launch-observer", new JObject());
 
             // No dispatcher yet: a bare host.StartWorkflow drives the one transition directly.
-            await host.StartWorkflow(TransitionWorkflow.Id, new StateEventInput
-            {
-                EntityId = "f1",
-                Type = "prd.approved",
-                By = "user:pm",
-            });
+            await host.StartWorkflow(TransitionWorkflow.Id, StateEventInput.Seed("f1", "prd.approved", by: "user:pm"));
 
             // Poll the persisted entity row until the transition lands. Since Task 8's SaveWithLog
             // fix, ApplyTransitionStep's seq-fenced entity write and its log append are ONE atomic

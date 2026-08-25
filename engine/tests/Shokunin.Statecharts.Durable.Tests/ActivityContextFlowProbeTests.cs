@@ -7,6 +7,7 @@ using Shokunin.Persistence.EntityFramework;
 using Shokunin.Persistence.Postgres;
 using Shokunin.Statecharts.Definition;
 using Shokunin.Statecharts.Runtime;
+using Shokunin.TestSupport;
 using Shokunin.Workflows.Binding;
 using WorkflowCore.Interface;
 using Xunit;
@@ -39,16 +40,14 @@ public class ActivityContextFlowProbeTests : IClassFixture<PostgresFixture>
         public Task Launch(string activityId, EntityInstance entity) => Task.CompletedTask;
     }
 
-    private static ServiceProvider BuildHost(string connectionString, StatechartDefinition def, IPathBinder binder)
+    private static ServiceProvider BuildHost(string connectionString, string json, IPathBinder binder)
     {
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddPostgresPersistence(connectionString, pollInterval: TimeSpan.FromMilliseconds(250));
 
-        services.AddSingleton(def);
+        services.AddSingleton(TestCatalog.Over(json));
         services.AddSingleton(binder);
-        services.AddSingleton(new TransitionResolver(binder));
-        services.AddSingleton(new DataSchemaValidator(def.DataSchema));
         services.AddSingleton<Func<DateTimeOffset>>(() => DateTimeOffset.UtcNow);
         services.AddSingleton<IActivityLauncher, NoOpActivityLauncher>();
 
@@ -63,12 +62,10 @@ public class ActivityContextFlowProbeTests : IClassFixture<PostgresFixture>
     {
         var connectionString = TestDb.NewIsolatedConnectionString(_fixture.ConnectionString);
 
-        var loader = new StatechartLoader();
         var json = File.ReadAllText(Path.Combine("fixtures", "feature.statechart.json"));
-        var def = loader.Load(json);
         var binder = new BinderRegistry().Resolve("jmespath");
 
-        using var provider = BuildHost(connectionString, def, binder);
+        using var provider = BuildHost(connectionString, json, binder);
 
         using (var schemaScope = provider.CreateScope())
         {
@@ -84,6 +81,8 @@ public class ActivityContextFlowProbeTests : IClassFixture<PostgresFixture>
             {
                 Id = "f1",
                 EntityType = "feature",
+                DefinitionId = "test-def",
+                DefinitionVersion = 1,
                 State = "build",
                 Status = EntityStatus.InProgress,
                 Data = new JObject { ["title"] = "SSO login", ["riskLevel"] = "high" },
@@ -111,7 +110,7 @@ public class ActivityContextFlowProbeTests : IClassFixture<PostgresFixture>
         try
         {
             var syncRunner = provider.GetRequiredService<ISyncWorkflowRunner>();
-            var input = new StateEventInput { EntityId = "f1", Type = "build.failed", By = "user:a" };
+            var input = StateEventInput.Seed("f1", "build.failed", by: "user:a");
 
             using var root = source.StartActivity("test.dispatch");
             root.Should().NotBeNull("the listener must sample the source for the probe to be meaningful");

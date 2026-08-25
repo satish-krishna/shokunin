@@ -71,6 +71,9 @@ public sealed class EfEntityStore(StatechartDbContext db, IUniqueViolationClassi
         // ONE conditional UPDATE -- the seq check and the write are the SAME atomic statement (see
         // this class's Task 10 remarks). A single ExecuteUpdate call needs no explicit transaction:
         // it is already the only write Postgres performs for this call.
+        // DefinitionId/DefinitionVersion are deliberately absent from this update. The pin is written
+        // once by Create and a transition must never rewrite it -- a pin a transition could change is
+        // not a pin (ADR-0031, slice 2).
         var rows = db.Entities
             .Where(e => e.Id == entity.Id && e.Seq == entity.Seq)
             .ExecuteUpdate(s => s
@@ -131,6 +134,9 @@ public sealed class EfEntityStore(StatechartDbContext db, IUniqueViolationClassi
     {
         using var tx = db.Database.BeginTransaction();
 
+        // DefinitionId/DefinitionVersion are deliberately absent from this update. The pin is written
+        // once by Create and a transition must never rewrite it -- a pin a transition could change is
+        // not a pin (ADR-0031, slice 2).
         var rows = db.Entities
             .Where(e => e.Id == entity.Id && e.Seq == entity.Seq)
             .ExecuteUpdate(s => s
@@ -168,6 +174,8 @@ public sealed class EfEntityStore(StatechartDbContext db, IUniqueViolationClassi
     {
         Id = r.Id,
         EntityType = r.EntityType,
+        DefinitionId = r.DefinitionId,
+        DefinitionVersion = r.DefinitionVersion,
         State = r.State,
         Status = r.Status,
         Data = r.Data,
@@ -179,6 +187,8 @@ public sealed class EfEntityStore(StatechartDbContext db, IUniqueViolationClassi
     {
         Id = e.Id,
         EntityType = e.EntityType,
+        DefinitionId = e.DefinitionId,
+        DefinitionVersion = e.DefinitionVersion,
         State = e.State,
         Status = e.Status,
         Data = e.Data,

@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using MongoDB.Driver;
 using Shokunin.Persistence.Contract.Tests;
 using Shokunin.Statecharts.Runtime;
@@ -23,6 +24,7 @@ public class MongoEntityStoreTests : EntityStoreContractTests, IClassFixture<Mon
     {
         var client = new MongoClient(_mongo.ConnectionString);
         var database = client.GetDatabase($"shokunin_entity_store_{Guid.NewGuid():N}");
+        new MongoStatechartSchemaInitializer(database).Initialize(CancellationToken.None).GetAwaiter().GetResult();
         return new MongoEntityStore(database);
     }
 }

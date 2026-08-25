@@ -34,22 +34,17 @@ namespace Shokunin.Statecharts.Durable;
 public sealed class ApplyTransitionStep : StepBodyAsync
 {
     private readonly IServiceScopeFactory _scopeFactory;
-    private readonly StatechartDefinition _def;
-    private readonly TransitionResolver _resolver;
-    private readonly DataSchemaValidator _validator;
+    private readonly StatechartCatalog _catalog;
     private readonly Func<DateTimeOffset> _clock;
     private readonly IWorkflowHost _host;
     private readonly ILogger<ApplyTransitionStep> _logger;
 
     public ApplyTransitionStep(
-        IServiceScopeFactory scopeFactory, StatechartDefinition def,
-        TransitionResolver resolver, DataSchemaValidator validator, Func<DateTimeOffset> clock,
+        IServiceScopeFactory scopeFactory, StatechartCatalog catalog, Func<DateTimeOffset> clock,
         IWorkflowHost host, ILogger<ApplyTransitionStep> logger)
     {
         _scopeFactory = scopeFactory;
-        _def = def;
-        _resolver = resolver;
-        _validator = validator;
+        _catalog = catalog;
         _clock = clock;
         _host = host;
         _logger = logger;
@@ -57,7 +52,7 @@ public sealed class ApplyTransitionStep : StepBodyAsync
 
     public override async Task<ExecutionResult> RunAsync(IStepExecutionContext ctx)
     {
-        var input = (StateEventInput)ctx.Workflow.Data;
+        var input = new StateEventInput((JObject)ctx.Workflow.Data);
 
         // Resolve IEntityStore through a fresh scope, never a captured singleton -- EfEntityStore
         // (and its StatechartDbContext) are registered Scoped; a step field captured once at DI
@@ -67,7 +62,13 @@ public sealed class ApplyTransitionStep : StepBodyAsync
 
         var entity = store.Load(input.EntityId)
             ?? throw new InvalidOperationException($"Entity '{input.EntityId}' not found.");
-        var state = _def.States[entity.State];
+
+        // The entity's own pin decides which statechart governs this transition (ADR-0031), so one
+        // host can carry entities on many definitions -- and an entity pinned to version N keeps
+        // transitioning by version N even after a later version is published under the same id.
+        var compiled = await _catalog.Get(entity, ctx.CancellationToken).ConfigureAwait(false);
+        var def = compiled.Definition;
+        var state = def.States[entity.State];
 
         var merged = (JObject)entity.Data.DeepClone();
         if (input.Payload is not null)
@@ -75,7 +76,7 @@ public sealed class ApplyTransitionStep : StepBodyAsync
 
         // Both calls take `merged` RAW (unwrapped) -- Resolve wraps it internally as {"data": merged}
         // for guard evaluation (ADR-0017); do not wrap it here too. Mirrors StatechartRuntime.Drain.
-        var transition = _resolver.Resolve(state, input.Type, merged);
+        var transition = compiled.Resolver.Resolve(state, input.Type, merged);
         if (transition is null)
         {
             if (input.Type == ActivityConventions.FailedEvent)
@@ -113,10 +114,10 @@ public sealed class ApplyTransitionStep : StepBodyAsync
             return ExecutionResult.Next();
         }
 
-        _validator.Validate(merged);   // reject a malformed write before it persists
+        compiled.Validator.Validate(merged);   // reject a malformed write before it persists
 
         var from = entity.State;
-        var target = _def.States[transition.To];
+        var target = def.States[transition.To];
         var status = target.Terminal ? EntityStatus.Completed
                    : target.Activity is null ? EntityStatus.WaitingOnHuman
                    : EntityStatus.InProgress;

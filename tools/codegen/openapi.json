@@ -196,6 +196,102 @@
         }
       }
     },
+    "/v1/entities": {
+      "post": {
+        "tags": [
+          "V1"
+        ],
+        "operationId": "ShokuninModulesEntitiesTransportCreateEntityEndpoint",
+        "requestBody": {
+          "x-name": "CreateEntityRequest",
+          "description": "",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShokuninModulesEntitiesTransportCreateEntityRequest"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShokuninModulesEntitiesTransportEntityResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/entities/{id}": {
+      "get": {
+        "tags": [
+          "V1"
+        ],
+        "operationId": "ShokuninModulesEntitiesTransportGetEntityEndpoint",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShokuninModulesEntitiesTransportEntityResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/entities/{id}/transitions": {
+      "get": {
+        "tags": [
+          "V1"
+        ],
+        "operationId": "ShokuninModulesEntitiesTransportGetEntityTransitionsEndpoint",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ShokuninModulesEntitiesTransportTransitionResponse"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/instances/{id}": {
       "get": {
         "tags": [
@@ -348,6 +444,96 @@
           },
           "text": {
             "type": "string"
+          }
+        }
+      },
+      "ShokuninModulesEntitiesTransportEntityResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "entityType": {
+            "type": "string"
+          },
+          "definitionId": {
+            "type": "string"
+          },
+          "definitionVersion": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "state": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "seq": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "data": {
+            "nullable": true
+          },
+          "closedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        }
+      },
+      "ShokuninModulesEntitiesTransportCreateEntityRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "definitionId": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "data": {}
+        }
+      },
+      "ShokuninModulesEntitiesTransportGetEntityRequest": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "ShokuninModulesEntitiesTransportTransitionResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "from": {
+            "type": "string"
+          },
+          "event": {
+            "type": "string"
+          },
+          "guard": {
+            "type": "string",
+            "nullable": true
+          },
+          "to": {
+            "type": "string"
+          },
+          "by": {
+            "type": "string",
+            "nullable": true
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },

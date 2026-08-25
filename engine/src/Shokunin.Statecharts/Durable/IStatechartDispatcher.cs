@@ -15,13 +15,12 @@ namespace Shokunin.Statecharts.Durable;
 public interface IStatechartDispatcher
 {
     /// <summary>
-    /// Seeds a new entity at the statechart's initial state and returns its id. Mirrors
-    /// <see cref="StatechartRuntime.Create"/>'s semantics durably: validates <paramref name="data"/>
-    /// against the definition's <c>dataSchema</c>, computes the initial <see cref="EntityStatus"/>
-    /// from the initial <see cref="Shokunin.Statecharts.Definition.StateDefinition"/>, and performs
-    /// the single creating write through a fresh DI scope.
+    /// Seeds a new entity at the resolved definition's initial state and returns its id. The entity is
+    /// PINNED to <paramref name="definitionId"/> and <paramref name="definitionVersion"/> for its whole
+    /// life: every later transition resolves that exact version, never a later publish against the same
+    /// id (ADR-0031).
     /// </summary>
-    Task<string> Create(string id, JObject data);
+    Task<string> Create(string id, string definitionId, int definitionVersion, JObject data);
 
     /// <summary>
     /// Applies one event to <paramref name="entityId"/> by starting a single
