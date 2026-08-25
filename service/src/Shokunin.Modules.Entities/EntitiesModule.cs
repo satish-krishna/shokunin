@@ -1,12 +1,14 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Shokunin.Modules.Entities.Domain;
 using Shokunin.SharedKernel;
 
 namespace Shokunin.Modules.Entities;
 
 /// <summary>
-/// This module's OWN registrations only. It has none yet: the entity surface's whole runtime is the
-/// statechart engine, and that engine is wired EXPLICITLY at the composition root, never here.
+/// This module's own registrations: <see cref="EntityCreator"/>, the domain service behind
+/// <c>POST /v1/entities</c>. The statechart runtime itself (catalog, dispatcher, entity store) is
+/// still wired EXPLICITLY at the composition root, never here.
 /// </summary>
 /// <remarks>
 /// The reason is the reason provider persistence is wired there (ADR-0021): module registrations are
@@ -21,5 +23,6 @@ internal sealed class EntitiesModule : IModule
 {
     public void Register(IServiceCollection services, IConfiguration configuration)
     {
+        services.AddScoped<EntityCreator>();
     }
 }
