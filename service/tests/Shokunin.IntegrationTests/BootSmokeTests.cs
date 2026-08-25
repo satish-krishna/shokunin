@@ -2,6 +2,8 @@ using System.Net;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
+using Shokunin.Modules.Definitions.Domain;
+using Shokunin.Modules.Definitions.Persistence.Mongo;
 using WorkflowCore.Interface;
 using Xunit;
 
@@ -61,6 +63,43 @@ public class BootSmokeTests
         finally
         {
             await ((Xunit.IAsyncLifetime)factory).DisposeAsync();
+        }
+    }
+
+    [Fact]
+    public async Task The_host_boots_on_Mongo_and_serves_health()
+    {
+        var factory = new MongoAppFactory();
+        await factory.InitializeAsync();
+        try
+        {
+            var client = factory.CreateClient();
+
+            var response = await client.GetAsync("/health/live");
+
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+        finally
+        {
+            await factory.DisposeAsync();
+        }
+    }
+
+    [Fact]
+    public async Task The_Mongo_host_composes_the_Mongo_stores()
+    {
+        var factory = new MongoAppFactory();
+        await factory.InitializeAsync();
+        try
+        {
+            _ = factory.CreateClient();
+            using var scope = factory.Services.CreateScope();
+
+            scope.ServiceProvider.GetRequiredService<IDefinitionStore>().Should().BeOfType<MongoDefinitionStore>();
+        }
+        finally
+        {
+            await factory.DisposeAsync();
         }
     }
 }
