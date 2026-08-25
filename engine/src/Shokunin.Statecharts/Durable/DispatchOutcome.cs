@@ -6,11 +6,11 @@ namespace Shokunin.Statecharts.Durable;
 /// what happened to an event, and a span tag is not readable by the caller that produced it.
 /// </summary>
 /// <remarks>
-/// The members are named against StatechartDiagnostics.Outcomes' frozen strings, and
-/// <see cref="TagFor"/> is the single mapping between them, so the tag and the return value cannot
-/// drift apart by copy-paste -- the same argument ADR-0024 makes for freezing the tag keys in one
-/// place. <see cref="Failed"/> has no tag of its own: the activity-failed mark is a committed,
-/// seq-fenced write, so it reports the transitioned tag while remaining distinguishable to a caller.
+/// The members are named against StatechartDiagnostics.Outcomes' frozen strings, and both the span
+/// tag and this returned value are set at the same branch points in ApplyTransitionStep and
+/// StatechartDispatcher -- not derived one from the other. <see cref="Failed"/> has no tag of its
+/// own: the activity-failed mark is a committed, seq-fenced write, so it reports the transitioned
+/// tag while remaining distinguishable to a caller through this return value.
 /// </remarks>
 public enum DispatchOutcome
 {

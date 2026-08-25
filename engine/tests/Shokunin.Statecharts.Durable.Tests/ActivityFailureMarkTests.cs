@@ -156,7 +156,13 @@ public class ActivityFailureMarkTests : IClassFixture<PostgresFixture>
                 // passes and the transition is attempted (and resolves to null).
                 Seed(provider, "e1", "build", EntityStatus.InProgress, seq: 1);
 
-                await dispatcher.Dispatch("e1", new StateEvent(ActivityConventions.FailedEvent, ArmedSeq: 1));
+                var outcome = await dispatcher.Dispatch("e1", new StateEvent(ActivityConventions.FailedEvent, ArmedSeq: 1));
+
+                outcome.Should().Be(
+                    DispatchOutcome.Failed,
+                    "this is the one outcome whose span tag is deliberately indistinguishable from "
+                    + "Transitioned, so the returned value is the only signal that would catch "
+                    + "ApplyTransitionStep stamping the wrong one");
 
                 var e = Load(provider, "e1");
                 e.Status.Should().Be(EntityStatus.Failed);

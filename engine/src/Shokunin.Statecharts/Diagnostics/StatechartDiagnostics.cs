@@ -62,17 +62,6 @@ public static class StatechartDiagnostics
         public const string DroppedStale = "dropped_stale";
         public const string DroppedUnhandled = "dropped_unhandled";
         public const string Error = "error";
-
-        /// <summary>The one mapping between the returned verdict and this frozen tag vocabulary.
-        /// Lives here, beside the constants, so a new outcome cannot acquire a second spelling.</summary>
-        public static string TagFor(Shokunin.Statecharts.Durable.DispatchOutcome outcome) => outcome switch
-        {
-            Shokunin.Statecharts.Durable.DispatchOutcome.Transitioned => Transitioned,
-            Shokunin.Statecharts.Durable.DispatchOutcome.Failed => Transitioned,
-            Shokunin.Statecharts.Durable.DispatchOutcome.DroppedUnhandled => DroppedUnhandled,
-            Shokunin.Statecharts.Durable.DispatchOutcome.DroppedStale => DroppedStale,
-            _ => Error,
-        };
     }
 
     // The two runtimes (durable ApplyTransitionStep, in-memory StatechartRuntime.Drain) stamp the same
