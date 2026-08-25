@@ -54,8 +54,9 @@ public sealed class CommandResponse
 
     /// <summary>The wire vocabulary is snake_case and frozen (ROADMAP, Slice 3): pending, applied,
     /// dropped_unhandled, dropped_stale, error. Mapped explicitly rather than by ToString(), and every
-    /// member is named with no default arm, so a future member added to CommandStatus without a
-    /// matching arm here fails to compile (CS8509) instead of silently acquiring a wire value.</summary>
+    /// member is named with no default arm: the compiler flags an unmapped member (CS8509) the moment
+    /// a future CommandStatus member is added without a matching arm here, instead of it silently
+    /// acquiring a wire value.</summary>
     private static string WireStatus(CommandStatus status) => status switch
     {
         CommandStatus.Pending => "pending",
