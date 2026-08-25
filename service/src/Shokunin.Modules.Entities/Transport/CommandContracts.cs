@@ -53,14 +53,15 @@ public sealed class CommandResponse
     };
 
     /// <summary>The wire vocabulary is snake_case and frozen (ROADMAP, Slice 3): pending, applied,
-    /// dropped_unhandled, dropped_stale, error. Mapped explicitly rather than by ToString(), so
-    /// renaming the enum cannot silently change the public contract.</summary>
+    /// dropped_unhandled, dropped_stale, error. Mapped explicitly rather than by ToString(), and every
+    /// member is named with no default arm, so a future member added to CommandStatus without a
+    /// matching arm here fails to compile (CS8509) instead of silently acquiring a wire value.</summary>
     private static string WireStatus(CommandStatus status) => status switch
     {
         CommandStatus.Pending => "pending",
         CommandStatus.Applied => "applied",
         CommandStatus.DroppedUnhandled => "dropped_unhandled",
         CommandStatus.DroppedStale => "dropped_stale",
-        _ => "error",
+        CommandStatus.Error => "error",
     };
 }
