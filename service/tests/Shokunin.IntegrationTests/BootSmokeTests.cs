@@ -5,6 +5,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Shokunin.Modules.Definitions.Domain;
 using Shokunin.Modules.Definitions.Persistence.Mongo;
 using Shokunin.Persistence.Mongo;
+using Shokunin.Statecharts.Definition;
+using Shokunin.Statecharts.Durable;
 using Shokunin.Statecharts.Runtime;
 using WorkflowCore.Interface;
 using Xunit;
@@ -99,6 +101,43 @@ public class BootSmokeTests
 
             scope.ServiceProvider.GetRequiredService<IEntityStore>().Should().BeOfType<MongoEntityStore>();
             scope.ServiceProvider.GetRequiredService<IDefinitionStore>().Should().BeOfType<MongoDefinitionStore>();
+        }
+        finally
+        {
+            await factory.DisposeAsync();
+        }
+    }
+
+    [Fact]
+    public async Task The_host_resolves_the_statechart_dispatcher()
+    {
+        // See the first test's remarks on why this is NOT `await using`.
+        var factory = new SkeletonAppFactory();
+        await ((Xunit.IAsyncLifetime)factory).InitializeAsync();
+        try
+        {
+            _ = factory.CreateClient();
+
+            factory.Services.GetRequiredService<IStatechartDispatcher>().Should().NotBeNull();
+            factory.Services.GetRequiredService<StatechartCatalog>().Should().NotBeNull();
+        }
+        finally
+        {
+            await ((Xunit.IAsyncLifetime)factory).DisposeAsync();
+        }
+    }
+
+    [Fact]
+    public async Task The_Mongo_host_resolves_the_statechart_dispatcher()
+    {
+        var factory = new MongoAppFactory();
+        await factory.InitializeAsync();
+        try
+        {
+            _ = factory.CreateClient();
+
+            factory.Services.GetRequiredService<IStatechartDispatcher>().Should().NotBeNull();
+            factory.Services.GetRequiredService<StatechartCatalog>().Should().NotBeNull();
         }
         finally
         {

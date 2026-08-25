@@ -27,4 +27,14 @@ public interface IDefinitionCatalog
     /// publish conflicts, because a module seeding at startup has no Result envelope to inspect and a
     /// silent failure here would leave the host running with no registered definition.</summary>
     Task<CatalogEntry> PublishAndRead(string id, string kind, string text, CancellationToken ct);
+
+    /// <summary>
+    /// One version of one definition, or null when it does not exist. A null <paramref name="version"/>
+    /// resolves the latest ACTIVE version; an explicit version resolves that exact one, readable even
+    /// when deprecated, because an entity pinned to a deprecated version must keep resolving for its
+    /// whole life (ADR-0031).
+    /// </summary>
+    /// <remarks>Returns null rather than throwing, unlike PublishAndRead: this caller has a Result
+    /// envelope to map a not-found into, and the boot seeder did not.</remarks>
+    Task<CatalogEntry?> Read(string id, int? version, CancellationToken ct);
 }

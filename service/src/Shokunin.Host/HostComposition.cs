@@ -16,6 +16,9 @@ using Shokunin.Persistence.Abstractions;
 using Shokunin.Persistence.Mongo;
 using Shokunin.Persistence.Postgres;
 using Shokunin.SharedKernel;
+using Shokunin.Statecharts.Definition;
+using Shokunin.Statecharts.Durable;
+using Shokunin.Workflows.Binding;
 using Shokunin.Web;
 
 namespace Shokunin.Host;
@@ -95,6 +98,8 @@ public static class HostComposition
             builder.Services.AddScoped<ICurrentUser, AnonymousCurrentUser>();
         }
 
+        AddStatechartRuntime(builder.Services);
+
         builder.Services.AddHealthChecks()
             .AddCheck("self", () => HealthCheckResult.Healthy(), tags: ["live"]);
 
@@ -103,6 +108,60 @@ public static class HostComposition
         // one parser instead of three.
         builder.Services.AddProblemDetails();
         builder.Services.AddExceptionHandler<FallbackExceptionHandler>();
+    }
+
+    /// <summary>
+    /// The statechart runtime, wired at the composition root rather than in an auto-discovered
+    /// IModule, for the reason <see cref="AddPersistence"/> is: auto-discovery enumerates every
+    /// "Shokunin.Modules.*" assembly in the process's DependencyContext, and this runtime binds to
+    /// whichever IEntityStore, IEntityLock, and workflow-core persistence provider the selected
+    /// provider branch registered. It belongs on that same reviewed selection, not in a module that
+    /// cannot see it.
+    /// </summary>
+    /// <remarks>
+    /// ApplyTransitionStep and EnterStateStep are registered explicitly and deliberately.
+    /// TransitionWorkflow is hand-built rather than loader-built, so it gets none of the loader's
+    /// ValidateStepConstructible protection: an unregistered DI-dependent step there does not throw,
+    /// it stalls the workflow instance forever.
+    /// StatechartLoader is NOT registered here. The Definitions module already owns it as a singleton,
+    /// and a second registration would give the catalog a loader that is not the module's.
+    /// </remarks>
+    private static void AddStatechartRuntime(IServiceCollection services)
+    {
+        // Scope-per-call, never a captured scoped service: StatechartCatalog is a singleton and
+        // CatalogDefinitionTextResolver sits over a scoped store. ValidateScopes is on deliberately,
+        // so a captured field here would throw at first resolution rather than fail quietly.
+        // Statechart guards are JMESPath by ADR-0017, so the binder is asked for by name rather than
+        // taken from the registry's JSONPath default.
+        services.AddSingleton<StatechartCatalog>(sp => new StatechartCatalog(
+            new ScopedTextResolver(sp.GetRequiredService<IServiceScopeFactory>()),
+            sp.GetRequiredService<StatechartLoader>(),
+            sp.GetRequiredService<IBinderRegistry>().Resolve("jmespath")));
+
+        // The dispatcher's and ApplyTransitionStep's clock. One registration, so a future test host
+        // can substitute a fixed clock in exactly one place.
+        services.AddSingleton<Func<DateTimeOffset>>(() => DateTimeOffset.UtcNow);
+        services.AddSingleton<IStatechartDispatcher, StatechartDispatcher>();
+        services.AddTransient<ApplyTransitionStep>();
+        services.AddTransient<EnterStateStep>();
+        services.AddSingleton<IActivityLauncher, WorkflowActivityLauncher>();
+        services.AddSingleton<ActivityOutcomeDispatcher>();
+        services.AddSingleton<ActivityLifecycleSubscriber>();
+        services.AddSingleton<ActivitySweep>();
+    }
+
+    /// <summary>
+    /// Resolves the scoped IDefinitionTextResolver inside a scope it creates and disposes per call,
+    /// so the singleton StatechartCatalog never holds one.
+    /// </summary>
+    private sealed class ScopedTextResolver(IServiceScopeFactory scopeFactory) : IDefinitionTextResolver
+    {
+        public async Task<string?> Resolve(string definitionId, int version, CancellationToken ct)
+        {
+            using var scope = scopeFactory.CreateScope();
+            return await scope.ServiceProvider.GetRequiredService<IDefinitionTextResolver>()
+                .Resolve(definitionId, version, ct);
+        }
     }
 
     /// <summary>

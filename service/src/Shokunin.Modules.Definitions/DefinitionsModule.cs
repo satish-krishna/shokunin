@@ -24,5 +24,10 @@ internal sealed class DefinitionsModule : IModule
         services.AddSingleton<StatechartLoader>();
         services.AddScoped<DefinitionPublisher>();
         services.AddScoped<Contracts.IDefinitionCatalog, DefinitionCatalogAdapter>();
+
+        // Scoped, because it sits over the scoped IDefinitionStore. The statechart catalog that
+        // consumes it is a singleton, so the composition root reaches it through a scope per call
+        // rather than by constructor injection.
+        services.AddScoped<IDefinitionTextResolver, CatalogDefinitionTextResolver>();
     }
 }

@@ -8,6 +8,7 @@
     <ProjectReference Include="..\Shokunin.Web\Shokunin.Web.csproj" />
     <ProjectReference Include="..\Shokunin.Modules.Workflows\Shokunin.Modules.Workflows.csproj" />
     <ProjectReference Include="..\Shokunin.Modules.Definitions\Shokunin.Modules.Definitions.csproj" />
+    <ProjectReference Include="..\Shokunin.Modules.Entities\Shokunin.Modules.Entities.csproj" />
     <!-- Both providers' persistence and locking assemblies are referenced so HostComposition can
          compose either one (ADR-0021). Referencing both is not auto-discovery: selection is still
          explicit and still made in code at a composition root: Program.cs builds a

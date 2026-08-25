@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Shokunin.Modules.Definitions.Contracts;
+using Shokunin.Statecharts.Durable;
 using Shokunin.Workflows.ErrorHandling;
 using Shokunin.Workflows.Loading;
 using WorkflowCore.Interface;
@@ -27,8 +28,17 @@ internal sealed class WorkflowsInitializer(
     ShokuninDefinitionLoader loader,
     StepErrorPolicyEnforcer enforcer,
     ILogger<WorkflowsInitializer> logger,
-    IServiceScopeFactory scopeFactory) : IHostedService
+    IServiceScopeFactory scopeFactory,
+    ActivityLifecycleSubscriber activitySubscriber,
+    ActivitySweep activitySweep) : IHostedService
 {
+    /// <summary>How stale the durable backstop is allowed to be. The fast path is the subscriber; this
+    /// only bounds the delay for a completion the subscriber missed, so the cadence is a cost tradeoff
+    /// rather than a correctness one.</summary>
+    private static readonly TimeSpan SweepInterval = TimeSpan.FromSeconds(30);
+
+    private readonly CancellationTokenSource _sweepCancellation = new();
+
     private bool _started;
 
     public async Task StartAsync(CancellationToken cancellationToken)
@@ -57,9 +67,23 @@ internal sealed class WorkflowsInitializer(
             registry.RegisterWorkflow(loader.Load(entry.Text));
         }
 
+        // Hand-built, so it gets none of the loader's ValidateStepConstructible protection: an
+        // unregistered DI-dependent step here stalls the instance forever instead of throwing.
+        // ApplyTransitionStep and EnterStateStep are registered explicitly at the composition root.
+        registry.RegisterWorkflow(TransitionWorkflow.Build());
+
         host.OnStepError += enforcer.Handle;
         host.Start();
         _started = true;
+
+        // Without the subscriber a completed activity workflow never routes its outcome back into the
+        // statechart, and the entity sits in its activity state forever with nothing to advance it.
+        // The sweep reconciles anything the best-effort subscriber drops.
+        activitySubscriber.Subscribe();
+
+        // Start returns a Task that only completes on cancellation, so it is deliberately not awaited:
+        // awaiting it here would never let the host finish starting. StopAsync cancels it.
+        _ = activitySweep.Start(SweepInterval, _sweepCancellation.Token);
     }
 
     public Task StopAsync(CancellationToken cancellationToken)
@@ -69,8 +93,11 @@ internal sealed class WorkflowsInitializer(
         // calling Stop() beforehand has nothing valid to tear down.
         if (!_started)
         {
+            _sweepCancellation.Dispose();
             return Task.CompletedTask;
         }
+
+        _sweepCancellation.Cancel();
 
         try
         {
@@ -113,6 +140,8 @@ internal sealed class WorkflowsInitializer(
                 "Ignored a workflow-core 3.14.0 shutdown fault from LifeCycleEventPublisher.Stop(); "
                 + "the host is stopping and the publisher is stopped twice by workflow-core's own registration.");
         }
+
+        _sweepCancellation.Dispose();
 
         return Task.CompletedTask;
     }
