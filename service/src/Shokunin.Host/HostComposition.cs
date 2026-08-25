@@ -112,20 +112,39 @@ public static class HostComposition
     }
 
     /// <summary>
-    /// The statechart runtime, wired at the composition root rather than in an auto-discovered
-    /// IModule, for the reason <see cref="AddPersistence"/> is: auto-discovery enumerates every
-    /// "Shokunin.Modules.*" assembly in the process's DependencyContext, and this runtime binds to
-    /// whichever IEntityStore, IEntityLock, and workflow-core persistence provider the selected
-    /// provider branch registered. It belongs on that same reviewed selection, not in a module that
-    /// cannot see it.
+    /// The statechart runtime's SERVICES, wired at the composition root rather than in an
+    /// auto-discovered IModule, for the reason <see cref="AddPersistence"/> is: auto-discovery
+    /// enumerates every "Shokunin.Modules.*" assembly in the process's DependencyContext, and these
+    /// services bind to whichever IEntityStore, IEntityLock, and workflow-core persistence provider the
+    /// selected provider branch registered. They belong on that same reviewed selection, not in a
+    /// module that cannot see it.
     /// </summary>
     /// <remarks>
+    /// <para>
+    /// <b>Services here, LIFECYCLE elsewhere -- read this before assuming the runtime is
+    /// composition-root-owned end to end.</b> This method registers the runtime's services and nothing
+    /// more. Starting them is Shokunin.Modules.Workflows.WorkflowsInitializer's job: it registers
+    /// TransitionWorkflow and the two escalation workflows in workflow-core's registry, calls
+    /// ActivityLifecycleSubscriber.Subscribe(), and starts ActivitySweep. That split is deliberate --
+    /// all three hang off workflow-core's own host start and stop, which the Workflows module owns via
+    /// its IHostedService, and there is no second place in this process that owns that lifecycle.
+    /// </para>
+    /// <para>
+    /// The cost is real and is stated plainly rather than papered over: a host composed WITHOUT the
+    /// Workflows module gets every service below registered and none of them started. No transition
+    /// workflow is registered, no activity outcome is routed back, no sweep runs -- a fully wired,
+    /// fully inert statechart runtime. Resolving that (an IHostedService owned alongside these
+    /// registrations, ordered after workflow-core's host start) is recorded in ROADMAP.md as a known
+    /// structural wrinkle for a later slice, not fixed here.
+    /// </para>
+    /// <para>
     /// ApplyTransitionStep and EnterStateStep are registered explicitly and deliberately.
     /// TransitionWorkflow is hand-built rather than loader-built, so it gets none of the loader's
     /// ValidateStepConstructible protection: an unregistered DI-dependent step there does not throw,
     /// it stalls the workflow instance forever.
     /// StatechartLoader is NOT registered here. The Definitions module already owns it as a singleton,
     /// and a second registration would give the catalog a loader that is not the module's.
+    /// </para>
     /// </remarks>
     private static void AddStatechartRuntime(IServiceCollection services)
     {

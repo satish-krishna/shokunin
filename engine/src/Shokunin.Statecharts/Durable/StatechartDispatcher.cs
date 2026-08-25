@@ -114,7 +114,11 @@ public sealed class StatechartDispatcher : IStatechartDispatcher
         // running many statecharts, and the entity already stores the value both the span tag and the
         // lock key need. Resolving the entity's compiled definition merely to learn it would be a
         // wasted catalog round trip.
-        EntityInstance entity;
+        //
+        // A STRING escapes the scope, never the entity. EntityInstance is materialized by a store whose
+        // DbContext dies with the scope below, so an instance held past that point is one lazily-read
+        // member away from being wrong. Only EntityType is wanted out here, so only EntityType leaves.
+        string entityType;
         using (var typeScope = _scopeFactory.CreateScope())
         {
             var typeStore = typeScope.ServiceProvider.GetRequiredService<IEntityStore>();
@@ -132,10 +136,9 @@ public sealed class StatechartDispatcher : IStatechartDispatcher
                 throw new InvalidOperationException(message);
             }
 
-            entity = loaded;
+            entityType = loaded.EntityType;
         }
 
-        var entityType = entity.EntityType;
         activity?.SetTag(StatechartDiagnostics.Tags.EntityType, entityType);
 
         // Correlation scope: every log inside this dispatch carries the same frozen keys the span

@@ -67,6 +67,20 @@ internal sealed class WorkflowsInitializer(
             registry.RegisterWorkflow(loader.Load(entry.Text));
         }
 
+        // THE STATECHART RUNTIME'S LIFECYCLE LIVES HERE, in an auto-discovered module, while its
+        // SERVICES are registered at the composition root by HostComposition.AddStatechartRuntime.
+        // The split is deliberate rather than an oversight: the services depend on which persistence
+        // provider the composition root selected, and cannot be registered by a module that cannot see
+        // that selection; the three lifecycle acts below (registering the transition and escalation
+        // definitions, subscribing the activity spine, starting the sweep) all hang off workflow-core's
+        // own host start and stop, which THIS module owns and no other place in the process does.
+        //
+        // The cost, stated plainly: a host composed WITHOUT this module would have every statechart
+        // service registered and none of them started -- no transition workflow in the registry, no
+        // activity outcome routed back, no sweep. Registered and fully inert. Moving these three acts
+        // to an IHostedService owned alongside the registrations, ordered after workflow-core's host
+        // start, is recorded in ROADMAP.md as a known structural wrinkle for a later slice.
+        //
         // Hand-built, so they get none of the loader's ValidateStepConstructible protection: an
         // unregistered DI-dependent step here stalls the instance forever instead of throwing.
         // ApplyTransitionStep and EnterStateStep are registered explicitly at the composition root.

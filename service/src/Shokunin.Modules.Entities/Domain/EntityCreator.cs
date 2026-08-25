@@ -60,6 +60,22 @@ public sealed class EntityCreator(
             return Error.Conflict($"Entity '{id.Value}' already exists.");
         }
 
-        return entities.Load(id.Value!)!;
+        // Modeled, not asserted away. The create above succeeded, so a null here means the entity was
+        // written and then could not be read back -- unreachable through any path this class knows of,
+        // but a bare null-forgiving operator would convert it into a Success carrying null and then
+        // into a NullReferenceException inside EntityResponse.From, at transport, as a 500 with nothing
+        // in it. This class's contract is that every expected failure is a modeled Error; an
+        // unexplained one has to be modeled too, or the contract is only true of the failures someone
+        // remembered.
+        var created = entities.Load(id.Value!);
+        if (created is null)
+        {
+            return Error.Unexpected(
+                "entity_not_readable_after_create",
+                $"Entity '{id.Value}' was created against definition '{entry.Id}' version {entry.Version} "
+                + "but could not be read back immediately afterward.");
+        }
+
+        return created;
     }
 }

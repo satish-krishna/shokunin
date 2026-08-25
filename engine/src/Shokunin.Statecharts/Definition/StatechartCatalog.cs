@@ -54,13 +54,10 @@ public sealed class StatechartCatalog(
 
     private CompiledStatechart Compile(string definitionId, int version, string text)
     {
+        // No entityType guard here: StatechartLoader.Load already throws
+        // StatechartLoadException("Definition 'entityType' must be a non-empty string.") for a blank
+        // one, so a second check on this side of that call is unreachable by construction.
         var definition = loader.Load(text);
-
-        if (string.IsNullOrWhiteSpace(definition.EntityType))
-        {
-            throw new StatechartLoadException(
-                $"Definition '{definitionId}' version {version} declares no entityType.");
-        }
 
         var initial = definition.States[definition.Initial];
         if (!initial.Terminal && initial.Activity is not null)
