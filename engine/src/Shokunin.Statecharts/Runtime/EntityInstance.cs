@@ -5,6 +5,17 @@ namespace Shokunin.Statecharts.Runtime;
 
 public sealed class EntityInstance
 {
+    /// <summary>
+    /// The single source of an unmistakable <see cref="DefinitionId"/> sentinel for a call site that
+    /// has no catalog to pin against yet. Deliberately NOT a plausible-looking id (e.g. reusing
+    /// <c>EntityType</c>): a real catalog could very plausibly mint a <see cref="DefinitionId"/> equal
+    /// to an entity type string, at which point a plausible-looking placeholder would silently look
+    /// like real data instead of failing loudly. The "UNPINNED:" prefix can never be produced by a
+    /// real catalog id and is greppable across the repo to find every unpinned entity. Defined once
+    /// here -- not hand-written at each call site -- so the two current call sites cannot drift.
+    /// </summary>
+    public static string UnpinnedDefinitionId(string entityType) => "UNPINNED:" + entityType;
+
     public required string Id { get; init; }
     public required string EntityType { get; init; }
 
