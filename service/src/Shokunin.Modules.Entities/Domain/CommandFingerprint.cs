@@ -19,8 +19,11 @@ namespace Shokunin.Modules.Entities.Domain;
 /// mechanism that fails on the exact retry it exists to serve is worse than none.
 /// Arrays are NOT sorted: their order carries meaning, and sorting them would make two genuinely
 /// different payloads share a fingerprint, which is the failure that actually loses data.
-/// Components are length-prefixed so that no component's content can be mistaken for a boundary, making
-/// the encoding unambiguously injective regardless of what characters any component contains.
+/// Components are length-prefixed (format: {len}:{component}...) so that no component's content can
+/// be mistaken for a boundary, making the encoding unambiguously injective regardless of what
+/// characters any component contains. Canonical JSON is self-delimiting (always starts with { or is
+/// exactly "null"), so a collision from naive delimiter-based encoding would be unconstructible; the
+/// length-prefix framing is used anyway so that correctness does not rest on that structural argument.
 /// Numeric formatting (1 vs 1.0) and Unicode normalization form are not normalized, so two payloads
 /// a human might consider "the same request" can still differ.
 /// </remarks>
