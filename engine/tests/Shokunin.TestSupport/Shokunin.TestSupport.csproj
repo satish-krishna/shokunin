@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <!--
+      A shared library of test helpers, not a runnable test project: no Microsoft.NET.Test.Sdk
+      reference and no [Fact]s of its own. It carries no xunit reference either, so nothing here
+      flips IsTestProject implicitly, but the property is set explicitly for the same reason
+      Shokunin.Persistence.Contract.Tests sets it: a future xunit reference must not make
+      `dotnet test` try to run this assembly directly.
+
+      It lives under engine/tests rather than service/tests because both trees consume it and the
+      dependency direction the repository already uses runs from service to engine, never the reverse.
+    -->
+    <IsTestProject>false</IsTestProject>
+  </PropertyGroup>
+
+</Project>

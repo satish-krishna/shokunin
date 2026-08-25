@@ -12,6 +12,7 @@ using Shokunin.Statecharts.Definition;
 using Shokunin.Statecharts.Durable;
 using Shokunin.Statecharts.Locking;
 using Shokunin.Statecharts.Runtime;
+using Shokunin.TestSupport;
 using Shokunin.Workflows.Binding;
 using WorkflowCore.Interface;
 using Xunit;

@@ -32,6 +32,8 @@
     <ProjectReference Include="..\..\src\Shokunin.Persistence.Postgres\Shokunin.Persistence.Postgres.csproj" />
     <ProjectReference Include="..\..\src\Shokunin.Workflows\Shokunin.Workflows.csproj" />
     <ProjectReference Include="..\..\src\Shokunin.Workflows.Http\Shokunin.Workflows.Http.csproj" />
+    <!-- TestTimeouts and friends: shared test helpers, also consumed by service/tests. -->
+    <ProjectReference Include="..\Shokunin.TestSupport\Shokunin.TestSupport.csproj" />
   </ItemGroup>
 
   <!--

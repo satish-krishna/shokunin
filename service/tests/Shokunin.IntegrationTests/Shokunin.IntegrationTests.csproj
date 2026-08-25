@@ -25,6 +25,9 @@
     <ProjectReference Include="..\..\src\Shokunin.Modules.Definitions.Persistence.Postgres\Shokunin.Modules.Definitions.Persistence.Postgres.csproj" />
     <ProjectReference Include="..\..\src\Shokunin.Modules.Definitions.Persistence.Mongo\Shokunin.Modules.Definitions.Persistence.Mongo.csproj" />
     <ProjectReference Include="..\..\..\engine\src\Shokunin.Persistence.EntityFramework\Shokunin.Persistence.EntityFramework.csproj" />
+    <!-- TestTimeouts: the ONE scaling helper for completion waits, shared with
+         Shokunin.Statecharts.Durable.Tests rather than reimplemented here. -->
+    <ProjectReference Include="..\..\..\engine\tests\Shokunin.TestSupport\Shokunin.TestSupport.csproj" />
     <!-- Test-only endpoints, discovered by ModuleDiscovery in this test host only. See the project's
          own csproj remarks for why it is named Shokunin.Modules.* and must never be referenced by
          Shokunin.Host. -->

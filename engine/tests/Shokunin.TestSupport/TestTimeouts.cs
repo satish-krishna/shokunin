@@ -1,17 +1,17 @@
 using System;
 using System.Globalization;
 
-namespace Shokunin.Statecharts.Durable.Tests;
+namespace Shokunin.TestSupport;
 
 /// <summary>
 /// Scales a "wait for the system to finish" deadline by an environment-provided factor. Every
-/// deadline in this project was tuned by running on a developer workstation; a 2-core CI runner is
+/// deadline that uses this was tuned by running on a developer workstation; a 2-core CI runner is
 /// materially slower, so a poll that reliably finishes in 20s locally can still be legitimately
 /// in-flight past that mark on CI -- not broken, just slower. The scale is an environment variable
 /// rather than a hardcoded CI check so a developer can reproduce a CI-only timeout locally by
 /// setting it, without needing to fake being "on CI".
 /// </summary>
-internal static class TestTimeouts
+public static class TestTimeouts
 {
     private static readonly double Scale = ReadScale();
 
