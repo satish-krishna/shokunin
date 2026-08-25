@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq.Expressions;
+using Newtonsoft.Json.Linq;
 using WorkflowCore.Interface;
 using WorkflowCore.Models;
 
@@ -68,7 +69,15 @@ public static class TransitionWorkflow
         {
             Id = Id,
             Version = 1,
-            DataType = typeof(StateEventInput),
+            // The instance data is a JObject, never a POCO. ADR-0003's convention is that workflow
+            // data is always a JObject, and the Mongo adapter enforces it: its
+            // ScopedWorkflowDataSerialization amends WorkflowInstance.Data's Bson member serializer to
+            // one that throws NotSupportedException for any value that is not a JObject. A POCO here
+            // therefore works silently on the EF/Postgres adapter -- which stores Data as a JSON blob
+            // that Json.NET round-trips natively -- and fails EVERY dispatch on Mongo, inside
+            // MongoPersistenceProvider.CreateNewWorkflow. StateEventInput is a typed VIEW over this
+            // JObject, not the persisted shape.
+            DataType = typeof(JObject),
         };
 
         var apply = new WorkflowStep<ApplyTransitionStep>

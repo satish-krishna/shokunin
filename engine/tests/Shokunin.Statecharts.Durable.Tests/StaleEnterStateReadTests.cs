@@ -289,7 +289,7 @@ public class StaleEnterStateReadTests : IClassFixture<PostgresFixture>
                 EntityId = "f1",
                 Type = "prd.approved",
                 By = "user:a",
-            });
+            }.Data);
 
             // Wait until transition 1's OWN EnterStateStep has issued its Load call and is parked --
             // ApplyTransitionStep's write (plan->build, seq 0->1) has already landed by this point.
@@ -303,7 +303,7 @@ public class StaleEnterStateReadTests : IClassFixture<PostgresFixture>
                 EntityId = "f1",
                 Type = "build.succeeded",
                 By = "user:b",
-            });
+            }.Data);
 
             var instance2 = await Poll.UntilComplete(persistence, t2Id, TestTimeouts.ToFinish(TimeSpan.FromSeconds(20)));
             instance2.Status.Should().Be(WorkflowStatus.Complete);

@@ -41,7 +41,7 @@ public sealed class EnterStateStep : StepBodyAsync
 
     public override async Task<ExecutionResult> RunAsync(IStepExecutionContext ctx)
     {
-        var input = (StateEventInput)ctx.Workflow.Data;
+        var input = new StateEventInput((JObject)ctx.Workflow.Data);
 
         // ApplyTransitionStep no-op'd (unhandled event, no write) -- nothing was entered.
         if (input.PostWriteSeq is null)

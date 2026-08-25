@@ -183,7 +183,7 @@ public class DurableTransitionTests : IClassFixture<PostgresFixture>
                 EntityId = "f1",
                 Type = "prd.approved",
                 By = "user:pm",
-            });
+            }.Data);
 
             // Poll the persisted entity row until the transition lands. Since Task 8's SaveWithLog
             // fix, ApplyTransitionStep's seq-fenced entity write and its log append are ONE atomic

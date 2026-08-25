@@ -191,7 +191,7 @@ public sealed class StatechartDispatcher : IStatechartDispatcher
         try
         {
             instance = await _syncRunner.RunWorkflowSync(
-                TransitionWorkflow.Id, 1, input, reference: null,
+                TransitionWorkflow.Id, 1, input.Data, reference: null,
                 timeOut: TimeSpan.FromSeconds(30), persistSate: true).ConfigureAwait(false);
         }
         catch (Exception ex)

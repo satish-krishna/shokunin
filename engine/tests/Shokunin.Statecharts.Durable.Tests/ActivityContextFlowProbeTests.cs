@@ -115,7 +115,7 @@ public class ActivityContextFlowProbeTests : IClassFixture<PostgresFixture>
             root.Should().NotBeNull("the listener must sample the source for the probe to be meaningful");
 
             await syncRunner.RunWorkflowSync(
-                TransitionWorkflow.Id, 1, input, reference: null,
+                TransitionWorkflow.Id, 1, input.Data, reference: null,
                 timeOut: TestTimeouts.ToFinish(TimeSpan.FromSeconds(30)), persistSate: true);
 
             // If Activity.Current flowed into ApplyTransitionStep across RunWorkflowSync, the step's

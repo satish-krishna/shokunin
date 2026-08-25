@@ -256,7 +256,7 @@ public class TransitionCrashRecoveryTests : IClassFixture<PostgresFixture>
             EntityId = "f1",
             Type = "prd.approved",
             By = "user:pm",
-        });
+        }.Data);
 
         // Pin the crash point: wait until EnterStateStep has actually entered Launch (proof
         // ApplyTransitionStep already finished as its own pointer) but has NOT yet published anything

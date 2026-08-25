@@ -52,7 +52,7 @@ public sealed class ApplyTransitionStep : StepBodyAsync
 
     public override async Task<ExecutionResult> RunAsync(IStepExecutionContext ctx)
     {
-        var input = (StateEventInput)ctx.Workflow.Data;
+        var input = new StateEventInput((JObject)ctx.Workflow.Data);
 
         // Resolve IEntityStore through a fresh scope, never a captured singleton -- EfEntityStore
         // (and its StatechartDbContext) are registered Scoped; a step field captured once at DI

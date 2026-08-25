@@ -252,13 +252,13 @@ public class ConcurrentEventsSerializeTests : IClassFixture<PostgresFixture>
                 EntityId = "f1",
                 Type = "build.succeeded",
                 By = "user:a",
-            });
+            }.Data);
             var instanceBId = await host.StartWorkflow(TransitionWorkflow.Id, new StateEventInput
             {
                 EntityId = "f1",
                 Type = "build.failed",
                 By = "user:b",
-            });
+            }.Data);
 
             var instanceA = await Poll.UntilComplete(persistence, instanceAId, TestTimeouts.ToFinish(TimeSpan.FromSeconds(20)));
             var instanceB = await Poll.UntilComplete(persistence, instanceBId, TestTimeouts.ToFinish(TimeSpan.FromSeconds(20)));
