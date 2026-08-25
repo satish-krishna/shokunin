@@ -1,5 +1,6 @@
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.AspNetCore.Http;
 using Newtonsoft.Json.Linq;
 using Shokunin.Modules.Entities.Domain;
 using Shokunin.Web;
@@ -18,6 +19,13 @@ internal sealed class SubmitCommandEndpoint(CommandSubmitter submitter)
     {
         Post("/v1/entities/{id}/commands");
         AllowAnonymous();
+
+        // The framework infers only 200 from the endpoint's response type, and this endpoint never
+        // sends 200 -- the location function always returns a value, so every success is 202. Declaring
+        // 202 here REPLACES the inferred set (PublishDefinitionEndpoint's Configure carries the same
+        // finding), which is exactly right: an undeclared 202 would leave the published document and
+        // every generated client claiming a status this endpoint never actually returns.
+        Description(x => x.Produces<CommandResponse>(202));
     }
 
     public override async Task HandleAsync(SubmitCommandRequest req, CancellationToken ct)

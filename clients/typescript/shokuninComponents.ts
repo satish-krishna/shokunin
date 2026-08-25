@@ -171,6 +171,30 @@ export const shokuninModulesEntitiesTransportCreateEntityEndpoint = (
     {}
   >({ url: "/v1/entities", method: "post", ...variables, signal });
 
+export type ShokuninModulesEntitiesTransportGetCommandEndpointPathParams = {
+  id: string;
+};
+
+export type ShokuninModulesEntitiesTransportGetCommandEndpointError =
+  Fetcher.ErrorWrapper<undefined>;
+
+export type ShokuninModulesEntitiesTransportGetCommandEndpointVariables = {
+  pathParams: ShokuninModulesEntitiesTransportGetCommandEndpointPathParams;
+};
+
+export const shokuninModulesEntitiesTransportGetCommandEndpoint = (
+  variables: ShokuninModulesEntitiesTransportGetCommandEndpointVariables,
+  signal?: AbortSignal,
+) =>
+  shokuninFetch<
+    Schemas.ShokuninModulesEntitiesTransportCommandResponse,
+    ShokuninModulesEntitiesTransportGetCommandEndpointError,
+    undefined,
+    {},
+    {},
+    ShokuninModulesEntitiesTransportGetCommandEndpointPathParams
+  >({ url: "/v1/commands/{id}", method: "get", ...variables, signal });
+
 export type ShokuninModulesEntitiesTransportGetEntityEndpointPathParams = {
   id: string;
 };
@@ -229,6 +253,36 @@ export const shokuninModulesEntitiesTransportGetEntityTransitionsEndpoint = (
     signal,
   });
 
+export type ShokuninModulesEntitiesTransportSubmitCommandEndpointPathParams = {
+  id: string;
+};
+
+export type ShokuninModulesEntitiesTransportSubmitCommandEndpointError =
+  Fetcher.ErrorWrapper<undefined>;
+
+export type ShokuninModulesEntitiesTransportSubmitCommandEndpointVariables = {
+  body?: Schemas.ShokuninModulesEntitiesTransportSubmitCommandRequest;
+  pathParams: ShokuninModulesEntitiesTransportSubmitCommandEndpointPathParams;
+};
+
+export const shokuninModulesEntitiesTransportSubmitCommandEndpoint = (
+  variables: ShokuninModulesEntitiesTransportSubmitCommandEndpointVariables,
+  signal?: AbortSignal,
+) =>
+  shokuninFetch<
+    Schemas.ShokuninModulesEntitiesTransportCommandResponse,
+    ShokuninModulesEntitiesTransportSubmitCommandEndpointError,
+    Schemas.ShokuninModulesEntitiesTransportSubmitCommandRequest,
+    {},
+    {},
+    ShokuninModulesEntitiesTransportSubmitCommandEndpointPathParams
+  >({
+    url: "/v1/entities/{id}/commands",
+    method: "post",
+    ...variables,
+    signal,
+  });
+
 export type ShokuninModulesWorkflowsTransportGetInstanceStatusEndpointPathParams =
   {
     id: string;
@@ -263,8 +317,10 @@ export const operationsByTag = {
     shokuninModulesDefinitionsTransportListDefinitionsEndpoint,
     shokuninModulesDefinitionsTransportPublishDefinitionEndpoint,
     shokuninModulesEntitiesTransportCreateEntityEndpoint,
+    shokuninModulesEntitiesTransportGetCommandEndpoint,
     shokuninModulesEntitiesTransportGetEntityEndpoint,
     shokuninModulesEntitiesTransportGetEntityTransitionsEndpoint,
+    shokuninModulesEntitiesTransportSubmitCommandEndpoint,
     shokuninModulesWorkflowsTransportGetInstanceStatusEndpoint,
   },
 };

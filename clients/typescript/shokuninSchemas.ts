@@ -102,6 +102,27 @@ export type ShokuninModulesEntitiesTransportCreateEntityRequest = {
   data?: void;
 };
 
+export type ShokuninModulesEntitiesTransportCommandResponse = {
+  commandId?: string;
+  entityId?: string;
+  event?: string;
+  status?: string;
+  detail?: string | null;
+  /**
+   * @format date-time
+   */
+  createdUtc?: string;
+  /**
+   * @format date-time
+   */
+  resolvedUtc?: string | null;
+};
+
+export type ShokuninModulesEntitiesTransportGetCommandRequest = Record<
+  string,
+  never
+>;
+
 export type ShokuninModulesEntitiesTransportGetEntityRequest = Record<
   string,
   never
@@ -121,6 +142,12 @@ export type ShokuninModulesEntitiesTransportTransitionResponse = {
    * @format date-time
    */
   at?: string;
+};
+
+export type ShokuninModulesEntitiesTransportSubmitCommandRequest = {
+  commandId?: string;
+  event?: string;
+  payload?: void | null;
 };
 
 export type ShokuninModulesWorkflowsTransportInstanceStatusResponse = {

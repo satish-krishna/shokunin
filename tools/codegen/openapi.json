@@ -229,6 +229,36 @@
         }
       }
     },
+    "/v1/commands/{id}": {
+      "get": {
+        "tags": [
+          "V1"
+        ],
+        "operationId": "ShokuninModulesEntitiesTransportGetCommandEndpoint",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShokuninModulesEntitiesTransportCommandResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/entities/{id}": {
       "get": {
         "tags": [
@@ -285,6 +315,49 @@
                   "items": {
                     "$ref": "#/components/schemas/ShokuninModulesEntitiesTransportTransitionResponse"
                   }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/entities/{id}/commands": {
+      "post": {
+        "tags": [
+          "V1"
+        ],
+        "operationId": "ShokuninModulesEntitiesTransportSubmitCommandEndpoint",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "x-name": "SubmitCommandRequest",
+          "description": "",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShokuninModulesEntitiesTransportSubmitCommandRequest"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShokuninModulesEntitiesTransportCommandResponse"
                 }
               }
             }
@@ -502,6 +575,41 @@
           "data": {}
         }
       },
+      "ShokuninModulesEntitiesTransportCommandResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "commandId": {
+            "type": "string"
+          },
+          "entityId": {
+            "type": "string"
+          },
+          "event": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "resolvedUtc": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        }
+      },
+      "ShokuninModulesEntitiesTransportGetCommandRequest": {
+        "type": "object",
+        "additionalProperties": false
+      },
       "ShokuninModulesEntitiesTransportGetEntityRequest": {
         "type": "object",
         "additionalProperties": false
@@ -534,6 +642,21 @@
           "at": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "ShokuninModulesEntitiesTransportSubmitCommandRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "commandId": {
+            "type": "string"
+          },
+          "event": {
+            "type": "string"
+          },
+          "payload": {
+            "nullable": true
           }
         }
       },
