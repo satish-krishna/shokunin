@@ -38,10 +38,10 @@ namespace Shokunin.Statecharts.Durable.Tests;
 /// <para>
 /// The fixture's own <c>deploy</c> deadline is deliberately long ("00:02:00", see
 /// <c>feature.statechart.json</c>'s own comment-equivalent reasoning in <c>DispatcherLifecycleTests</c>)
-/// so it never races that OTHER suite's full-lifecycle walk. This test overrides it, on its own
-/// freshly-loaded <see cref="StatechartDefinition"/> instance only, to a short "00:00:02" so the race
-/// settles fast -- loader output is a plain mutable object graph (Task 1 parity), and each test here
-/// loads its own copy, so this mutation cannot leak into any other test.
+/// so it never races that OTHER suite's full-lifecycle walk. This test overrides it, in its own
+/// in-memory copy of the definition TEXT only, to a short "00:00:02" so the race settles fast -- the
+/// catalog compiles from that text, and each test here reads its own copy of the fixture file, so the
+/// override cannot leak into any other test or back onto disk.
 /// </para>
 /// </remarks>
 public class EscalationRaceTests : IClassFixture<PostgresFixture>
@@ -94,16 +94,14 @@ public class EscalationRaceTests : IClassFixture<PostgresFixture>
     }
 
     private static ServiceProvider BuildHost(
-        string connectionString, StatechartDefinition def, IPathBinder binder, bool decisionFirst)
+        string connectionString, string json, IPathBinder binder, bool decisionFirst)
     {
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddPostgresPersistence(connectionString, pollInterval: TimeSpan.FromMilliseconds(250));
 
-        services.AddSingleton(def);
+        services.AddSingleton(TestCatalog.Over(json));
         services.AddSingleton(binder);
-        services.AddSingleton(new TransitionResolver(binder));
-        services.AddSingleton(new DataSchemaValidator(def.DataSchema));
         services.AddSingleton<Func<DateTimeOffset>>(() => DateTimeOffset.UtcNow);
         // This test does not test lock DISTRIBUTION -- an in-process lock double is enough (avoids
         // spinning a Redis container for an incidental dispatcher test). Real Redis coverage lives in
@@ -130,15 +128,13 @@ public class EscalationRaceTests : IClassFixture<PostgresFixture>
     {
         var connectionString = TestDb.NewIsolatedConnectionString(_fixture.ConnectionString);
 
-        var loader = new StatechartLoader();
         var json = File.ReadAllText(Path.Combine("fixtures", "feature.statechart.json"));
-        var def = loader.Load(json);
         // Short deadline for THIS test only (see class remarks) -- does not touch the shared fixture
-        // file or any other test's own loaded StatechartDefinition instance.
-        def.States["deploy"].Deadline!.After = "00:00:02";
+        // file or any other test's own copy of the definition text.
+        json = TestCatalog.WithDeadlineAfter(json, "deploy", "00:00:02");
         var binder = new BinderRegistry().Resolve("jmespath");
 
-        using var provider = BuildHost(connectionString, def, binder, decisionFirst);
+        using var provider = BuildHost(connectionString, json, binder, decisionFirst);
 
         using (var schemaScope = provider.CreateScope())
         {
@@ -158,7 +154,7 @@ public class EscalationRaceTests : IClassFixture<PostgresFixture>
         host.Start();
         try
         {
-            await dispatcher.Create("f1", new JObject { ["title"] = "Some feature", ["riskLevel"] = "low" });
+            await dispatcher.Create("f1", TestCatalog.DefinitionId, TestCatalog.Version, new JObject { ["title"] = "Some feature", ["riskLevel"] = "low" });
 
             // plan -> build (ControlledActivityLauncher immediately fires build.succeeded) ->
             // deploy (arms the escalation timer + bridge; ControlledActivityLauncher either fires

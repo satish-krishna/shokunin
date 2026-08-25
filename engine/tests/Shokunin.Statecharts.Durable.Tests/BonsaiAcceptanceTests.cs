@@ -140,7 +140,7 @@ public class BonsaiAcceptanceTests : IClassFixture<PostgresFixture>
     /// <see cref="IFlurlClient"/> singleton <see cref="HttpCallStep"/> resolves.
     /// </summary>
     private static ServiceProvider BuildFullSpineHost(
-        string connectionString, StatechartDefinition def, IPathBinder binder, IFlurlClient flurlClient)
+        string connectionString, string json, IPathBinder binder, IFlurlClient flurlClient)
     {
         var services = new ServiceCollection();
         services.AddLogging();
@@ -163,10 +163,8 @@ public class BonsaiAcceptanceTests : IClassFixture<PostgresFixture>
         services.AddTransient<EmitOutcomeStep>();
 
         // Statechart durable plumbing.
-        services.AddSingleton(def);
+        services.AddSingleton(TestCatalog.Over(json));
         services.AddSingleton(binder);
-        services.AddSingleton(new TransitionResolver(binder));
-        services.AddSingleton(new DataSchemaValidator(def.DataSchema));
         services.AddSingleton<Func<DateTimeOffset>>(() => DateTimeOffset.UtcNow);
 
         // The REAL launcher -- starts each activity as its own durable workflow-core instance.
@@ -215,8 +213,7 @@ public class BonsaiAcceptanceTests : IClassFixture<PostgresFixture>
     {
         var connectionString = TestDb.NewIsolatedConnectionString(_fixture.ConnectionString);
 
-        var statechartLoader = new StatechartLoader();
-        var def = statechartLoader.Load(File.ReadAllText(Path.Combine("fixtures", "bonsai.statechart.json")));
+        var json = File.ReadAllText(Path.Combine("fixtures", "bonsai.statechart.json"));
         var binder = new BinderRegistry().Resolve("jmespath");
 
         // The shared, singleton queue: the first assess-wf launch dequeues "pending", the second
@@ -224,7 +221,7 @@ public class BonsaiAcceptanceTests : IClassFixture<PostgresFixture>
         var handler = new QueueHandler("{\"status\":\"pending\"}", "{\"status\":\"ready\"}");
         var flurlClient = new FlurlClient(new HttpClient(handler));
 
-        using var provider = BuildFullSpineHost(connectionString, def, binder, flurlClient);
+        using var provider = BuildFullSpineHost(connectionString, json, binder, flurlClient);
 
         using (var schemaScope = provider.CreateScope())
         {
@@ -254,7 +251,7 @@ public class BonsaiAcceptanceTests : IClassFixture<PostgresFixture>
         try
         {
             // Create: sits in 'seedling' (no activity) waiting on the human "planted" event.
-            await dispatcher.Create("b1", new JObject { ["cultivar"] = "juniper" });
+            await dispatcher.Create("b1", TestCatalog.DefinitionId, TestCatalog.Version, new JObject { ["cultivar"] = "juniper" });
 
             using (var seedCheckScope = provider.CreateScope())
             {

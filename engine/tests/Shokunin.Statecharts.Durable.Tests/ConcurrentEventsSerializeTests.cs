@@ -166,16 +166,14 @@ public class ConcurrentEventsSerializeTests : IClassFixture<PostgresFixture>
     // ------------------------------------------------------------------------------------------
 
     private static ServiceProvider BuildHost(
-        string connectionString, StatechartDefinition def, IPathBinder binder, RacingGate gate)
+        string connectionString, string json, IPathBinder binder, RacingGate gate)
     {
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddPostgresPersistence(connectionString, pollInterval: TimeSpan.FromMilliseconds(250));
 
-        services.AddSingleton(def);
+        services.AddSingleton(TestCatalog.Over(json));
         services.AddSingleton(binder);
-        services.AddSingleton(new TransitionResolver(binder));
-        services.AddSingleton(new DataSchemaValidator(def.DataSchema));
         services.AddSingleton<Func<DateTimeOffset>>(() => DateTimeOffset.UtcNow);
         services.AddSingleton<IActivityLauncher, NoOpActivityLauncher>();
 
@@ -204,13 +202,11 @@ public class ConcurrentEventsSerializeTests : IClassFixture<PostgresFixture>
     {
         var connectionString = TestDb.NewIsolatedConnectionString(_fixture.ConnectionString);
 
-        var loader = new StatechartLoader();
         var json = File.ReadAllText(Path.Combine("fixtures", "feature.statechart.json"));
-        var def = loader.Load(json);
         var binder = new BinderRegistry().Resolve("jmespath");
 
         var gate = new RacingGate("f1");
-        using var provider = BuildHost(connectionString, def, binder, gate);
+        using var provider = BuildHost(connectionString, json, binder, gate);
 
         using (var schemaScope = provider.CreateScope())
         {

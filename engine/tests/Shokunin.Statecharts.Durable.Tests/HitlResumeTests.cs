@@ -46,16 +46,14 @@ public class HitlResumeTests : IClassFixture<PostgresFixture>
         public Task Launch(string activityId, EntityInstance entity) => Task.CompletedTask;
     }
 
-    private static ServiceProvider BuildHost(string connectionString, StatechartDefinition def, IPathBinder binder)
+    private static ServiceProvider BuildHost(string connectionString, string json, IPathBinder binder)
     {
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddPostgresPersistence(connectionString, pollInterval: TimeSpan.FromMilliseconds(250));
 
-        services.AddSingleton(def);
+        services.AddSingleton(TestCatalog.Over(json));
         services.AddSingleton(binder);
-        services.AddSingleton(new TransitionResolver(binder));
-        services.AddSingleton(new DataSchemaValidator(def.DataSchema));
         services.AddSingleton<Func<DateTimeOffset>>(() => DateTimeOffset.UtcNow);
         services.AddSingleton<IActivityLauncher, NoopActivityLauncher>();
         // This test does not test lock DISTRIBUTION -- an in-process lock double is enough (avoids
@@ -77,15 +75,13 @@ public class HitlResumeTests : IClassFixture<PostgresFixture>
     {
         var connectionString = TestDb.NewIsolatedConnectionString(_fixture.ConnectionString);
 
-        var loader = new StatechartLoader();
         var json = File.ReadAllText(Path.Combine("fixtures", "feature.statechart.json"));
-        var def = loader.Load(json);
         var binder = new BinderRegistry().Resolve("jmespath");
 
         // --- host1: create the entity. "plan" has no activity, so Create's single write parks it
         // directly at WaitingOnHuman -- there is no transition workflow in flight to crash or
         // recover, just a durable row. ---
-        var provider1 = BuildHost(connectionString, def, binder);
+        var provider1 = BuildHost(connectionString, json, binder);
 
         using (var schemaScope = provider1.CreateScope())
         {
@@ -102,7 +98,7 @@ public class HitlResumeTests : IClassFixture<PostgresFixture>
 
         host1.Start();
 
-        await dispatcher1.Create("f1", new JObject { ["title"] = "SSO login", ["riskLevel"] = "high" });
+        await dispatcher1.Create("f1", TestCatalog.DefinitionId, TestCatalog.Version, new JObject { ["title"] = "SSO login", ["riskLevel"] = "high" });
 
         using (var checkScope = provider1.CreateScope())
         {
@@ -124,7 +120,7 @@ public class HitlResumeTests : IClassFixture<PostgresFixture>
         // --- host2: a FRESH host/DI-container on the SAME Postgres database. Dispatching the human's
         // decision event starts a brand-new TransitionWorkflow instance -- there was nothing parked
         // to "wake up"; the entity row is all the durability there is. ---
-        using var provider2 = BuildHost(connectionString, def, binder);
+        using var provider2 = BuildHost(connectionString, json, binder);
 
         var host2 = provider2.GetRequiredService<IWorkflowHost>();
         var registry2 = provider2.GetRequiredService<IWorkflowRegistry>();

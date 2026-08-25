@@ -41,11 +41,13 @@ namespace Shokunin.Statecharts.Durable.Tests;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>Forcing the delay deterministically.</b> <see cref="StaleReadGate"/> blocks exactly the SECOND
-/// <see cref="IEntityStore.Load"/> call for the racing entity id (the first call is the first
-/// transition's own <see cref="ApplyTransitionStep"/>, uncontested; the second is that SAME
-/// transition's <see cref="EnterStateStep"/>) until the test releases it -- every other Load call
-/// (the second transition's own two Loads) passes straight through unaffected. This is a different
+/// <b>Forcing the delay deterministically.</b> <see cref="StaleReadGate"/> blocks exactly ONE
+/// <see cref="IEntityStore.Load"/> call for the racing entity id -- the first transition's own
+/// <see cref="EnterStateStep"/> load -- until the test releases it, while every other Load call
+/// passes straight through unaffected. Which ordinal that is depends on how the test drives the
+/// transition, so each test states its own: 2 for the RED test (<see cref="ApplyTransitionStep"/>'s
+/// load, then <see cref="EnterStateStep"/>'s), 3 for the GREEN test, which adds
+/// <see cref="StatechartDispatcher.Dispatch"/>'s own one load of the entity ahead of both. This is a different
 /// device than <c>ConcurrentEventsSerializeTests</c>' <c>RacingGate</c>, which holds its first two
 /// Load calls AFTER their reads so both observe the SAME starting <c>seq</c>: here there is no write
 /// race at all, only a staleness window between two of ONE transition's own steps, so this gate blocks
@@ -107,9 +109,14 @@ public class StaleEnterStateReadTests : IClassFixture<PostgresFixture>
     }
 
     /// <summary>
-    /// Blocks exactly the SECOND <see cref="IEntityStore.Load"/> call for the racing entity id (a
-    /// synchronous, thread-blocking wait) until <see cref="Release"/> is called. Every other call (the
-    /// first, and the third/fourth from a second, independent transition) passes straight through.
+    /// Blocks exactly the <paramref name="blockAtCall"/>-th <see cref="IEntityStore.Load"/> call for
+    /// the racing entity id (a synchronous, thread-blocking wait) until <see cref="Release"/> is
+    /// called. Every other call passes straight through. The target is always the FIRST transition's
+    /// <see cref="EnterStateStep"/> load, but its ordinal differs by test: the RED test drives
+    /// <c>host.StartWorkflow</c> directly, so that load is the 2nd (after that transition's own
+    /// <see cref="ApplyTransitionStep"/> load); the GREEN test goes through
+    /// <see cref="StatechartDispatcher.Dispatch"/>, which since the slice 2 catalog rewire loads the
+    /// entity once itself to read its <c>EntityType</c> for the lock key, making it the 3rd.
     /// </summary>
     /// <remarks>
     /// <b>This gate blocks BEFORE the read, and must.</b> That is the opposite placement from
@@ -121,7 +128,7 @@ public class StaleEnterStateReadTests : IClassFixture<PostgresFixture>
     /// be issued after <see cref="Release"/>, not before it. Moving this call after the read would have
     /// the parked step observe the still-current state and destroy what both tests prove.
     /// </remarks>
-    private sealed class StaleReadGate(string entityId)
+    private sealed class StaleReadGate(string entityId, int blockAtCall)
     {
         /// <summary>
         /// The park budget. It must OUTLAST everything the test does between the park and
@@ -133,7 +140,7 @@ public class StaleEnterStateReadTests : IClassFixture<PostgresFixture>
 
         private int _count;
         private int _timedOut;
-        private readonly TaskCompletionSource _blockedAtSecondCall =
+        private readonly TaskCompletionSource _blockedAtTargetCall =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly TaskCompletionSource _released =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -147,9 +154,9 @@ public class StaleEnterStateReadTests : IClassFixture<PostgresFixture>
         public void MaybeBlock(string id)
         {
             if (id != entityId) return;
-            if (Interlocked.Increment(ref _count) == 2)
+            if (Interlocked.Increment(ref _count) == blockAtCall)
             {
-                _blockedAtSecondCall.TrySetResult();
+                _blockedAtTargetCall.TrySetResult();
                 if (!_released.Task.Wait(ParkBudget))
                 {
                     Interlocked.Exchange(ref _timedOut, 1);
@@ -157,10 +164,10 @@ public class StaleEnterStateReadTests : IClassFixture<PostgresFixture>
             }
         }
 
-        /// <summary>Completes once the second Load call has arrived and is parked -- the signal the
+        /// <summary>Completes once the targeted Load call has arrived and is parked -- the signal the
         /// test waits on before it is safe to drive the second transition (or, in the GREEN test,
         /// before it is safe to assert the second dispatch is genuinely blocked at the lock).</summary>
-        public Task WaitUntilBlocked() => _blockedAtSecondCall.Task;
+        public Task WaitUntilBlocked() => _blockedAtTargetCall.Task;
 
         public void Release() => _released.TrySetResult();
     }
@@ -191,17 +198,15 @@ public class StaleEnterStateReadTests : IClassFixture<PostgresFixture>
     // ------------------------------------------------------------------------------------------
 
     private static ServiceProvider BuildHost(
-        string connectionString, StatechartDefinition def, IPathBinder binder,
+        string connectionString, string json, IPathBinder binder,
         StaleReadGate gate, bool wireDispatcher)
     {
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddPostgresPersistence(connectionString, pollInterval: TimeSpan.FromMilliseconds(250));
 
-        services.AddSingleton(def);
+        services.AddSingleton(TestCatalog.Over(json));
         services.AddSingleton(binder);
-        services.AddSingleton(new TransitionResolver(binder));
-        services.AddSingleton(new DataSchemaValidator(def.DataSchema));
         services.AddSingleton<Func<DateTimeOffset>>(() => DateTimeOffset.UtcNow);
         services.AddSingleton<IActivityLauncher, MarkerActivityLauncher>();
 
@@ -238,13 +243,12 @@ public class StaleEnterStateReadTests : IClassFixture<PostgresFixture>
     {
         var connectionString = TestDb.NewIsolatedConnectionString(_fixture.ConnectionString);
 
-        var loader = new StatechartLoader();
         var json = File.ReadAllText(Path.Combine("fixtures", "feature.statechart.json"));
-        var def = loader.Load(json);
         var binder = new BinderRegistry().Resolve("jmespath");
 
-        var gate = new StaleReadGate("f1");
-        using var provider = BuildHost(connectionString, def, binder, gate, wireDispatcher: false);
+        // 2: ApplyTransitionStep's load, then the EnterStateStep load this test parks.
+        var gate = new StaleReadGate("f1", blockAtCall: 2);
+        using var provider = BuildHost(connectionString, json, binder, gate, wireDispatcher: false);
 
         using (var schemaScope = provider.CreateScope())
         {
@@ -358,14 +362,14 @@ public class StaleEnterStateReadTests : IClassFixture<PostgresFixture>
     {
         var connectionString = TestDb.NewIsolatedConnectionString(_fixture.ConnectionString);
 
-        var loader = new StatechartLoader();
         var json = File.ReadAllText(Path.Combine("fixtures", "feature.statechart.json"));
-        var def = loader.Load(json);
         var binder = new BinderRegistry().Resolve("jmespath");
 
-        var gate = new StaleReadGate("f1");
+        // 3, not 2: Dispatch loads the entity once itself (for the lock key's entityType) before the
+        // transition's own ApplyTransitionStep and EnterStateStep loads.
+        var gate = new StaleReadGate("f1", blockAtCall: 3);
         using var provider = BuildHost(
-            connectionString, def, binder, gate, wireDispatcher: true);
+            connectionString, json, binder, gate, wireDispatcher: true);
 
         using (var schemaScope = provider.CreateScope())
         {
@@ -383,7 +387,7 @@ public class StaleEnterStateReadTests : IClassFixture<PostgresFixture>
         host.Start();
         try
         {
-            await dispatcher.Create("f1", new JObject { ["title"] = "Some feature", ["riskLevel"] = "high" });
+            await dispatcher.Create("f1", TestCatalog.DefinitionId, TestCatalog.Version, new JObject { ["title"] = "Some feature", ["riskLevel"] = "high" });
 
             // Dispatch 1 (plan -> build): un-awaited -- it acquires the per-entity lock, runs
             // ApplyTransitionStep, then EnterStateStep's Load call parks on the SAME gate as the RED

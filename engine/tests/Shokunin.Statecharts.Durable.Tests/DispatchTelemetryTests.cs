@@ -46,16 +46,14 @@ public class DispatchTelemetryTests : IClassFixture<PostgresFixture>
                          && (string?)a.GetTagItem("statechart.entity_id") == id)
              .Should().ContainSingle().Subject;
 
-    private static ServiceProvider BuildHost(string connectionString, StatechartDefinition def, IPathBinder binder)
+    private static ServiceProvider BuildHost(string connectionString, string json, IPathBinder binder)
     {
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddPostgresPersistence(connectionString, pollInterval: TimeSpan.FromMilliseconds(250));
 
-        services.AddSingleton(def);
+        services.AddSingleton(TestCatalog.Over(json));
         services.AddSingleton(binder);
-        services.AddSingleton(new TransitionResolver(binder));
-        services.AddSingleton(new DataSchemaValidator(def.DataSchema));
         services.AddSingleton<Func<DateTimeOffset>>(() => DateTimeOffset.UtcNow);
         services.AddSingleton<IActivityLauncher, NoopActivityLauncher>();
         services.AddSingleton<IEntityLock, InMemoryEntityLock>();
@@ -72,12 +70,10 @@ public class DispatchTelemetryTests : IClassFixture<PostgresFixture>
     {
         var connectionString = TestDb.NewIsolatedConnectionString(_fixture.ConnectionString);
 
-        var loader = new StatechartLoader();
         var json = File.ReadAllText(Path.Combine("fixtures", "feature.statechart.json"));
-        var def = loader.Load(json);
         var binder = new BinderRegistry().Resolve("jmespath");
 
-        using var provider = BuildHost(connectionString, def, binder);
+        using var provider = BuildHost(connectionString, json, binder);
 
         using (var schemaScope = provider.CreateScope())
         {
@@ -139,12 +135,10 @@ public class DispatchTelemetryTests : IClassFixture<PostgresFixture>
     {
         var connectionString = TestDb.NewIsolatedConnectionString(_fixture.ConnectionString);
 
-        var loader = new StatechartLoader();
         var json = File.ReadAllText(Path.Combine("fixtures", "feature.statechart.json"));
-        var def = loader.Load(json);
         var binder = new BinderRegistry().Resolve("jmespath");
 
-        using var provider = BuildHost(connectionString, def, binder);
+        using var provider = BuildHost(connectionString, json, binder);
 
         using (var schemaScope = provider.CreateScope())
         {
@@ -208,12 +202,10 @@ public class DispatchTelemetryTests : IClassFixture<PostgresFixture>
     {
         var connectionString = TestDb.NewIsolatedConnectionString(_fixture.ConnectionString);
 
-        var loader = new StatechartLoader();
         var json = File.ReadAllText(Path.Combine("fixtures", "feature.statechart.json"));
-        var def = loader.Load(json);
         var binder = new BinderRegistry().Resolve("jmespath");
 
-        using var provider = BuildHost(connectionString, def, binder);
+        using var provider = BuildHost(connectionString, json, binder);
 
         using (var schemaScope = provider.CreateScope())
         {
@@ -239,11 +231,13 @@ public class DispatchTelemetryTests : IClassFixture<PostgresFixture>
         host.Start();
         try
         {
-            // No entity seeded: ApplyTransitionStep.Load returns null and the step throws, so the
-            // TransitionWorkflow terminates (ErrorBehavior=Terminate). A dispatch that blew up must
-            // NOT be indistinguishable from one that never set an outcome.
-            await dispatcher.Dispatch("ghost", new StateEvent("prd.approved", By: "user:pm"));
+            // No entity seeded. Since the catalog rewire (slice 2 Task 4) Dispatch loads the entity
+            // itself -- it needs the entity's own entityType for the lock key and the span tag -- so an
+            // unknown id fails here rather than inside a started TransitionWorkflow. Either way, a
+            // dispatch that blew up must NOT be indistinguishable from one that never set an outcome.
+            var act = async () => await dispatcher.Dispatch("ghost", new StateEvent("prd.approved", By: "user:pm"));
 
+            await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*ghost*");
             DispatchSpanFor(captured, "ghost").GetTagItem("statechart.outcome").Should().Be("error");
         }
         finally

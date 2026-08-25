@@ -48,16 +48,14 @@ public class EscalationTelemetryTests : IClassFixture<PostgresFixture>
     }
 
     private static ServiceProvider BuildHost(
-        string connectionString, StatechartDefinition def, IPathBinder binder, CapturingLoggerProvider logs)
+        string connectionString, string json, IPathBinder binder, CapturingLoggerProvider logs)
     {
         var services = new ServiceCollection();
         services.AddLogging(b => b.AddProvider(logs));
         services.AddPostgresPersistence(connectionString, pollInterval: TimeSpan.FromMilliseconds(250));
 
-        services.AddSingleton(def);
+        services.AddSingleton(TestCatalog.Over(json));
         services.AddSingleton(binder);
-        services.AddSingleton(new TransitionResolver(binder));
-        services.AddSingleton(new DataSchemaValidator(def.DataSchema));
         services.AddSingleton<Func<DateTimeOffset>>(() => DateTimeOffset.UtcNow);
         services.AddSingleton<IEntityLock, InMemoryEntityLock>();
         services.AddSingleton<IStatechartDispatcher, StatechartDispatcher>();
@@ -76,19 +74,18 @@ public class EscalationTelemetryTests : IClassFixture<PostgresFixture>
     {
         var connectionString = TestDb.NewIsolatedConnectionString(_fixture.ConnectionString);
 
-        var loader = new StatechartLoader();
         var json = System.IO.File.ReadAllText(System.IO.Path.Combine("fixtures", "feature.statechart.json"));
-        var def = loader.Load(json);
         // Scaled with the completion waits below, deliberately. This deadline is a GUARD, not a
         // timing the scenario measures: it is picked to sit beyond the test's patience so it never
         // fires. The waits below are TestTimeouts.ToFinish-scaled, so leaving this fixed would
         // invert the margin on a slow runner -- a 10s wait becomes 30s while the guard stays 20s,
         // and the deadline fires inside a test that asserts it does not.
-        def.States["deploy"].Deadline!.After = TestTimeouts.ToFinish(TimeSpan.FromSeconds(20)).ToString("c");
+        json = TestCatalog.WithDeadlineAfter(
+            json, "deploy", TestTimeouts.ToFinish(TimeSpan.FromSeconds(20)).ToString("c"));
         var binder = new BinderRegistry().Resolve("jmespath");
 
         var logs = new CapturingLoggerProvider();
-        using var provider = BuildHost(connectionString, def, binder, logs);
+        using var provider = BuildHost(connectionString, json, binder, logs);
 
         using (var schemaScope = provider.CreateScope())
         {
@@ -117,7 +114,7 @@ public class EscalationTelemetryTests : IClassFixture<PostgresFixture>
         host.Start();
         try
         {
-            await dispatcher.Create("f1", new JObject { ["title"] = "Some feature", ["riskLevel"] = "low" });
+            await dispatcher.Create("f1", TestCatalog.DefinitionId, TestCatalog.Version, new JObject { ["title"] = "Some feature", ["riskLevel"] = "low" });
             await dispatcher.Dispatch("f1", new StateEvent("prd.approved", By: "user:pm"));
 
             // plan -> build -> deploy: entering deploy arms the escalation timer+bridge.

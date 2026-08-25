@@ -101,17 +101,15 @@ public class OffStackDispatchInvariantTests : IClassFixture<PostgresFixture>
     }
 
     private static ServiceProvider BuildHost(
-        string connectionString, StatechartDefinition def, IPathBinder binder,
+        string connectionString, string json, IPathBinder binder,
         Action<IServiceCollection> registerLauncher)
     {
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddPostgresPersistence(connectionString, pollInterval: TimeSpan.FromMilliseconds(250));
 
-        services.AddSingleton(def);
+        services.AddSingleton(TestCatalog.Over(json));
         services.AddSingleton(binder);
-        services.AddSingleton(new TransitionResolver(binder));
-        services.AddSingleton(new DataSchemaValidator(def.DataSchema));
         services.AddSingleton<Func<DateTimeOffset>>(() => DateTimeOffset.UtcNow);
         registerLauncher(services);
 
@@ -130,20 +128,20 @@ public class OffStackDispatchInvariantTests : IClassFixture<PostgresFixture>
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
     }
 
-    private static StatechartDefinition LoadDefinition() =>
-        new StatechartLoader().Load(File.ReadAllText(Path.Combine("fixtures", "feature.statechart.json")));
+    private static string LoadJson() =>
+        File.ReadAllText(Path.Combine("fixtures", "feature.statechart.json"));
 
     [Fact]
     public async Task On_stack_activity_completion_dispatch_self_deadlocks_the_entity_lock()
     {
         var connectionString = TestDb.NewIsolatedConnectionString(_fixture.ConnectionString);
-        var def = LoadDefinition();
+        var json = LoadJson();
         var binder = new BinderRegistry().Resolve("jmespath");
 
         // DELIBERATELY not `using`: provider/host are abandoned at the end of this test -- see the
         // class remarks for why (mirrors TransitionCrashRecoveryTests' abandoned host1).
         var provider = BuildHost(
-            connectionString, def, binder,
+            connectionString, json, binder,
             s => s.AddSingleton<IActivityLauncher, OnStackActivityLauncher>());
 
         using (var schemaScope = provider.CreateScope())
@@ -197,11 +195,11 @@ public class OffStackDispatchInvariantTests : IClassFixture<PostgresFixture>
     public async Task Off_stack_activity_completion_dispatch_advances_past_the_launching_state()
     {
         var connectionString = TestDb.NewIsolatedConnectionString(_fixture.ConnectionString);
-        var def = LoadDefinition();
+        var json = LoadJson();
         var binder = new BinderRegistry().Resolve("jmespath");
 
         using var provider = BuildHost(
-            connectionString, def, binder,
+            connectionString, json, binder,
             s => s.AddSingleton<IActivityLauncher, OffStackActivityLauncher>());
 
         using (var schemaScope = provider.CreateScope())
