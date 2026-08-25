@@ -16,7 +16,17 @@ Opening that door is not simply another endpoint, because of two facts the roadm
 
 ## What is being built
 
-`POST /v1/entities/{id}/events` accepts one event for one entity, records it durably against a client-supplied command id, dispatches it, and answers `202 Accepted` with a `Location` of `/v1/commands/{commandId}`. `GET /v1/commands/{id}` reads that record back.
+`POST /v1/entities/{id}/commands` accepts one event for one entity, records it durably against a client-supplied command id, dispatches it, and answers `202 Accepted` with a `Location` of `/v1/commands/{commandId}`. `GET /v1/commands/{id}` reads that record back.
+
+### One noun for the resource
+
+The route is `commands`, not `events`, and this deviates deliberately from ROADMAP.md's original `POST /v1/entities/{id}/events` — that sentence named the route after `events` and the readback after `commands`, which is two nouns for one interaction and was an inconsistency rather than a distinction.
+
+There are genuinely two things here, and only one of them is a resource. The EVENT is `prd.approved`: the engine's word, used everywhere as `StateEvent`, `eventType`, `TransitionRecord.Event`, and ADR-0024's `event_type` tag. It is a value inside a request, not something addressable. The COMMAND is the attempt to apply that event, carrying a client-supplied id, a fingerprint, and an outcome. That is what is durable and what has a URL.
+
+So a caller creates a command on an entity, the command names an event, and the command is addressable — while the engine's `event` vocabulary survives untouched where it belongs, in the request body and the transition log.
+
+Rejected: naming the readback resource `events` instead, to match the original route. The status vocabulary is what rules it out — it would produce an EVENT whose status is `dropped_unhandled`. An event that was dropped was never an event; it was a request that got refused. Naming the receipt after the thing it may have failed to deliver is exactly the conflation this section exists to remove.
 
 ### The wire contract
 
@@ -154,7 +164,7 @@ A command id is a route segment and a Postgres column, so it inherits both hazar
 ```mermaid
 sequenceDiagram
     participant C as Client
-    participant E as POST /v1/entities/{id}/events
+    participant E as POST /v1/entities/{id}/commands
     participant S as ICommandStore
     participant D as IStatechartDispatcher
     C->>E: commandId, event type, payload
