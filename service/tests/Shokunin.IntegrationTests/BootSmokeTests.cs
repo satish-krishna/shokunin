@@ -1,3 +1,4 @@
+using System;
 using System.Net;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -120,6 +121,7 @@ public class BootSmokeTests
 
             factory.Services.GetRequiredService<IStatechartDispatcher>().Should().NotBeNull();
             factory.Services.GetRequiredService<StatechartCatalog>().Should().NotBeNull();
+            AssertStatechartWorkflowsRegistered(factory.Services);
         }
         finally
         {
@@ -138,10 +140,30 @@ public class BootSmokeTests
 
             factory.Services.GetRequiredService<IStatechartDispatcher>().Should().NotBeNull();
             factory.Services.GetRequiredService<StatechartCatalog>().Should().NotBeNull();
+            AssertStatechartWorkflowsRegistered(factory.Services);
         }
         finally
         {
             await factory.DisposeAsync();
         }
+    }
+
+    /// <summary>
+    /// All three hand-built statechart workflow definitions must be registered on a booted host.
+    /// The two escalation definitions are the ones a missing registration hides: EnterStateStep arms
+    /// them on entry to any deadline-bearing state, from inside an ErrorBehavior.Terminate step that
+    /// runs after the transition's write has already committed, so their absence is a silent stall
+    /// rather than a failed request.
+    /// </summary>
+    private static void AssertStatechartWorkflowsRegistered(IServiceProvider services)
+    {
+        var registry = services.GetRequiredService<IWorkflowRegistry>();
+
+        // GetDefinition(id, version) is workflow-core 3.14.0's only lookup on IWorkflowRegistry; it
+        // returns null for an unregistered id rather than throwing. Every one of these definitions
+        // is built with Version = 1.
+        registry.GetDefinition(TransitionWorkflow.Id, 1).Should().NotBeNull();
+        registry.GetDefinition(EscalationTimerWorkflow.Id, 1).Should().NotBeNull();
+        registry.GetDefinition(EscalationBridgeWorkflow.Id, 1).Should().NotBeNull();
     }
 }

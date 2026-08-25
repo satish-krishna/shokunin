@@ -67,10 +67,20 @@ internal sealed class WorkflowsInitializer(
             registry.RegisterWorkflow(loader.Load(entry.Text));
         }
 
-        // Hand-built, so it gets none of the loader's ValidateStepConstructible protection: an
+        // Hand-built, so they get none of the loader's ValidateStepConstructible protection: an
         // unregistered DI-dependent step here stalls the instance forever instead of throwing.
         // ApplyTransitionStep and EnterStateStep are registered explicitly at the composition root.
+        //
+        // All three are registered together, and the two escalation definitions are NOT optional.
+        // EnterStateStep arms the timer/bridge pair on entry to ANY deadline-bearing state, via
+        // IWorkflowHost.StartWorkflow, which throws for an unregistered definition id. That step is
+        // ErrorBehavior.Terminate and it runs AFTER ApplyTransitionStep has already committed its
+        // seq-fenced write, so a missing registration does not surface as a failed request: the
+        // entity moves into the deadline-bearing state, the arming throws, the transition workflow
+        // terminates, and the entity sits there with no timer armed and nothing to advance it.
         registry.RegisterWorkflow(TransitionWorkflow.Build());
+        registry.RegisterWorkflow(EscalationTimerWorkflow.Build());
+        registry.RegisterWorkflow(EscalationBridgeWorkflow.Build());
 
         host.OnStepError += enforcer.Handle;
         host.Start();

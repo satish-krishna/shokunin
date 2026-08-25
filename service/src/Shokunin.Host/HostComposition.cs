@@ -19,6 +19,7 @@ using Shokunin.SharedKernel;
 using Shokunin.Statecharts.Definition;
 using Shokunin.Statecharts.Durable;
 using Shokunin.Workflows.Binding;
+using Shokunin.Workflows.Steps;
 using Shokunin.Web;
 
 namespace Shokunin.Host;
@@ -144,6 +145,12 @@ public static class HostComposition
         services.AddSingleton<IStatechartDispatcher, StatechartDispatcher>();
         services.AddTransient<ApplyTransitionStep>();
         services.AddTransient<EnterStateStep>();
+
+        // The two escalation workflows' own DI-dependent steps. EnterStateStep arms that pair on entry
+        // to any deadline-bearing state, and they are hand-built too, so the same fail-silently trap
+        // applies to their steps as to the transition workflow's.
+        services.AddTransient<PublishEventStep>();
+        services.AddTransient<EscalationDispatchStep>();
         services.AddSingleton<IActivityLauncher, WorkflowActivityLauncher>();
         services.AddSingleton<ActivityOutcomeDispatcher>();
         services.AddSingleton<ActivityLifecycleSubscriber>();
