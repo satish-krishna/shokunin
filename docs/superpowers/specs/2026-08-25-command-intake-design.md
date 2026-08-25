@@ -136,8 +136,8 @@ public sealed record CommandRecord(
     long PreDispatchSeq,
     CommandStatus Status,
     string? Detail,
-    DateTimeOffset CreatedAt,
-    DateTimeOffset? ResolvedAt);
+    DateTime CreatedUtc,
+    DateTime? ResolvedUtc);
 
 public enum CommandStatus { Pending, Applied, DroppedUnhandled, DroppedStale, Error }
 
@@ -145,9 +145,11 @@ public interface ICommandStore
 {
     Task<CommandRecord?> Read(string commandId, CancellationToken ct);
     Task<Result<Unit>> Create(CommandRecord record, CancellationToken ct);
-    Task<Result<Unit>> Resolve(string commandId, CommandStatus status, string? detail, DateTimeOffset resolvedAt, CancellationToken ct);
+    Task<Result<Unit>> Resolve(string commandId, CommandStatus status, string? detail, DateTime resolvedUtc, CancellationToken ct);
 }
 ```
+
+**Correction, 2026-08-25 (Task 11):** this sketch originally named `DateTimeOffset CreatedAt`/`DateTimeOffset? ResolvedAt` and a `DateTimeOffset resolvedAt` parameter on `Resolve`. The implementation uses `DateTime` (UTC) throughout instead, matching the codebase's established UTC-`DateTime` convention elsewhere; the sketch above has been updated to match the code rather than left disagreeing with it. See ROADMAP.md's Slice 3 completion entry and ADR-0033.
 
 `Create` returns `Error.Conflict` for a duplicate command id, on both providers. It does NOT throw. This follows the module-port convention `IDefinitionStore` established — every expected failure is a modeled `Result`, and only the ENGINE port `IEntityStore` throws `ConcurrencyException`, because it predates that convention and serves a different layer. A module port that throws would force every caller into a try/catch the surrounding code does not use.
 
