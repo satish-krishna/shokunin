@@ -98,7 +98,7 @@ public sealed class StatechartDispatcher : IStatechartDispatcher
     /// (e.g. a detached <c>Task.Run</c>), never synchronously within a transition run, or it
     /// self-deadlocks against this same lock (see <c>OffStackDispatchInvariantTests</c>).
     /// </remarks>
-    public async Task Dispatch(string entityId, StateEvent evt)
+    public async Task<DispatchOutcome> Dispatch(string entityId, StateEvent evt)
     {
         // One root span per inbound event (ADR: one-trace-per-dispatch). Started BEFORE the entity
         // load and BEFORE the lock, so both a missing entity and lock-acquisition contention live
@@ -173,7 +173,7 @@ public sealed class StatechartDispatcher : IStatechartDispatcher
                 _logger.LogWarning(
                     "Epoch-gate dropped stale event {EventType} for entity {EntityId}: armedSeq={ArmedSeq}, currentSeq={CurrentSeq}.",
                     evt.Type, entityId, armedSeq, current?.Seq);
-                return; // dropped under the lock -- no transition
+                return DispatchOutcome.DroppedStale; // dropped under the lock -- no transition
             }
         }
 
@@ -215,6 +215,13 @@ public sealed class StatechartDispatcher : IStatechartDispatcher
             _logger.LogWarning(
                 "Transition for event {EventType} on entity {EntityId} terminated; the entity was not advanced by this event.",
                 evt.Type, entityId);
+            return DispatchOutcome.Error;
         }
+
+        // The step's own verdict, read back off the instance data the sync runner returned -- the same
+        // channel PostWriteSeq uses. A null here means ApplyTransitionStep never reached any of its
+        // exits, which the Terminated check above should already have caught; Error is the honest
+        // answer rather than a cheerful default.
+        return new StateEventInput((JObject)instance.Data).Outcome ?? DispatchOutcome.Error;
     }
 }

@@ -32,5 +32,11 @@ public interface IStatechartDispatcher
     /// write is only the concurrency backstop. A normal event (no <see cref="StateEvent.ArmedSeq"/>)
     /// is never epoch-gated.
     /// </summary>
-    Task Dispatch(string entityId, StateEvent evt);
+    /// <returns>
+    /// The verdict for this event (ADR-0024's outcome vocabulary). This is the value HTTP command
+    /// intake records; it is NOT a promise that downstream work finished. A launched activity and an
+    /// armed deadline both run off this stack after <see cref="DispatchOutcome.Transitioned"/> is
+    /// returned.
+    /// </returns>
+    Task<DispatchOutcome> Dispatch(string entityId, StateEvent evt);
 }
