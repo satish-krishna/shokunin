@@ -34,6 +34,12 @@ public sealed class EntityDocument
     [BsonElement("entityType")]
     public string EntityType { get; set; } = string.Empty;
 
+    [BsonElement("definitionId")]
+    public string DefinitionId { get; set; } = string.Empty;
+
+    [BsonElement("definitionVersion")]
+    public int DefinitionVersion { get; set; }
+
     [BsonElement("state")]
     public string State { get; set; } = string.Empty;
 

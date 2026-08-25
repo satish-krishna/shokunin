@@ -124,6 +124,8 @@ public class ActivityFailureMarkTests : IClassFixture<PostgresFixture>
         {
             Id = id,
             EntityType = "feature",
+            DefinitionId = "test-def",
+            DefinitionVersion = 1,
             State = state,
             Status = status,
             Data = new JObject { ["title"] = "Some feature", ["riskLevel"] = "high" },

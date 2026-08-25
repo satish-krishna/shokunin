@@ -33,6 +33,8 @@ public class StatechartDbContext(DbContextOptions<StatechartDbContext> options) 
             b.HasKey(e => e.Id);
             b.Property(e => e.Id).HasMaxLength(200).IsRequired();
             b.Property(e => e.EntityType).IsRequired();
+            b.Property(e => e.DefinitionId).HasMaxLength(200).IsRequired();
+            b.Property(e => e.DefinitionVersion).IsRequired();
             b.Property(e => e.State).IsRequired();
             b.Property(e => e.Data)
                 .HasConversion(new JObjectValueConverter())
@@ -64,6 +66,8 @@ public class EntityRow
 {
     public string Id { get; set; } = string.Empty;
     public string EntityType { get; set; } = string.Empty;
+    public string DefinitionId { get; set; } = string.Empty;
+    public int DefinitionVersion { get; set; }
     public string State { get; set; } = string.Empty;
     public EntityStatus Status { get; set; }
     public JObject Data { get; set; } = new();

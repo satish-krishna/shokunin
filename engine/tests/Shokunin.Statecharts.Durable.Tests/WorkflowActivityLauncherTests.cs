@@ -118,6 +118,8 @@ public class WorkflowActivityLauncherTests : IClassFixture<PostgresFixture>
             {
                 Id = "f1",
                 EntityType = "feature",
+                DefinitionId = "test-def",
+                DefinitionVersion = 1,
                 State = "build",
                 Status = EntityStatus.InProgress,
                 Data = new JObject { ["title"] = "x" },

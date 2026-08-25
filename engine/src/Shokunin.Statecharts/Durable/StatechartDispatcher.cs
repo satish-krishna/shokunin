@@ -73,10 +73,18 @@ public sealed class StatechartDispatcher : IStatechartDispatcher
                    : state.Activity is null ? EntityStatus.WaitingOnHuman
                    : EntityStatus.InProgress;
 
+        // DefinitionId/DefinitionVersion have no catalog to read from at this call site yet -- Task 4
+        // (ADR-0031, slice 2) changes IStatechartDispatcher.Create's signature to accept the real
+        // catalog id/version and thread them through here. EntityType stands in as a placeholder id,
+        // and 1 as a placeholder version -- deliberately NOT _def.Version, which is the statechart
+        // document's own internal version field and is never the catalog-assigned DefinitionVersion
+        // (see EntityInstance.DefinitionVersion's own remarks).
         var entity = new EntityInstance
         {
             Id = id,
             EntityType = _def.EntityType,
+            DefinitionId = _def.EntityType,
+            DefinitionVersion = 1,
             State = _def.Initial,
             Status = status,
             Data = data,

@@ -160,6 +160,8 @@ public class OffStackDispatchInvariantTests : IClassFixture<PostgresFixture>
             {
                 Id = "f1",
                 EntityType = "feature",
+                DefinitionId = "test-def",
+                DefinitionVersion = 1,
                 State = "plan",
                 Status = EntityStatus.WaitingOnHuman,
                 Data = new JObject { ["title"] = "Some feature", ["riskLevel"] = "high" },
@@ -221,6 +223,8 @@ public class OffStackDispatchInvariantTests : IClassFixture<PostgresFixture>
                 // still-held lease.
                 Id = "f2",
                 EntityType = "feature",
+                DefinitionId = "test-def",
+                DefinitionVersion = 1,
                 State = "plan",
                 Status = EntityStatus.WaitingOnHuman,
                 Data = new JObject { ["title"] = "Some other feature", ["riskLevel"] = "high" },

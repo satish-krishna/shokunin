@@ -134,10 +134,17 @@ public sealed class MongoEntityStore : IEntityStore
             Builders<EntityDocument>.Filter.Eq(e => e.Id, id),
             Builders<EntityDocument>.Filter.Eq(e => e.Seq, expectedSeq));
 
+    // Save/SaveWithLog both build their write via ToDocument(entity, seq) fed into a full-document
+    // ReplaceOne, never an explicit Builders<EntityDocument>.Update field set. Because ToDocument
+    // reads DefinitionId/DefinitionVersion off the loaded entity being replaced, the pin travels with
+    // every replace as-is -- there is no separate field-level update path that could omit or overwrite
+    // it, so no additional guard is needed here beyond Create's own initial write (ADR-0031, slice 2).
     private static EntityDocument ToDocument(EntityInstance e, long seq) => new()
     {
         Id = e.Id,
         EntityType = e.EntityType,
+        DefinitionId = e.DefinitionId,
+        DefinitionVersion = e.DefinitionVersion,
         State = e.State,
         Status = e.Status,
         Data = e.Data,
@@ -149,6 +156,8 @@ public sealed class MongoEntityStore : IEntityStore
     {
         Id = d.Id,
         EntityType = d.EntityType,
+        DefinitionId = d.DefinitionId,
+        DefinitionVersion = d.DefinitionVersion,
         State = d.State,
         Status = d.Status,
         Data = d.Data,

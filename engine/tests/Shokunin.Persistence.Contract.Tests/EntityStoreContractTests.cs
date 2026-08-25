@@ -30,6 +30,8 @@ public abstract class EntityStoreContractTests
         {
             Id = "e1",
             EntityType = "feature",
+            DefinitionId = "test-def",
+            DefinitionVersion = 1,
             State = "plan",
             Status = EntityStatus.InProgress,
             Data = new JObject { ["title"] = "x", ["n"] = 42 },
@@ -44,7 +46,7 @@ public abstract class EntityStoreContractTests
     public void Save_with_matching_seq_advances_the_fence()
     {
         var s = NewStore();
-        s.Create(new EntityInstance { Id = "e1", EntityType = "f", State = "a", Data = new JObject(), Seq = 0 });
+        s.Create(new EntityInstance { Id = "e1", EntityType = "f", DefinitionId = "test-def", DefinitionVersion = 1, State = "a", Data = new JObject(), Seq = 0 });
         var e = s.Load("e1")!;
         e.State = "b";
         s.Save(e);
@@ -55,7 +57,7 @@ public abstract class EntityStoreContractTests
     public void Save_does_not_mutate_the_passed_entity()
     {
         var s = NewStore();
-        s.Create(new EntityInstance { Id = "e1", EntityType = "f", State = "a", Data = new JObject(), Seq = 0 });
+        s.Create(new EntityInstance { Id = "e1", EntityType = "f", DefinitionId = "test-def", DefinitionVersion = 1, State = "a", Data = new JObject(), Seq = 0 });
         var e = s.Load("e1")!;
         e.State = "b";
         s.Save(e);
@@ -67,7 +69,7 @@ public abstract class EntityStoreContractTests
     public void Save_with_stale_seq_throws_and_does_not_write()   // THE anti-fake-green gate
     {
         var s = NewStore();
-        s.Create(new EntityInstance { Id = "e1", EntityType = "f", State = "a", Data = new JObject(), Seq = 0 });
+        s.Create(new EntityInstance { Id = "e1", EntityType = "f", DefinitionId = "test-def", DefinitionVersion = 1, State = "a", Data = new JObject(), Seq = 0 });
         var first = s.Load("e1")!;
         var second = s.Load("e1")!;   // two readers at seq 0
         first.State = "b";
@@ -82,7 +84,7 @@ public abstract class EntityStoreContractTests
     public void SaveWithLog_writes_the_entity_and_appends_the_log_together()
     {
         var s = NewStore();
-        s.Create(new EntityInstance { Id = "e1", EntityType = "f", State = "a", Data = new JObject(), Seq = 0 });
+        s.Create(new EntityInstance { Id = "e1", EntityType = "f", DefinitionId = "test-def", DefinitionVersion = 1, State = "a", Data = new JObject(), Seq = 0 });
         var e = s.Load("e1")!;
         e.State = "b";
         s.SaveWithLog(e, new TransitionRecord(PseudoKey.New(), "e1", 0, "a", "go", null, "b", null, DateTimeOffset.UnixEpoch));
@@ -97,7 +99,7 @@ public abstract class EntityStoreContractTests
     public void SaveWithLog_with_stale_seq_throws_and_writes_neither_entity_nor_log()   // THE atomicity anti-fake-green gate
     {
         var s = NewStore();
-        s.Create(new EntityInstance { Id = "e1", EntityType = "f", State = "a", Data = new JObject(), Seq = 0 });
+        s.Create(new EntityInstance { Id = "e1", EntityType = "f", DefinitionId = "test-def", DefinitionVersion = 1, State = "a", Data = new JObject(), Seq = 0 });
         var first = s.Load("e1")!;
         var second = s.Load("e1")!;   // two readers at seq 0
         first.State = "b";
@@ -109,6 +111,52 @@ public abstract class EntityStoreContractTests
         act.Should().Throw<ConcurrencyException>();
         s.Load("e1")!.State.Should().Be("b");   // loser's entity write did not land -- unchanged from the winner's Save
         s.Log("e1").Should().BeEmpty();          // loser's log entry did not land either -- ALL-OR-NOTHING
+    }
+
+    [Fact]
+    public void Create_then_load_round_trips_the_definition_pin()
+    {
+        var s = NewStore();
+        s.Create(new EntityInstance
+        {
+            Id = "e1",
+            EntityType = "feature",
+            DefinitionId = "feature-statechart",
+            DefinitionVersion = 3,
+            State = "plan",
+            Status = EntityStatus.WaitingOnHuman,
+            Data = new JObject(),
+            Seq = 0
+        });
+
+        var e = s.Load("e1")!;
+        e.DefinitionId.Should().Be("feature-statechart");
+        e.DefinitionVersion.Should().Be(3);
+    }
+
+    [Fact]
+    public void Save_does_not_change_the_definition_pin()
+    {
+        var s = NewStore();
+        s.Create(new EntityInstance
+        {
+            Id = "e1",
+            EntityType = "feature",
+            DefinitionId = "feature-statechart",
+            DefinitionVersion = 1,
+            State = "plan",
+            Data = new JObject(),
+            Seq = 0
+        });
+
+        var e = s.Load("e1")!;
+        e.State = "build";
+        s.Save(e);
+
+        var reloaded = s.Load("e1")!;
+        reloaded.State.Should().Be("build");
+        reloaded.DefinitionId.Should().Be("feature-statechart");
+        reloaded.DefinitionVersion.Should().Be(1);
     }
 
     [Fact]

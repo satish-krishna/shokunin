@@ -42,9 +42,17 @@ public sealed class StatechartRuntime
                    : state.Activity is null ? EntityStatus.WaitingOnHuman
                    : EntityStatus.InProgress;
 
+        // DefinitionId/DefinitionVersion have no catalog to read from at this call site: this
+        // in-memory runtime is exercised only by the engine test suite (never wired into the service),
+        // and is not touched by the durable dispatcher's catalog threading (ADR-0031, slice 2, Task
+        // 4). EntityType stands in as a placeholder id, and 1 as a placeholder version -- deliberately
+        // NOT _def.Version, which is the statechart document's own internal version field and is never
+        // the catalog-assigned DefinitionVersion (see EntityInstance.DefinitionVersion's own remarks).
         var entity = new EntityInstance
         {
-            Id = id, EntityType = _def.EntityType, State = _def.Initial,
+            Id = id, EntityType = _def.EntityType,
+            DefinitionId = _def.EntityType, DefinitionVersion = 1,
+            State = _def.Initial,
             Status = status, Data = initialData, Seq = 0
         };
         if (state.Terminal) entity.ClosedAt = _clock();
