@@ -108,6 +108,54 @@ public abstract class CommandIntakeTests
         transitions[1].GetProperty("event").GetString().Should().Be("build.failed");
     }
 
+    /// <summary>
+    /// Critical Finding 1's reproduction: two genuinely concurrent submissions of the SAME command id
+    /// racing each other, rather than one awaited after the other. Before ICommandStore.TryClaim
+    /// existed, the Seq guard on the replay path was read outside the entity lock -- a TOCTOU against
+    /// an in-flight dispatch, not a fence -- so the loser of the race could dispatch a second time after
+    /// the winner had already committed and released the lock. TryClaim's single atomic conditional
+    /// write closes that: whichever request wins the claim dispatches, and the other reports the
+    /// winner's row without ever calling Dispatch a second time.
+    /// </summary>
+    /// <remarks>
+    /// Self-looping ("build.failed": [{ "to": "build" }]), for the same reason
+    /// A_replayed_command_is_applied_exactly_once uses it: a double-dispatch of a self-looping event is
+    /// visible as a second transition into the SAME state, which a naive re-dispatch of an unhandled
+    /// event would not show. With the fix in place the outcome is deterministic regardless of which
+    /// request actually wins the claim -- TryClaim guarantees exactly one winner either way. Against the
+    /// pre-fix TOCTOU (ClaimAndDispatch bypassed in favor of calling DispatchAndResolve directly) this
+    /// is a genuine but PROBABILISTIC falsification, not a guaranteed one: three local mutation-check
+    /// runs of that code produced two passes and one failure at 3 transitions instead of 2. Forcing a
+    /// guaranteed failure would mean holding the entity lock from the test itself while a request
+    /// contends for it, the same limitation ADR-0033's open edges record for forcing a lock-acquisition
+    /// timeout directly. CommandStoreContractTests.Two_concurrent_claims_of_one_pending_row_yield_
+    /// exactly_one_winner gives the fully deterministic proof of TryClaim's mutual exclusion, at the
+    /// port level where real database-level atomicity (not HTTP-layer timing) is what is being tested.
+    /// </remarks>
+    [Fact]
+    public async Task A_concurrent_retry_does_not_double_apply_the_event()
+    {
+        var (client, services) = await NewHost();
+        await PublishFeatureChartAndStubs(client, services);
+        await CreateEntity(client, "CMD-RACE");
+
+        var setup = await Submit(client, "CMD-RACE", "cmd-race-setup", "prd.approved");
+        setup.StatusCode.Should().Be(HttpStatusCode.Accepted);
+
+        // Two real, concurrent HTTP submissions of the same command id and the same self-looping event.
+        var firstTask = Submit(client, "CMD-RACE", "cmd-race-1", "build.failed");
+        var secondTask = Submit(client, "CMD-RACE", "cmd-race-1", "build.failed");
+        var responses = await Task.WhenAll(firstTask, secondTask);
+
+        responses[0].StatusCode.Should().Be(HttpStatusCode.Accepted);
+        responses[1].StatusCode.Should().Be(HttpStatusCode.Accepted);
+
+        var transitions = await client.GetFromJsonAsync<JsonElement>("/v1/entities/CMD-RACE/transitions");
+        transitions.GetArrayLength().Should().Be(
+            2, "two concurrent submissions of one command id must dispatch exactly once between them "
+            + "(1 setup transition + 1 build.failed transition, never a second build.failed)");
+    }
+
     [Fact]
     public async Task Reusing_a_command_id_for_different_content_is_a_conflict()
     {
@@ -212,6 +260,11 @@ public abstract class CommandIntakeTests
         command.GetProperty("status").GetString().Should().Be("error");
         command.GetProperty("detail").GetString().Should().Contain("indeterminate");
 
+        // The status assertion above is what actually carries this fact, not this count: "prd.approved"
+        // is unhandled from "build" either way, so a broken Seq guard that re-dispatched anyway would
+        // still land on DroppedUnhandled and write no second transition, and this count would stay 1
+        // regardless of whether the guard fired. Kept anyway as a sanity check that nothing else wrote
+        // a transition, but it cannot independently falsify a broken guard on its own.
         var transitions = await client.GetFromJsonAsync<JsonElement>("/v1/entities/CMD-STALE/transitions");
         transitions.GetArrayLength().Should().Be(
             1, "the pending command must not have been re-applied on top of the dispatch that moved the entity");
@@ -244,11 +297,17 @@ public abstract class CommandIntakeTests
             .GetProperty("state").GetString().Should().Be("build");
     }
 
-    /// <summary>The actor comes from ICurrentUser, never the body, so a caller cannot forge the value
-    /// that lands in the audit log. With AllowActorHeader off, the actor is null and the transition
-    /// records no attribution -- which is the honest answer, not a bug.</summary>
+    /// <summary>
+    /// The actor comes from ICurrentUser, never the body, so a caller cannot forge the value that lands
+    /// in the audit log. Both factories in this suite run with Security:AllowActorHeader off, so
+    /// ICurrentUser.Actor is always null here regardless of whether CommandSubmitter actually reads it
+    /// -- this fact alone cannot distinguish "the body was correctly ignored" from "attribution is
+    /// broken and always null". It only proves the body's claimed actor never leaks through. The
+    /// positive half of the claim -- that a real ambient actor DOES reach the transition -- is proven
+    /// by CommandIntakeActorAttributionTests below, which is mutation-checked.
+    /// </summary>
     [Fact]
-    public async Task The_transition_is_attributed_to_the_ambient_caller_not_the_body()
+    public async Task A_forged_actor_in_the_body_never_reaches_the_transition()
     {
         var (client, services) = await NewHost();
         await PublishFeatureChartAndStubs(client, services);
@@ -284,4 +343,53 @@ public class MongoCommandIntakeTests : CommandIntakeTests, IAsyncLifetime
 
     protected override Task<(HttpClient, IServiceProvider)> NewHost() =>
         Task.FromResult((_factory.CreateClient(), _factory.Services));
+}
+
+/// <summary>
+/// The positive half of command intake's actor attribution, over a factory with AllowActorHeader on --
+/// CommandIntakeTests itself runs with the flag off throughout, which is why
+/// A_forged_actor_in_the_body_never_reaches_the_transition cannot, by itself, distinguish "attribution
+/// works and the body was ignored" from "attribution is broken and Actor is always null". This class is
+/// what actually proves ICurrentUser.Actor reaches TransitionRecord.By.
+/// </summary>
+/// <remarks>
+/// Mutation-checked per the review that requested it: with CommandSubmitter.DispatchAndResolve's
+/// currentUser.Actor argument to the StateEvent constructor replaced by a literal null, this fact goes
+/// red (By comes back JsonValueKind.Null instead of "user:pm"); restoring currentUser.Actor turns it
+/// green again. See the fix report for the real console output of both runs.
+/// </remarks>
+public class CommandIntakeActorAttributionTests : IAsyncLifetime
+{
+    private readonly SkeletonAppFactory _factory = new() { AllowActorHeader = true };
+
+    public Task InitializeAsync() => ((IAsyncLifetime)_factory).InitializeAsync();
+
+    public Task DisposeAsync() => ((IAsyncLifetime)_factory).DisposeAsync();
+
+    [Fact]
+    public async Task The_transition_is_attributed_to_the_ambient_header_actor()
+    {
+        var client = _factory.CreateClient();
+        await StatechartFixtures.PublishFeatureChartAndStubs(client, _factory.Services);
+        var created = await client.PostAsJsonAsync("/v1/entities", new
+        {
+            id = "CMD-ACTOR-ON",
+            definitionId = "feature-statechart",
+            data = new { title = "intake", riskLevel = "low" },
+        });
+        created.IsSuccessStatusCode.Should().BeTrue();
+
+        var request = new HttpRequestMessage(
+            HttpMethod.Post, "/v1/entities/CMD-ACTOR-ON/commands")
+        {
+            Content = JsonContent.Create(new { commandId = "cmd-actor-on-1", @event = "prd.approved" }),
+        };
+        request.Headers.Add("X-Shokunin-Actor", "user:pm");
+
+        var response = await client.SendAsync(request);
+        response.StatusCode.Should().Be(HttpStatusCode.Accepted);
+
+        var transitions = await client.GetFromJsonAsync<JsonElement>("/v1/entities/CMD-ACTOR-ON/transitions");
+        transitions[0].GetProperty("by").GetString().Should().Be("user:pm");
+    }
 }

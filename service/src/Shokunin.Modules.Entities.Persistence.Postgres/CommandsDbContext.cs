@@ -33,6 +33,7 @@ public class CommandsDbContext(DbContextOptions<CommandsDbContext> options) : Db
             b.Property(r => r.Status).HasMaxLength(40).IsRequired();
             b.Property(r => r.Detail).HasMaxLength(2000);
             b.Property(r => r.CreatedUtc).IsRequired();
+            b.Property(r => r.ClaimedUtc);
 
             // Not a query optimization on today's point reads, and deliberately kept anyway: every
             // operational question about this table ("what did this entity get sent") is by entity id,
@@ -60,6 +61,11 @@ public class CommandRow
     public string? Detail { get; set; }
     public DateTime CreatedUtc { get; set; }
     public DateTime? ResolvedUtc { get; set; }
+
+    /// <summary>When the current InFlight claim was taken, or null when the row has never been
+    /// claimed. Internal to TryClaim/Resolve's arbitration -- not part of CommandRecord and never
+    /// reaches the wire.</summary>
+    public DateTime? ClaimedUtc { get; set; }
 }
 
 /// <summary>Migration coordinates every call site must agree on. See StatechartSchema for why these

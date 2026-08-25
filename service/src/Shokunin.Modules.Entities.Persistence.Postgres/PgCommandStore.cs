@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
@@ -18,6 +19,8 @@ namespace Shokunin.Modules.Entities.Persistence.Postgres;
 public sealed class PgCommandStore(CommandsDbContext db) : ICommandStore
 {
     private static readonly NpgsqlUniqueViolationClassifier Violations = new();
+    private static readonly string PendingName = CommandStatus.Pending.ToString();
+    private static readonly string InFlightName = CommandStatus.InFlight.ToString();
 
     public async Task<CommandRecord?> Read(string commandId, CancellationToken ct)
     {
@@ -63,20 +66,42 @@ public sealed class PgCommandStore(CommandsDbContext db) : ICommandStore
         }
     }
 
+    public async Task<Result<bool>> TryClaim(
+        string commandId, DateTime claimedUtc, DateTime reclaimStaleClaimsBefore, CancellationToken ct)
+    {
+        // A single conditional UPDATE, not load-then-save: ExecuteUpdateAsync issues one statement that
+        // Postgres evaluates atomically, so two concurrent claims of the same row can never both match.
+        var affected = await db.Commands
+            .Where(r => r.CommandId == commandId
+                && (r.Status == PendingName
+                    || (r.Status == InFlightName && r.ClaimedUtc < reclaimStaleClaimsBefore)))
+            .ExecuteUpdateAsync(
+                s => s.SetProperty(r => r.Status, InFlightName).SetProperty(r => r.ClaimedUtc, claimedUtc),
+                ct);
+
+        if (affected > 0) return true;
+
+        var exists = await db.Commands.AsNoTracking().AnyAsync(r => r.CommandId == commandId, ct);
+        return exists ? false : Error.NotFound($"command {commandId} not found");
+    }
+
     public async Task<Result<Unit>> Resolve(
         string commandId, CommandStatus status, string? detail, DateTime resolvedUtc, CancellationToken ct)
     {
-        var row = await db.Commands.FirstOrDefaultAsync(r => r.CommandId == commandId, ct);
-        if (row is null)
-        {
-            return Error.NotFound($"command {commandId} not found");
-        }
+        // Scoped to the two non-terminal statuses: once a row has resolved, a later call here is a
+        // no-op rather than a contradicting overwrite (see ICommandStore.Resolve's remarks).
+        var affected = await db.Commands
+            .Where(r => r.CommandId == commandId && (r.Status == PendingName || r.Status == InFlightName))
+            .ExecuteUpdateAsync(
+                s => s.SetProperty(r => r.Status, status.ToString())
+                    .SetProperty(r => r.Detail, detail)
+                    .SetProperty(r => r.ResolvedUtc, resolvedUtc),
+                ct);
 
-        row.Status = status.ToString();
-        row.Detail = detail;
-        row.ResolvedUtc = resolvedUtc;
-        await db.SaveChangesAsync(ct);
-        return Unit.Value;
+        if (affected > 0) return Unit.Value;
+
+        var exists = await db.Commands.AsNoTracking().AnyAsync(r => r.CommandId == commandId, ct);
+        return exists ? Unit.Value : Error.NotFound($"command {commandId} not found");
     }
 
     private static CommandRecord ToRecord(CommandRow r) => new(

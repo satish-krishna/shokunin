@@ -18,8 +18,11 @@ public sealed record SubmitCommandCommand(string? CommandId, string EntityId, st
 /// </summary>
 /// <remarks>
 /// Every expected failure is a modeled Error, never an exception reaching transport, matching
-/// EntityCreator. Recovery of a Pending row is client-driven and guarded by the entity's Seq: see
-/// Resume below for why a moved entity resolves to Error rather than re-dispatching.
+/// EntityCreator. Recovery of a Pending or InFlight row is client-driven and guarded by two mechanisms
+/// together, not the Seq check alone: see Resume for why a moved entity resolves to Error rather than
+/// re-dispatching, and ClaimAndDispatch for the atomic claim that actually fences a concurrent retry
+/// against an in-flight dispatch -- the Seq check by itself is read outside the entity lock and cannot
+/// do that alone.
 /// </remarks>
 public sealed class CommandSubmitter(
     ICommandStore commands,
@@ -28,6 +31,14 @@ public sealed class CommandSubmitter(
     ICurrentUser currentUser,
     Func<DateTimeOffset> clock)
 {
+    /// <summary>
+    /// How long an InFlight claim is trusted before a later caller may treat it as abandoned by a
+    /// crashed process and reclaim it. Set comfortably above the engine's hardcoded worst case for one
+    /// Dispatch call (30s lock wait + 30s sync run = 60s, both hardcoded in the engine today -- see
+    /// ADR-0033's open edges), so a live, still-running dispatch is never reclaimed out from under it.
+    /// </summary>
+    private static readonly TimeSpan StaleClaimThreshold = TimeSpan.FromSeconds(90);
+
     public async Task<Result<CommandRecord>> Submit(SubmitCommandCommand command, CancellationToken ct)
     {
         var commandId = CommandId.Validate(command.CommandId);
@@ -56,7 +67,7 @@ public sealed class CommandSubmitter(
                 ? Error.Conflict(
                     $"Command '{commandId.Value}' was already submitted with different content. "
                     + "An idempotency key may not be reused for different work.")
-                : existing.Status == CommandStatus.Pending
+                : existing.Status is CommandStatus.Pending or CommandStatus.InFlight
                     ? await Resume(existing, command, ct)
                     : existing;   // a true replay of a settled command: return the stored outcome
         }
@@ -88,16 +99,19 @@ public sealed class CommandSubmitter(
                     $"Command '{commandId.Value}' was already submitted with different content.");
         }
 
-        return await DispatchAndResolve(record, command.Payload, ct);
+        return await ClaimAndDispatch(record, command.Payload, ct);
     }
 
     /// <summary>
-    /// Recovery of a row left Pending -- by a crash, a cancelled connection, or, far more commonly, an
-    /// exception out of Dispatch (a lock-acquisition timeout under contention).
+    /// Recovery of a row left Pending or InFlight -- by a crash, a cancelled connection, or, far more
+    /// commonly, an exception out of Dispatch (a lock-acquisition timeout under contention).
     /// </summary>
     /// <remarks>
     /// If the entity's Seq still matches what was recorded before dispatch, nothing committed, so
-    /// nothing can be double-applied and a re-dispatch is safe. If it has advanced, the outcome is
+    /// nothing can be double-applied and a re-dispatch is safe -- gated by ClaimAndDispatch's atomic
+    /// claim, not by this Seq check alone: the Seq check happens outside the entity lock and is a
+    /// TOCTOU against a concurrent in-flight dispatch on its own, which is exactly the race Critical
+    /// Finding 1 named. The claim is what actually makes it safe. If Seq has advanced, the outcome is
     /// genuinely unknowable: the earlier dispatch may have committed and then failed to update the
     /// row. Re-applying would risk double-firing a state event, so the row is resolved to Error with
     /// an explicit message instead. This can under-report -- an unrelated concurrent event moves the
@@ -122,7 +136,36 @@ public sealed class CommandSubmitter(
                 ct);
         }
 
-        return await DispatchAndResolve(pending, command.Payload, ct);
+        return await ClaimAndDispatch(pending, command.Payload, ct);
+    }
+
+    /// <summary>
+    /// Claims exclusive ownership of dispatching this command before touching the engine at all. This
+    /// is the fix for Critical Finding 1: the Seq guard above is read outside the entity lock, so on
+    /// its own it is a check against an in-flight dispatch, not a fence against one. TryClaim's single
+    /// atomic conditional write is the fence -- only the caller that wins it may dispatch; the loser
+    /// returns the winner's row rather than dispatching a second time.
+    /// </summary>
+    private async Task<Result<CommandRecord>> ClaimAndDispatch(
+        CommandRecord record, JObject? payload, CancellationToken ct)
+    {
+        var now = clock().UtcDateTime;
+        var claimed = await commands.TryClaim(record.CommandId, now, now - StaleClaimThreshold, ct);
+        if (!claimed.IsSuccess) return claimed.Error!;
+
+        if (!claimed.Value)
+        {
+            // Lost the claim: another caller already owns this dispatch, or has already resolved it.
+            // Report the store's current truth rather than dispatch a second time.
+            var current = await commands.Read(record.CommandId, ct);
+            return current is null
+                ? Error.Unexpected(
+                    "command_vanished_after_claim_lost",
+                    $"Command '{record.CommandId}' could not be claimed and could not be read back.")
+                : current;
+        }
+
+        return await DispatchAndResolve(record, payload, ct);
     }
 
     private async Task<Result<CommandRecord>> DispatchAndResolve(
@@ -137,11 +180,14 @@ public sealed class CommandSubmitter(
         }
         catch (Exception)
         {
-            // The row stays Pending and the caller still gets its 202. A lock-acquisition timeout under
-            // contention lands here, and the client's retry with the same command id finds the entity
-            // unmoved and re-dispatches. Not rethrown: the submission IS recorded, which is exactly
-            // what 202 claims, and a 500 would tell the caller nothing was accepted when something was.
-            return record;
+            // The row stays InFlight (this call already won its claim) and the caller still gets its
+            // 202 -- InFlight maps to the same "pending" wire value as Pending, so this is invisible to
+            // the client. A lock-acquisition timeout under contention lands here, and a retry within
+            // StaleClaimThreshold finds the claim still live and reports the current stored state
+            // without re-dispatching; a retry after the threshold reclaims the row and re-dispatches.
+            // Not rethrown: the submission IS recorded, which is exactly what 202 claims, and a 500
+            // would tell the caller nothing was accepted when something was.
+            return record with { Status = CommandStatus.InFlight };
         }
 
         return await Resolve(record, StatusFor(outcome), DetailFor(outcome), ct);
@@ -163,14 +209,29 @@ public sealed class CommandSubmitter(
     /// separate client-facing status, and adding one would expand a frozen vocabulary. A client cannot
     /// reach it anyway, since the reserved-prefix guard rejects the event types that produce it.
     /// </summary>
+    /// <remarks>
+    /// Exhaustive over every DispatchOutcome member, with no default arm. DispatchOutcome is the
+    /// ENGINE's vocabulary -- a different assembly, a different author -- so a wildcard here would let
+    /// a sixth member silently acquire CommandStatus.Error with no build break, the same failure mode
+    /// ADR-0033 removed from CommandResponse.WireStatus by dropping ITS default arm. The compiler flags
+    /// an unmapped member (CS8509) the moment DispatchOutcome grows one.
+    /// <para>
+    /// CS8524 is suppressed narrowly here, mirroring WireStatus's suppression and for the same reason:
+    /// it is a different diagnostic from CS8509 and this does not touch CS8509, which stays live.
+    /// DispatchOutcome only ever originates from the engine's own code, never from a cast or
+    /// Enum.Parse over caller-supplied data, so no out-of-range value can reach this method.
+    /// </para>
+    /// </remarks>
+#pragma warning disable CS8524 // see the remarks above: no out-of-range DispatchOutcome can reach here
     private static CommandStatus StatusFor(DispatchOutcome outcome) => outcome switch
     {
         DispatchOutcome.Transitioned => CommandStatus.Applied,
         DispatchOutcome.Failed => CommandStatus.Applied,
         DispatchOutcome.DroppedUnhandled => CommandStatus.DroppedUnhandled,
         DispatchOutcome.DroppedStale => CommandStatus.DroppedStale,
-        _ => CommandStatus.Error,
+        DispatchOutcome.Error => CommandStatus.Error,
     };
+#pragma warning restore CS8524
 
     private static string? DetailFor(DispatchOutcome outcome) => outcome switch
     {

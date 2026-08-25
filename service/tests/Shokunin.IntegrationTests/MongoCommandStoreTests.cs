@@ -29,6 +29,11 @@ public class MongoCommandStoreTests : CommandStoreContractTests, IClassFixture<T
         return new MongoCommandStore(_current);
     }
 
+    protected override ICommandStore NewStoreOnSameData() =>
+        _current is null
+            ? throw new InvalidOperationException("NewStore must be called before NewStoreOnSameData.")
+            : new MongoCommandStore(_current);
+
     /// <summary>
     /// The shared suite's Every_status_round_trips_by_name fact reads back through CommandStatus on
     /// both ends, so a store persisting the ordinal instead of the name would pass it identically.

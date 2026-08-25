@@ -5,11 +5,16 @@ using Shokunin.SharedKernel;
 
 namespace Shokunin.Modules.Entities.Domain;
 
-/// <summary>The client-visible lifecycle of one submitted command. Pending is the only non-terminal
-/// value; the other four are ADR-0024's dispatch verdicts made client-visible.</summary>
+/// <summary>The client-visible lifecycle of one submitted command. Pending and InFlight are the two
+/// non-terminal values; the other four are ADR-0024's dispatch verdicts made client-visible. InFlight
+/// means a caller has claimed exclusive ownership of dispatching this command (see
+/// <see cref="ICommandStore.TryClaim"/>) and maps to the same "pending" wire value as Pending -- the
+/// wire vocabulary is frozen at five values and a caller has no business seeing the claim distinction.
+/// </summary>
 public enum CommandStatus
 {
     Pending,
+    InFlight,
     Applied,
     DroppedUnhandled,
     DroppedStale,
@@ -55,7 +60,34 @@ public interface ICommandStore
     /// </summary>
     Task<Result<Unit>> Create(CommandRecord record, CancellationToken ct);
 
-    /// <summary>Moves a command to a terminal status. Returns NotFound for an unknown id.</summary>
+    /// <summary>
+    /// Moves a command from Pending to InFlight, atomically, so exactly one caller owns the dispatch
+    /// for a given command id. A single conditional write on both providers -- never load-then-save --
+    /// because a read-then-write here reintroduces the exact TOCTOU race this method exists to close
+    /// (see ADR-0033's "Pending rows" section).
+    /// </summary>
+    /// <param name="commandId">The command to claim.</param>
+    /// <param name="claimedUtc">The claim timestamp to record if this call wins.</param>
+    /// <param name="reclaimStaleClaimsBefore">
+    /// A row already InFlight is also claimable if its recorded claim timestamp is strictly before this
+    /// value -- the bounded-staleness recovery for an InFlight row a crashed process abandoned before
+    /// resolving it. A fresh, still-live claim (timestamp at or after this value) is left alone.
+    /// </param>
+    /// <returns>
+    /// <c>true</c> if this call won the claim; <c>false</c> if the row exists but is not claimable right
+    /// now (another caller holds a live claim, or the command has already resolved); <see
+    /// cref="Error.NotFound"/> for an unknown id.
+    /// </returns>
+    Task<Result<bool>> TryClaim(
+        string commandId, DateTime claimedUtc, DateTime reclaimStaleClaimsBefore, CancellationToken ct);
+
+    /// <summary>
+    /// Moves a command to a terminal status. Returns NotFound for an unknown id. Refuses to move a row
+    /// OUT of a terminal status: once a command has resolved, a later Resolve call (a late lock-timeout
+    /// catch racing an earlier successful resolve, for example) is a silent no-op rather than a
+    /// contradicting overwrite, and still reports success so a retried resolve of the SAME status stays
+    /// idempotent.
+    /// </summary>
     Task<Result<Unit>> Resolve(
         string commandId, CommandStatus status, string? detail, DateTime resolvedUtc, CancellationToken ct);
 }

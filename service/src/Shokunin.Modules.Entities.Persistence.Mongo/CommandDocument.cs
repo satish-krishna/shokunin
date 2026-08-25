@@ -44,4 +44,10 @@ public sealed class CommandDocument
 
     [BsonElement("resolvedUtc")]
     public DateTime? ResolvedUtc { get; set; }
+
+    /// <summary>When the current InFlight claim was taken, or null when the row has never been
+    /// claimed. Internal to TryClaim/Resolve's arbitration -- not part of CommandRecord and never
+    /// reaches the wire.</summary>
+    [BsonElement("claimedUtc")]
+    public DateTime? ClaimedUtc { get; set; }
 }

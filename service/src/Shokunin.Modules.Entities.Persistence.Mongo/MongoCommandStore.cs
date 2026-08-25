@@ -1,9 +1,9 @@
 using System;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using MongoDB.Driver;
 using Shokunin.Modules.Entities.Domain;
+using Shokunin.Persistence.Mongo;
 using Shokunin.SharedKernel;
 
 namespace Shokunin.Modules.Entities.Persistence.Mongo;
@@ -16,8 +16,6 @@ namespace Shokunin.Modules.Entities.Persistence.Mongo;
 /// a separate test assembly, without going through DI.</remarks>
 public sealed class MongoCommandStore : ICommandStore
 {
-    private const int DuplicateKey = 11000;
-
     private readonly IMongoCollection<CommandDocument> _collection;
 
     public MongoCommandStore(IMongoDatabase database) =>
@@ -52,40 +50,70 @@ public sealed class MongoCommandStore : ICommandStore
             await _collection.InsertOneAsync(document, cancellationToken: ct);
             return Unit.Value;
         }
-        catch (Exception ex) when (IsDuplicateKey(ex))
+        catch (Exception ex) when (MongoDuplicateKeyClassifier.IsDuplicateKey(ex))
         {
             return Error.Conflict($"command {record.CommandId} already exists");
         }
     }
 
+    private static readonly string PendingName = CommandStatus.Pending.ToString();
+    private static readonly string InFlightName = CommandStatus.InFlight.ToString();
+
+    public async Task<Result<bool>> TryClaim(
+        string commandId, DateTime claimedUtc, DateTime reclaimStaleClaimsBefore, CancellationToken ct)
+    {
+        // A single conditional UpdateOne, not load-then-save: the filter and the write are evaluated
+        // atomically by the server, so two concurrent claims of the same row can never both match.
+        var filter = Builders<CommandDocument>.Filter.And(
+            Builders<CommandDocument>.Filter.Eq(d => d.Id, commandId),
+            Builders<CommandDocument>.Filter.Or(
+                Builders<CommandDocument>.Filter.Eq(d => d.Status, PendingName),
+                Builders<CommandDocument>.Filter.And(
+                    Builders<CommandDocument>.Filter.Eq(d => d.Status, InFlightName),
+                    Builders<CommandDocument>.Filter.Lt(d => d.ClaimedUtc, reclaimStaleClaimsBefore))));
+
+        var result = await _collection.UpdateOneAsync(
+            filter,
+            Builders<CommandDocument>.Update.Set(d => d.Status, InFlightName).Set(d => d.ClaimedUtc, claimedUtc),
+            cancellationToken: ct);
+
+        if (result.MatchedCount > 0) return true;
+
+        var exists = await ExistsById(commandId, ct);
+        return exists ? false : Error.NotFound($"command {commandId} not found");
+    }
+
     public async Task<Result<Unit>> Resolve(
         string commandId, CommandStatus status, string? detail, DateTime resolvedUtc, CancellationToken ct)
     {
-        var result = await _collection.UpdateOneAsync(
+        // Scoped to the two non-terminal statuses: once a row has resolved, a later call here is a
+        // no-op rather than a contradicting overwrite (see ICommandStore.Resolve's remarks).
+        var filter = Builders<CommandDocument>.Filter.And(
             Builders<CommandDocument>.Filter.Eq(d => d.Id, commandId),
+            Builders<CommandDocument>.Filter.Or(
+                Builders<CommandDocument>.Filter.Eq(d => d.Status, PendingName),
+                Builders<CommandDocument>.Filter.Eq(d => d.Status, InFlightName)));
+
+        var result = await _collection.UpdateOneAsync(
+            filter,
             Builders<CommandDocument>.Update
                 .Set(d => d.Status, status.ToString())
                 .Set(d => d.Detail, detail)
                 .Set(d => d.ResolvedUtc, resolvedUtc),
             cancellationToken: ct);
 
-        // MatchedCount, not ModifiedCount: resolving to the status a row already carries modifies
-        // nothing and must still succeed, or a retried resolve turns into a spurious NotFound.
-        return result.MatchedCount == 0
-            ? Error.NotFound($"command {commandId} not found")
-            : Unit.Value;
+        if (result.MatchedCount > 0) return Unit.Value;
+
+        var exists = await ExistsById(commandId, ct);
+        return exists ? Unit.Value : Error.NotFound($"command {commandId} not found");
     }
 
-    /// <summary>A duplicate-key rejection is server error 11000, surfaced as MongoWriteException on a
-    /// single insert and MongoBulkWriteException when batched. Both are matched, for the reason
-    /// MongoDuplicateKeyClassifier states: a store that only handles the single-insert shape silently
-    /// stops classifying the moment a caller batches.</summary>
-    private static bool IsDuplicateKey(Exception ex) => ex switch
+    private async Task<bool> ExistsById(string commandId, CancellationToken ct)
     {
-        MongoWriteException write => write.WriteError?.Code == DuplicateKey,
-        MongoBulkWriteException bulk => bulk.WriteErrors.Any(e => e.Code == DuplicateKey),
-        _ => false,
-    };
+        var cursor = await _collection.FindAsync(
+            Builders<CommandDocument>.Filter.Eq(d => d.Id, commandId), cancellationToken: ct);
+        return await cursor.AnyAsync(ct);
+    }
 
     private static CommandRecord ToRecord(CommandDocument d) => new(
         d.Id,

@@ -44,6 +44,8 @@ public class PostgresCommandStoreTests : CommandStoreContractTests, IClassFixtur
         return new PgCommandStore(db);
     }
 
+    protected override ICommandStore NewStoreOnSameData() => new PgCommandStore(NewContext());
+
     /// <summary>
     /// The shared suite's Every_status_round_trips_by_name fact reads back through CommandStatus on
     /// both ends, so a store persisting the ordinal instead of the name would pass it identically.
