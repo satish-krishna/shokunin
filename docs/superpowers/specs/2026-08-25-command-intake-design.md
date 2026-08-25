@@ -144,12 +144,12 @@ public enum CommandStatus { Pending, Applied, DroppedUnhandled, DroppedStale, Er
 public interface ICommandStore
 {
     Task<CommandRecord?> Read(string commandId, CancellationToken ct);
-    Task Create(CommandRecord record, CancellationToken ct);
-    Task Resolve(string commandId, CommandStatus status, string? detail, DateTimeOffset resolvedAt, CancellationToken ct);
+    Task<Result<Unit>> Create(CommandRecord record, CancellationToken ct);
+    Task<Result<Unit>> Resolve(string commandId, CommandStatus status, string? detail, DateTimeOffset resolvedAt, CancellationToken ct);
 }
 ```
 
-`Create` throws `ConcurrencyException` on a duplicate command id, on both providers.
+`Create` returns `Error.Conflict` for a duplicate command id, on both providers. It does NOT throw. This follows the module-port convention `IDefinitionStore` established — every expected failure is a modeled `Result`, and only the ENGINE port `IEntityStore` throws `ConcurrencyException`, because it predates that convention and serves a different layer. A module port that throws would force every caller into a try/catch the surrounding code does not use.
 
 `CommandId` is the primary key and is GLOBALLY scoped, not scoped per entity, because `/v1/commands/{id}` is a top-level route and must address exactly one thing. No `PseudoKey` is minted: the client supplies the identity, which satisfies ADR-0030's actual requirement — identity is never assigned by the store.
 
