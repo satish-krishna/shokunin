@@ -11,5 +11,5 @@ public static class EntityId
 {
     public const int MaxLength = ResourceId.MaxLength;
 
-    public static Result<string> Validate(string? id) => ResourceId.Validate(id, "entity id");
+    public static Result<string> Validate(string? id) => ResourceId.Validate(id, "An entity id");
 }

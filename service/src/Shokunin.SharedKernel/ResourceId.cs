@@ -10,8 +10,8 @@ namespace Shokunin.SharedKernel;
 /// <remarks>
 /// The limit counts CHARACTERS, not bytes, deliberately. Both providers clear 200 characters even for
 /// multi-byte UTF-8, and rewriting this as a byte count would silently change what passes.
-/// The <c>label</c> is only ever used to build the message, so a caller cannot accidentally change
-/// what is legal by naming itself differently.
+/// The <c>label</c> is a capitalized, article-carrying noun phrase (e.g. "An entity id", "A command id")
+/// used to open the error message. It affects only the message text; it can never change what is legal.
 /// </remarks>
 public static class ResourceId
 {
@@ -20,13 +20,13 @@ public static class ResourceId
     public static Result<string> Validate(string? id, string label)
     {
         if (string.IsNullOrWhiteSpace(id))
-            return Error.Validation($"A {label} is required.");
+            return Error.Validation($"{label} is required.");
 
         if (id.Length > MaxLength)
-            return Error.Validation($"A {label} may be at most {MaxLength} characters.");
+            return Error.Validation($"{label} may be at most {MaxLength} characters.");
 
         if (id.Contains('/'))
-            return Error.Validation($"A {label} may not contain '/'.");
+            return Error.Validation($"{label} may not contain '/'.");
 
         return id;
     }

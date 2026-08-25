@@ -10,5 +10,5 @@ public static class CommandId
 {
     public const int MaxLength = ResourceId.MaxLength;
 
-    public static Result<string> Validate(string? id) => ResourceId.Validate(id, "command id");
+    public static Result<string> Validate(string? id) => ResourceId.Validate(id, "A command id");
 }

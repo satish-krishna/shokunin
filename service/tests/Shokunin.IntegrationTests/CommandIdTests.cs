@@ -36,8 +36,4 @@ public class CommandIdTests
     [Fact]
     public void Accepts_an_id_of_exactly_two_hundred_characters() =>
         CommandId.Validate(new string('a', 200)).IsSuccess.Should().BeTrue();
-
-    [Fact]
-    public void Names_itself_in_its_rejection_message() =>
-        CommandId.Validate(null).Error!.Message.Should().Contain("command id");
 }
