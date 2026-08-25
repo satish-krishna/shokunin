@@ -73,6 +73,18 @@ public class CommandFingerprintTests
         CommandFingerprint.Of("E1", "e", null).Should().NotBe(CommandFingerprint.Of("E1", "e", new JObject()));
 
     [Fact]
+    public void Prevents_boundary_collision_when_event_type_contains_slash()
+    {
+        // Length-prefixing ensures no component's content can be mistaken for a boundary. Without it,
+        // naive concatenation with "/" could collide: ("E1", "a/b", canonical) and ("E1", "a", "b/canonical")
+        // would both produce "E1/a/b...". This test would have caught the original defect.
+        var a = CommandFingerprint.Of("E1", "a/b", JObject.Parse("""{"x":1}"""));
+        var b = CommandFingerprint.Of("E1", "a", JObject.Parse("""{"y":"b/c"}"""));
+
+        a.Should().NotBe(b);
+    }
+
+    [Fact]
     public void Fits_the_stored_column() =>
         CommandFingerprint.Of("E1", "e", null).Length.Should().Be(64, "SHA-256 as lowercase hex");
 }

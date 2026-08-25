@@ -19,15 +19,21 @@ namespace Shokunin.Modules.Entities.Domain;
 /// mechanism that fails on the exact retry it exists to serve is worse than none.
 /// Arrays are NOT sorted: their order carries meaning, and sorting them would make two genuinely
 /// different payloads share a fingerprint, which is the failure that actually loses data.
+/// Components are length-prefixed so that no component's content can be mistaken for a boundary, making
+/// the encoding unambiguously injective regardless of what characters any component contains.
+/// Numeric formatting (1 vs 1.0) and Unicode normalization form are not normalized, so two payloads
+/// a human might consider "the same request" can still differ.
 /// </remarks>
 public static class CommandFingerprint
 {
     public static string Of(string entityId, string eventType, JObject? payload)
     {
-        // A separator that cannot appear in an id (ResourceId rejects '/'), so ("a/b", "c") and
-        // ("a", "b/c") cannot collide by concatenation.
         var canonical = payload is null ? "null" : JsonConvert.SerializeObject(Canonicalize(payload), Formatting.None);
-        var material = $"{entityId}/{eventType}/{canonical}";
+
+        // Length-prefix each component so that no component's content can be mistaken for a boundary.
+        // This makes the encoding provably injective: two distinct (entityId, eventType, payload)
+        // triples cannot produce the same material string.
+        var material = $"{entityId.Length}:{entityId}{eventType.Length}:{eventType}{canonical.Length}:{canonical}";
 
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(material))).ToLowerInvariant();
     }
