@@ -123,8 +123,11 @@ public abstract class CommandStoreContractTests
     [Fact]
     public async Task Every_status_round_trips_by_name()
     {
-        // Stored as names, not ordinals. If either store ever writes an ordinal, reordering the enum
-        // silently reinterprets every stored row, and this fact is what makes that impossible to ship.
+        // Proves every CommandStatus member survives Resolve -> Read intact. It does NOT prove the
+        // stored representation is the enum's name rather than its ordinal, because both the write and
+        // the read go through the same CommandStatus values here -- a store that persisted the ordinal
+        // would pass this fact identically. That guarantee is each subclass's own
+        // Status_is_persisted_as_the_enum_name_not_its_ordinal fact, which reads the raw stored value.
         foreach (var status in Enum.GetValues<CommandStatus>())
         {
             var store = NewStore();
