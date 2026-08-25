@@ -10,6 +10,8 @@ using Shokunin.Locking.Mongo;
 using Shokunin.Locking.Postgres;
 using Shokunin.Modules.Definitions.Persistence.Mongo;
 using Shokunin.Modules.Definitions.Persistence.Postgres;
+using Shokunin.Modules.Entities.Persistence.Mongo;
+using Shokunin.Modules.Entities.Persistence.Postgres;
 using Shokunin.Modules.Workflows.Persistence.Mongo;
 using Shokunin.Modules.Workflows.Persistence.Postgres;
 using Shokunin.Persistence.Abstractions;
@@ -206,6 +208,7 @@ public static class HostComposition
             services.AddPostgresPersistence(selection.ConnectionString, TimeSpan.FromMilliseconds(250));
             services.AddTriagePostgresPersistence(selection.ConnectionString);
             services.AddDefinitionsPostgresPersistence(selection.ConnectionString);
+            services.AddEntitiesPostgresPersistence(selection.ConnectionString);
             services.AddPostgresLocking(selection.ConnectionString);
             return;
         }
@@ -217,6 +220,7 @@ public static class HostComposition
         services.AddMongoPersistence(selection.ConnectionString, databaseName, TimeSpan.FromMilliseconds(250));
         services.AddTriageMongoPersistence();
         services.AddDefinitionsMongoPersistence();
+        services.AddEntitiesMongoPersistence();
         services.AddMongoLocking(selection.ConnectionString, databaseName);
     }
 
