@@ -1,4 +1,8 @@
+using System.Collections.Generic;
+using System.Linq;
 using System.Net;
+using System.Net.Http;
+using System.Net.Http.Json;
 using System.Text.Json;
 using System.Threading.Tasks;
 using FluentAssertions;
@@ -27,5 +31,77 @@ public class OpenApiDocumentTests : IAsyncLifetime
         using var document = JsonDocument.Parse(body);
         document.RootElement.GetProperty("paths")
             .TryGetProperty("/v1/instances/{id}", out _).Should().BeTrue();
+    }
+
+    /// <summary>
+    /// Pins each creating endpoint's declared success status against what it actually returns. Nothing
+    /// else in the suite proved this: codegen-drift catches a CHANGE to the committed openapi.json, but
+    /// not an initial mismatch between what Configure() declares and what SendResultAsync actually
+    /// sends -- which is how CreateEntityEndpoint shipped documented as 200 while returning 201, still
+    /// live in the committed client until this fact caught it (see ROADMAP's Slice 3 write-up).
+    /// </summary>
+    private static async Task<HashSet<string>> DeclaredSuccessStatuses(
+        HttpClient client, string path, string method)
+    {
+        var document = await client.GetFromJsonAsync<JsonElement>("/swagger/v1/swagger.json");
+        var responses = document.GetProperty("paths").GetProperty(path).GetProperty(method).GetProperty("responses");
+
+        return responses.EnumerateObject()
+            .Select(p => p.Name)
+            .Where(name => name.StartsWith('2'))
+            .ToHashSet();
+    }
+
+    [Fact]
+    public async Task Creating_an_entity_returns_the_status_the_document_declares()
+    {
+        var client = _factory.CreateClient();
+        await StatechartFixtures.PublishFeatureChartAndStubs(client, _factory.Services);
+
+        var response = await client.PostAsJsonAsync("/v1/entities", new
+        {
+            id = "OPENAPI-ENTITY",
+            definitionId = "feature-statechart",
+            data = new { title = "x", riskLevel = "low" },
+        });
+
+        var declared = await DeclaredSuccessStatuses(client, "/v1/entities", "post");
+        declared.Should().Contain(((int)response.StatusCode).ToString());
+    }
+
+    [Fact]
+    public async Task Submitting_a_command_returns_the_status_the_document_declares()
+    {
+        var client = _factory.CreateClient();
+        await StatechartFixtures.PublishFeatureChartAndStubs(client, _factory.Services);
+        await client.PostAsJsonAsync("/v1/entities", new
+        {
+            id = "OPENAPI-COMMAND",
+            definitionId = "feature-statechart",
+            data = new { title = "x", riskLevel = "low" },
+        });
+
+        var response = await client.PostAsJsonAsync(
+            "/v1/entities/OPENAPI-COMMAND/commands",
+            new { commandId = "openapi-command-1", @event = "prd.approved" });
+
+        var declared = await DeclaredSuccessStatuses(client, "/v1/entities/{id}/commands", "post");
+        declared.Should().Contain(((int)response.StatusCode).ToString());
+    }
+
+    [Fact]
+    public async Task Publishing_a_definition_returns_a_status_the_document_declares()
+    {
+        var client = _factory.CreateClient();
+
+        var response = await client.PostAsJsonAsync("/v1/definitions", new
+        {
+            id = "openapi-definition",
+            kind = "Statechart",
+            text = """{"version":1,"entityType":"ticket","initial":"open","states":{"open":{"on":{}}}}""",
+        });
+
+        var declared = await DeclaredSuccessStatuses(client, "/v1/definitions", "post");
+        declared.Should().Contain(((int)response.StatusCode).ToString());
     }
 }

@@ -1,8 +1,10 @@
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Http;
 using Newtonsoft.Json.Linq;
 using Shokunin.Modules.Entities.Domain;
+using Shokunin.SharedKernel;
 using Shokunin.Web;
 
 namespace Shokunin.Modules.Entities.Transport;
@@ -30,7 +32,17 @@ internal sealed class SubmitCommandEndpoint(CommandSubmitter submitter)
 
     public override async Task HandleAsync(SubmitCommandRequest req, CancellationToken ct)
     {
-        var payload = req.Payload is { } p ? JObject.Parse(p.GetRawText()) : null;
+        // The published schema types payload as untyped-nullable, so "payload": 5, [], or "x" are all
+        // reachable over the wire. JObject.Parse throws on any of those, which FallbackExceptionHandler
+        // would otherwise turn into a 500 for what is plainly a caller mistake -- guarded here instead.
+        if (req.Payload is { ValueKind: not JsonValueKind.Object and not JsonValueKind.Null and not JsonValueKind.Undefined })
+        {
+            Result<CommandRecord> invalid = Error.Validation("The payload, when present, must be a JSON object.");
+            await SendResultAsync(invalid, CommandResponse.From, ct);
+            return;
+        }
+
+        var payload = req.Payload is { ValueKind: JsonValueKind.Object } obj ? JObject.Parse(obj.GetRawText()) : null;
         var command = new SubmitCommandCommand(req.CommandId, req.Id, req.Event, payload);
 
         await SendResultAsync(
