@@ -151,6 +151,84 @@ export const shokuninModulesDefinitionsTransportPublishDefinitionEndpoint = (
     {}
   >({ url: "/v1/definitions", method: "post", ...variables, signal });
 
+export type ShokuninModulesEntitiesTransportCreateEntityEndpointError =
+  Fetcher.ErrorWrapper<undefined>;
+
+export type ShokuninModulesEntitiesTransportCreateEntityEndpointVariables = {
+  body?: Schemas.ShokuninModulesEntitiesTransportCreateEntityRequest;
+};
+
+export const shokuninModulesEntitiesTransportCreateEntityEndpoint = (
+  variables: ShokuninModulesEntitiesTransportCreateEntityEndpointVariables,
+  signal?: AbortSignal,
+) =>
+  shokuninFetch<
+    Schemas.ShokuninModulesEntitiesTransportEntityResponse,
+    ShokuninModulesEntitiesTransportCreateEntityEndpointError,
+    Schemas.ShokuninModulesEntitiesTransportCreateEntityRequest,
+    {},
+    {},
+    {}
+  >({ url: "/v1/entities", method: "post", ...variables, signal });
+
+export type ShokuninModulesEntitiesTransportGetEntityEndpointPathParams = {
+  id: string;
+};
+
+export type ShokuninModulesEntitiesTransportGetEntityEndpointError =
+  Fetcher.ErrorWrapper<undefined>;
+
+export type ShokuninModulesEntitiesTransportGetEntityEndpointVariables = {
+  pathParams: ShokuninModulesEntitiesTransportGetEntityEndpointPathParams;
+};
+
+export const shokuninModulesEntitiesTransportGetEntityEndpoint = (
+  variables: ShokuninModulesEntitiesTransportGetEntityEndpointVariables,
+  signal?: AbortSignal,
+) =>
+  shokuninFetch<
+    Schemas.ShokuninModulesEntitiesTransportEntityResponse,
+    ShokuninModulesEntitiesTransportGetEntityEndpointError,
+    undefined,
+    {},
+    {},
+    ShokuninModulesEntitiesTransportGetEntityEndpointPathParams
+  >({ url: "/v1/entities/{id}", method: "get", ...variables, signal });
+
+export type ShokuninModulesEntitiesTransportGetEntityTransitionsEndpointPathParams =
+  {
+    id: string;
+  };
+
+export type ShokuninModulesEntitiesTransportGetEntityTransitionsEndpointError =
+  Fetcher.ErrorWrapper<undefined>;
+
+export type ShokuninModulesEntitiesTransportGetEntityTransitionsEndpointResponse =
+  Schemas.ShokuninModulesEntitiesTransportTransitionResponse[];
+
+export type ShokuninModulesEntitiesTransportGetEntityTransitionsEndpointVariables =
+  {
+    pathParams: ShokuninModulesEntitiesTransportGetEntityTransitionsEndpointPathParams;
+  };
+
+export const shokuninModulesEntitiesTransportGetEntityTransitionsEndpoint = (
+  variables: ShokuninModulesEntitiesTransportGetEntityTransitionsEndpointVariables,
+  signal?: AbortSignal,
+) =>
+  shokuninFetch<
+    ShokuninModulesEntitiesTransportGetEntityTransitionsEndpointResponse,
+    ShokuninModulesEntitiesTransportGetEntityTransitionsEndpointError,
+    undefined,
+    {},
+    {},
+    ShokuninModulesEntitiesTransportGetEntityTransitionsEndpointPathParams
+  >({
+    url: "/v1/entities/{id}/transitions",
+    method: "get",
+    ...variables,
+    signal,
+  });
+
 export type ShokuninModulesWorkflowsTransportGetInstanceStatusEndpointPathParams =
   {
     id: string;
@@ -184,6 +262,9 @@ export const operationsByTag = {
     shokuninModulesDefinitionsTransportGetLatestDefinitionEndpoint,
     shokuninModulesDefinitionsTransportListDefinitionsEndpoint,
     shokuninModulesDefinitionsTransportPublishDefinitionEndpoint,
+    shokuninModulesEntitiesTransportCreateEntityEndpoint,
+    shokuninModulesEntitiesTransportGetEntityEndpoint,
+    shokuninModulesEntitiesTransportGetEntityTransitionsEndpoint,
     shokuninModulesWorkflowsTransportGetInstanceStatusEndpoint,
   },
 };
