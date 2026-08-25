@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using MongoDB.Driver;
 using Shokunin.Modules.Definitions.Domain;
+using Shokunin.Persistence.Mongo;
 using Shokunin.SharedKernel;
 
 namespace Shokunin.Modules.Definitions.Persistence.Mongo;
