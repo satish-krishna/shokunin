@@ -52,11 +52,22 @@ public sealed class CommandResponse
         ResolvedUtc = r.ResolvedUtc,
     };
 
-    /// <summary>The wire vocabulary is snake_case and frozen (ROADMAP, Slice 3): pending, applied,
-    /// dropped_unhandled, dropped_stale, error. Mapped explicitly rather than by ToString(), and every
-    /// member is named with no default arm: the compiler flags an unmapped member (CS8509) the moment
-    /// a future CommandStatus member is added without a matching arm here, instead of it silently
-    /// acquiring a wire value.</summary>
+    /// <summary>
+    /// The wire vocabulary is snake_case and frozen (ROADMAP, Slice 3): pending, applied,
+    /// dropped_unhandled, dropped_stale, error. Mapped explicitly rather than by ToString(), and there
+    /// is deliberately no default arm: the compiler flags an unmapped member (CS8509) the moment a
+    /// future CommandStatus member is added without a matching arm here, instead of it silently
+    /// acquiring a wire value.
+    /// </summary>
+    /// <remarks>
+    /// CS8524 ("switch does not handle an unnamed enum value") is suppressed narrowly at this switch.
+    /// It is a different diagnostic from CS8509 and this suppression does not touch CS8509, which stays
+    /// live. CS8524 warns about a CommandStatus value outside its five declared members, and that case
+    /// cannot arise here: a CommandStatus only ever originates from this service's own code, never from
+    /// a cast or Enum.Parse over caller-supplied data, so there is no path that produces an out-of-range
+    /// value reaching this method.
+    /// </remarks>
+#pragma warning disable CS8524 // see the remarks above: no out-of-range CommandStatus can reach here
     private static string WireStatus(CommandStatus status) => status switch
     {
         CommandStatus.Pending => "pending",
@@ -65,4 +76,5 @@ public sealed class CommandResponse
         CommandStatus.DroppedStale => "dropped_stale",
         CommandStatus.Error => "error",
     };
+#pragma warning restore CS8524
 }
