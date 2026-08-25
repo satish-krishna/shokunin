@@ -46,3 +46,30 @@ public sealed class EntityResponse
     private static JsonElement? ToJsonElement(JObject? data) =>
         data is null ? null : JsonDocument.Parse(data.ToString()).RootElement.Clone();
 }
+
+public sealed class GetEntityRequest
+{
+    public string Id { get; set; } = "";
+}
+
+public sealed class TransitionResponse
+{
+    public long Seq { get; set; }
+    public string From { get; set; } = "";
+    public string Event { get; set; } = "";
+    public string? Guard { get; set; }
+    public string To { get; set; } = "";
+    public string? By { get; set; }
+    public DateTimeOffset At { get; set; }
+
+    public static TransitionResponse FromRecord(TransitionRecord r) => new()
+    {
+        Seq = r.Seq,
+        From = r.From,
+        Event = r.Event,
+        Guard = r.Guard,
+        To = r.To,
+        By = r.By,
+        At = r.At,
+    };
+}

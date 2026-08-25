@@ -7,8 +7,10 @@ namespace Shokunin.Modules.Entities;
 
 /// <summary>
 /// This module's own registrations: <see cref="EntityCreator"/>, the domain service behind
-/// <c>POST /v1/entities</c>. The statechart runtime itself (catalog, dispatcher, entity store) is
-/// still wired EXPLICITLY at the composition root, never here.
+/// <c>POST /v1/entities</c>, and <see cref="EntityReader"/>, the domain service behind
+/// <c>GET /v1/entities/{id}</c> and <c>GET /v1/entities/{id}/transitions</c>. The statechart runtime
+/// itself (catalog, dispatcher, entity store) is still wired EXPLICITLY at the composition root,
+/// never here.
 /// </summary>
 /// <remarks>
 /// The reason is the reason provider persistence is wired there (ADR-0021): module registrations are
@@ -24,5 +26,6 @@ internal sealed class EntitiesModule : IModule
     public void Register(IServiceCollection services, IConfiguration configuration)
     {
         services.AddScoped<EntityCreator>();
+        services.AddScoped<EntityReader>();
     }
 }

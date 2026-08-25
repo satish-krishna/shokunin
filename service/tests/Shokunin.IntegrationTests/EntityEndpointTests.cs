@@ -145,6 +145,94 @@ public abstract class EntityEndpointTests
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
+
+    [Fact]
+    public async Task Rejects_a_statechart_whose_initial_state_declares_an_activity_with_400()
+    {
+        var client = await NewClient();
+        await client.PostAsJsonAsync("/v1/definitions", new
+        {
+            id = "bad-initial-activity-statechart", kind = "Statechart", text = BadInitialActivityChart
+        });
+
+        var response = await client.PostAsJsonAsync("/v1/entities", new
+        {
+            id = "FEAT-7", definitionId = "bad-initial-activity-statechart", data = new { }
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task Reads_back_a_created_entity()
+    {
+        var client = await NewClient();
+        var version = await PublishFeatureChart(client);
+        await client.PostAsJsonAsync("/v1/entities", new
+        {
+            id = "FEAT-READ", definitionId = "feature-statechart",
+            data = new { title = "hello", riskLevel = "high" }
+        });
+
+        var response = await client.GetAsync("/v1/entities/FEAT-READ");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        body.GetProperty("id").GetString().Should().Be("FEAT-READ");
+        body.GetProperty("definitionVersion").GetInt32().Should().Be(version);
+        body.GetProperty("state").GetString().Should().Be("plan");
+        body.GetProperty("seq").GetInt64().Should().Be(0);
+        body.GetProperty("data").GetProperty("title").GetString().Should().Be("hello");
+    }
+
+    [Fact]
+    public async Task Returns_404_for_an_unknown_entity()
+    {
+        var client = await NewClient();
+
+        (await client.GetAsync("/v1/entities/nope")).StatusCode
+            .Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task Returns_an_empty_transition_list_for_a_freshly_created_entity()
+    {
+        var client = await NewClient();
+        await PublishFeatureChart(client);
+        await client.PostAsJsonAsync("/v1/entities", new
+        {
+            id = "FEAT-LOG", definitionId = "feature-statechart",
+            data = new { title = "x", riskLevel = "low" }
+        });
+
+        var response = await client.GetAsync("/v1/entities/FEAT-LOG/transitions");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await response.Content.ReadFromJsonAsync<JsonElement>())
+            .GetArrayLength().Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Returns_404_for_the_transitions_of_an_unknown_entity()
+    {
+        var client = await NewClient();
+
+        (await client.GetAsync("/v1/entities/nope/transitions")).StatusCode
+            .Should().Be(HttpStatusCode.NotFound);
+    }
+
+    private const string BadInitialActivityChart = """
+    {
+      "entityType": "bad-initial-activity",
+      "version": 1,
+      "dataSchema": { "type": "object" },
+      "initial": "build",
+      "states": {
+        "build": { "activity": "build-wf", "on": { "build.succeeded": [ { "to": "done" } ] } },
+        "done":  { "terminal": true }
+      }
+    }
+    """;
 }
 
 public class PostgresEntityEndpointTests : EntityEndpointTests, IAsyncLifetime
