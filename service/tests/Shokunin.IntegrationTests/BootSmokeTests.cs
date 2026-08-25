@@ -4,6 +4,8 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Shokunin.Modules.Definitions.Domain;
 using Shokunin.Modules.Definitions.Persistence.Mongo;
+using Shokunin.Persistence.Mongo;
+using Shokunin.Statecharts.Runtime;
 using WorkflowCore.Interface;
 using Xunit;
 
@@ -95,6 +97,7 @@ public class BootSmokeTests
             _ = factory.CreateClient();
             using var scope = factory.Services.CreateScope();
 
+            scope.ServiceProvider.GetRequiredService<IEntityStore>().Should().BeOfType<MongoEntityStore>();
             scope.ServiceProvider.GetRequiredService<IDefinitionStore>().Should().BeOfType<MongoDefinitionStore>();
         }
         finally
