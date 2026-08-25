@@ -5,6 +5,7 @@ using FluentAssertions;
 using MongoDB.Driver;
 using Shokunin.Modules.Definitions.Domain;
 using Shokunin.Modules.Definitions.Persistence.Mongo;
+using Shokunin.Persistence.Mongo;
 using Xunit;
 
 namespace Shokunin.IntegrationTests;

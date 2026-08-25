@@ -12,14 +12,30 @@ public abstract class ResultEndpoint<TRequest, TResponse> : Endpoint<TRequest, T
     protected Task SendResultAsync<T>(Result<T> result, Func<T, TResponse> map, CancellationToken ct) =>
         SendResultAsync(result, map, _ => null, ct);
 
-    /// <summary>The creating overload: <paramref name="createdLocation"/> returns the Location value
-    /// for a success that created something, or null for one that did not. It is a function of the
-    /// VALUE rather than a flag on the call, because the only endpoint that needs it — publish — is
-    /// also content-hash idempotent, so whether a given success created anything is knowable only from
-    /// what came back. Kept here rather than in that endpoint so status handling stays in one
-    /// place.</summary>
+    /// <summary>The creating overload, defaulting to 201. See the four-argument overload for why the
+    /// status is a parameter rather than a constant.</summary>
+    protected Task SendResultAsync<T>(
+        Result<T> result, Func<T, TResponse> map, Func<T, string?> createdLocation, CancellationToken ct) =>
+        SendResultAsync(result, map, createdLocation, 201, ct);
+
+    /// <summary>
+    /// The creating overload with an explicit success status. 201 means "this resource now exists and
+    /// is complete"; 202 means "this submission is recorded and its consequences are still unfolding",
+    /// which is what command intake answers even when the transition itself already committed, because
+    /// the activity it launched has not.
+    /// </summary>
+    /// <remarks>
+    /// A parameter rather than a second endpoint base type, deliberately: SK0001 exists to keep every
+    /// endpoint's status mapping in this one class, and a sibling AcceptedEndpoint would give that
+    /// story two homes. <paramref name="createdLocation"/> returning null still sends 200 regardless of
+    /// <paramref name="createdStatus"/> -- the status applies to a success that created something.
+    /// </remarks>
     protected async Task SendResultAsync<T>(
-        Result<T> result, Func<T, TResponse> map, Func<T, string?> createdLocation, CancellationToken ct)
+        Result<T> result,
+        Func<T, TResponse> map,
+        Func<T, string?> createdLocation,
+        int createdStatus,
+        CancellationToken ct)
     {
         if (result.IsSuccess)
         {
@@ -31,7 +47,7 @@ public abstract class ResultEndpoint<TRequest, TResponse> : Endpoint<TRequest, T
             }
 
             HttpContext.Response.Headers.Location = location;
-            await Send.ResponseAsync(map(result.Value!), 201, ct);
+            await Send.ResponseAsync(map(result.Value!), createdStatus, ct);
             return;
         }
 

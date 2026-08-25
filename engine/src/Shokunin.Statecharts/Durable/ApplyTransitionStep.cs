@@ -97,6 +97,7 @@ public sealed class ApplyTransitionStep : StepBodyAsync
                 // once a real launcher is wired). Any escalation timer still armed for this state
                 // no-ops later on the dispatcher's epoch gate, so this is fully safe.
                 input.PostWriteSeq = null;
+                input.Outcome = DispatchOutcome.Failed;
                 _logger.LogWarning(
                     "Activity failed for entity {EntityId} in state {State}; marked Failed (seq {Seq}->{New}).",
                     input.EntityId, failFrom, failSeq, failSeq + 1);
@@ -111,6 +112,7 @@ public sealed class ApplyTransitionStep : StepBodyAsync
                 "Event {EventType} is unhandled in state {State} for entity {EntityId}; dropped (no transition).",
                 input.Type, entity.State, input.EntityId);
             input.PostWriteSeq = null;
+            input.Outcome = DispatchOutcome.DroppedUnhandled;
             return ExecutionResult.Next();
         }
 
@@ -154,6 +156,7 @@ public sealed class ApplyTransitionStep : StepBodyAsync
         // The NEW seq (post-advance) for EnterStateStep's hand-off -- the store advances to Seq+1
         // on a successful SaveWithLog (IEntityStore.SaveWithLog's documented contract, same as Save's).
         input.PostWriteSeq = entity.Seq + 1;
+        input.Outcome = DispatchOutcome.Transitioned;
 
         // The verdict, stamped only now that SaveWithLog has committed (issue #1: never before it).
         StatechartDiagnostics.StampCommitted(span, preWriteSeq);

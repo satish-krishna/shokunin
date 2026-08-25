@@ -113,7 +113,7 @@ The pinning test creates an entity against version 1 of a definition, publishes 
 
 ## Open edges
 
-**No HTTP event dispatch exists yet.** An entity created through the API can only be advanced in-process, through `IStatechartDispatcher` directly. `POST /v1/entities/{id}/events` is Slice 3's whole subject.
+**No HTTP event dispatch exists yet.** An entity created through the API can only be advanced in-process, through `IStatechartDispatcher` directly. `POST /v1/entities/{id}/events` is Slice 3's whole subject. **Note, 2026-08-25: the route is `POST /v1/entities/{id}/commands`, not `.../events`.** Slice 3's design found that this line and ROADMAP.md both named the route after `events` while naming the readback `/v1/commands/{id}` — two nouns for one interaction. The event stays a value inside the request, carrying this ADR's own `StateEvent`/`eventType` vocabulary; the command is the addressable attempt to apply it. A pointer correction only: nothing this ADR decided changes.
 
 **`Shokunin.Statecharts.Durable.Tests` has no Mongo fixture.** `MongoStatechartWalkTests` is now the only thing in the repo exercising a Mongo statechart dispatch. It found the `TransitionWorkflow` defect this ADR records, and nothing else in the durable suite would catch a regression of the same shape. Adding a Mongo fixture to that suite is real follow-on work, recorded in `ROADMAP.md`.
 

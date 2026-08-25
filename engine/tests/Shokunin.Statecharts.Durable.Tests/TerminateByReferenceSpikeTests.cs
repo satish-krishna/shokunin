@@ -72,7 +72,8 @@ public class TerminateByReferenceSpikeTests : IClassFixture<PostgresFixture>
     {
         public Task<string> Create(string id, string definitionId, int definitionVersion, JObject data) =>
             Task.FromResult(id);
-        public Task Dispatch(string entityId, StateEvent evt) => Task.CompletedTask;
+        public Task<DispatchOutcome> Dispatch(string entityId, StateEvent evt) =>
+            Task.FromResult(DispatchOutcome.Transitioned);
     }
 
     private static ServiceProvider BuildHost(string connectionString)

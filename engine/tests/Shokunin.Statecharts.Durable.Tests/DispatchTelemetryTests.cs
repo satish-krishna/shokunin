@@ -128,7 +128,11 @@ public class DispatchTelemetryTests : IClassFixture<PostgresFixture>
         try
         {
             // Stale: armed at seq=4, entity already at seq=5. Dropped synchronously inside Dispatch.
-            await dispatcher.Dispatch("f1", new StateEvent("deploy.timed-out", ArmedSeq: 4));
+            var outcome = await dispatcher.Dispatch("f1", new StateEvent("deploy.timed-out", ArmedSeq: 4));
+
+            outcome.Should().Be(
+                DispatchOutcome.DroppedStale,
+                "the returned verdict must agree with the span tag, not merely coexist with it");
 
             var span = DispatchSpanFor(captured, "f1");
             span.GetTagItem("statechart.outcome").Should().Be("dropped_stale");
@@ -194,7 +198,9 @@ public class DispatchTelemetryTests : IClassFixture<PostgresFixture>
         {
             // A normal (un-armed) event: plan --prd.approved--> build. Runs synchronously under the
             // lock via RunWorkflowSync, so the span has stopped by the time the await returns.
-            await dispatcher.Dispatch("f1", new StateEvent("prd.approved", By: "user:pm"));
+            var outcome = await dispatcher.Dispatch("f1", new StateEvent("prd.approved", By: "user:pm"));
+
+            outcome.Should().Be(DispatchOutcome.Transitioned);
 
             var span = DispatchSpanFor(captured, "f1");
             span.GetTagItem("statechart.outcome").Should().Be("transitioned");
@@ -338,13 +344,71 @@ public class DispatchTelemetryTests : IClassFixture<PostgresFixture>
         {
             // "plan" --prd.approved--> "build", and "build" declares activity "build-wf", so
             // EnterStateStep calls the throwing launcher and the instance terminates.
-            var act = async () => await dispatcher.Dispatch("t1", new StateEvent("prd.approved", By: "user:pm"));
+            var outcome = await dispatcher.Dispatch("t1", new StateEvent("prd.approved", By: "user:pm"));
 
-            await act.Should().NotThrowAsync(
-                "a terminated transition is reported through the span, never by rethrowing at the "
-                + "dispatch seam -- callers re-dispatch a cleanly terminated race loser");
+            outcome.Should().Be(DispatchOutcome.Error);
 
             DispatchSpanFor(captured, "t1").GetTagItem("statechart.outcome").Should().Be("error");
+        }
+        finally
+        {
+            host.Stop();
+        }
+    }
+
+    /// <summary>
+    /// The unhandled path, which the telemetry suite otherwise covers only through
+    /// <c>DispatchLoggingTests</c>: an event no transition in the entity's current state matches. No
+    /// write occurs, and the verdict must still reach the caller.
+    /// </summary>
+    [Fact]
+    public async Task An_unhandled_event_returns_DroppedUnhandled()
+    {
+        var connectionString = TestDb.NewIsolatedConnectionString(_fixture.ConnectionString);
+
+        var json = File.ReadAllText(Path.Combine("fixtures", "feature.statechart.json"));
+        var binder = new BinderRegistry().Resolve("jmespath");
+
+        using var provider = BuildHost(connectionString, json, binder);
+
+        using (var schemaScope = provider.CreateScope())
+        {
+            var db = schemaScope.ServiceProvider.GetRequiredService<StatechartDbContext>();
+            await new EfSchemaInitializer<StatechartDbContext>(db, StatechartSchema.ProbeTable)
+                .Initialize(CancellationToken.None);
+        }
+
+        using (var seedScope = provider.CreateScope())
+        {
+            var store = seedScope.ServiceProvider.GetRequiredService<IEntityStore>();
+            store.Create(new EntityInstance
+            {
+                Id = "f1",
+                EntityType = "feature",
+                DefinitionId = "test-def",
+                DefinitionVersion = 1,
+                State = "plan",
+                Status = EntityStatus.WaitingOnHuman,
+                Data = new JObject { ["title"] = "Some feature", ["riskLevel"] = "high" },
+                Seq = 0,
+            });
+        }
+
+        var host = provider.GetRequiredService<IWorkflowHost>();
+        var registry = provider.GetRequiredService<IWorkflowRegistry>();
+        var dispatcher = provider.GetRequiredService<IStatechartDispatcher>();
+        registry.RegisterWorkflow(TransitionWorkflow.Build());
+
+        host.Start();
+        try
+        {
+            // Arrange the same way the sibling facts in this class do: create an entity through the
+            // fixture's dispatcher, then dispatch an event no state handles.
+            var outcome = await dispatcher.Dispatch("f1", new StateEvent("totally.unhandled", By: "user:x"));
+
+            outcome.Should().Be(
+                DispatchOutcome.DroppedUnhandled,
+                "the unhandled drop is decided inside ApplyTransitionStep and must reach the caller");
         }
         finally
         {

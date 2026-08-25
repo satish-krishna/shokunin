@@ -1,3 +1,4 @@
+using System;
 using Newtonsoft.Json.Linq;
 
 namespace Shokunin.Statecharts.Durable;
@@ -34,6 +35,7 @@ public sealed class StateEventInput
     private const string PayloadMember = "payload";
     private const string ByMember = "by";
     private const string PostWriteSeqMember = "postWriteSeq";
+    private const string OutcomeMember = "outcome";
 
     private readonly JObject _data;
 
@@ -127,6 +129,27 @@ public sealed class StateEventInput
             return token is null || token.Type == JTokenType.Null ? null : token.Value<long>();
         }
         set => _data[PostWriteSeqMember] = value is null ? JValue.CreateNull() : new JValue(value.Value);
+    }
+
+    /// <summary>
+    /// Written by <see cref="ApplyTransitionStep"/> at each of its exits and read back by
+    /// <see cref="StatechartDispatcher"/> off the returned instance's data -- the same instance-JObject
+    /// hand-off channel <see cref="PostWriteSeq"/> already rides. Null until the step sets it, which is
+    /// how the dispatcher tells "the step never ran" from any verdict the step reached.
+    /// </summary>
+    /// <remarks>
+    /// Stored as the enum's NAME, never its ordinal. An ordinal makes reordering the enum a silent
+    /// misreading of every in-flight instance, and workflow data outlives a deployment.
+    /// </remarks>
+    public DispatchOutcome? Outcome
+    {
+        get
+        {
+            var token = _data[OutcomeMember];
+            if (token is null || token.Type == JTokenType.Null) return null;
+            return Enum.TryParse<DispatchOutcome>(token.Value<string>(), out var parsed) ? parsed : null;
+        }
+        set => _data[OutcomeMember] = value is null ? JValue.CreateNull() : new JValue(value.Value.ToString());
     }
 
     private string? ReadString(string member)
