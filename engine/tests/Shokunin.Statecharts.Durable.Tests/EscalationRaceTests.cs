@@ -162,8 +162,23 @@ public class EscalationRaceTests : IClassFixture<PostgresFixture>
             // deploy.succeeded immediately (decisionFirst) or leaves deploy parked for its timer).
             await dispatcher.Dispatch("f1", new StateEvent("prd.approved", By: "user:pm"));
 
-            // Poll until the entity settles in expectedState -- generous enough to cover the 2s
-            // deadline plus poll-interval slack for the "timer wins" case.
+            // Poll until the RACE HAS BEEN DECIDED, not merely until the entity is seen in
+            // expectedState. Those are different conditions in the timer-wins case, and conflating
+            // them is why this test used to pass for the wrong reason: the entity passes through
+            // "build" TWICE -- transiently on plan -> build -> deploy, and terminally when
+            // deploy.timed-out routes back to it -- so a state-name-only break condition cannot tell
+            // the two apart. Dispatch returns with the entity still in the transient "build" (the
+            // launcher's build.succeeded is queued off-stack, blocked on the entity lock this call
+            // still holds), so the first poll read would catch seq 1 and break before the race had
+            // even started. The test then only passed because the 3s settle below happened to
+            // outlast the 2s deadline -- a margin that disappears on a slower machine, which is
+            // exactly how CI caught it (expected "build", got "deploy").
+            //
+            // The deciding EVENT is the unambiguous signal: deploy.succeeded means the decision won,
+            // deploy.timed-out means the timer won. Waiting for it in the transition log means the
+            // settle below is once again only proving that nothing FURTHER misfires, which is what
+            // its own comment claims it does.
+            var decidingEvent = decisionFirst ? "deploy.succeeded" : "deploy.timed-out";
             EntityInstance? loaded = null;
             var deadline = DateTime.UtcNow + TestTimeouts.ToFinish(TimeSpan.FromSeconds(20));
             while (DateTime.UtcNow < deadline)
@@ -171,7 +186,7 @@ public class EscalationRaceTests : IClassFixture<PostgresFixture>
                 using var pollScope = provider.CreateScope();
                 var store = pollScope.ServiceProvider.GetRequiredService<IEntityStore>();
                 loaded = store.Load("f1");
-                if (loaded is { State: var s } && s == expectedState)
+                if (store.Log("f1").Any(r => r.Event == decidingEvent))
                 {
                     break;
                 }
