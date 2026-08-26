@@ -42,6 +42,7 @@ export type ShokuninModulesDefinitionsTransportGetDefinitionRequest = Record<
 
 export type ShokuninModulesDefinitionsTransportListDefinitionsResponse = {
   definitions?: ShokuninModulesDefinitionsTransportDefinitionSummaryResponse[];
+  nextCursor?: string | null;
 };
 
 export type ShokuninModulesDefinitionsTransportDefinitionSummaryResponse = {

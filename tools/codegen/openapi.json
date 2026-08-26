@@ -139,6 +139,47 @@
               "type": "boolean",
               "nullable": true
             }
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "nullable": true
+            }
           }
         ],
         "responses": {
@@ -545,6 +586,10 @@
             "items": {
               "$ref": "#/components/schemas/ShokuninModulesDefinitionsTransportDefinitionSummaryResponse"
             }
+          },
+          "nextCursor": {
+            "type": "string",
+            "nullable": true
           }
         }
       },

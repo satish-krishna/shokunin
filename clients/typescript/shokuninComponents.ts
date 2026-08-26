@@ -107,6 +107,14 @@ export type ShokuninModulesDefinitionsTransportListDefinitionsEndpointQueryParam
   {
     type?: string | null;
     includeDeprecated?: boolean | null;
+    name?: string | null;
+    sort?: string | null;
+    order?: string | null;
+    cursor?: string | null;
+    /**
+     * @format int32
+     */
+    limit?: number | null;
   };
 
 export type ShokuninModulesDefinitionsTransportListDefinitionsEndpointError =
