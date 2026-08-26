@@ -147,15 +147,18 @@ public class InMemoryEntityQueryTests
     [Fact]
     public async Task Id_sort_is_ordinal()
     {
-        // Ordinal is what COLLATE "C" and Mongo binary ordering both reduce to. Under a locale-aware
-        // collation "A-b" sorts after "Ab"; under byte order it sorts before.
+        // Ordinal is what COLLATE "C" and Mongo binary ordering both reduce to: "B" (0x42) sorts
+        // before "a" (0x61). A locale collation such as en_US.utf8 puts "a" first instead. These
+        // strings are load-bearing -- punctuation-based ids ("A-b"/"Ab") sort identically under both
+        // collations on some Postgres builds and would prove nothing.
         var (_, q) = NewPair(
-            ("A-b", "t", "s", EntityStatus.InProgress, 1),
-            ("Ab", "t", "s", EntityStatus.InProgress, 2));
+            ("a", "t", "s", EntityStatus.InProgress, 1),
+            ("B", "t", "s", EntityStatus.InProgress, 2),
+            ("b", "t", "s", EntityStatus.InProgress, 3));
 
         var page = await q.Query(Q(sort: EntitySort.Id, order: SortOrder.Asc), CancellationToken.None);
 
-        page.Items.Select(e => e.Id).Should().Equal("A-b", "Ab");
+        page.Items.Select(e => e.Id).Should().Equal("B", "a", "b");
     }
 
     [Fact]

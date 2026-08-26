@@ -132,19 +132,25 @@ public abstract class EntityQueryContractTests
     [Fact]
     public async Task Id_ordering_is_byte_order_not_locale_order()
     {
-        // Under a locale-aware Postgres collation "Ab" sorts BEFORE "A-b" (punctuation is ignored at
-        // the primary level); under COLLATE "C" and under Mongo's binary ordering, "A-b" comes first
-        // because '-' (0x2D) is below 'b' (0x62). This fact goes red the moment the column collation
-        // is dropped, which is the whole reason it exists. Do not "simplify" it to plain ids.
+        // Under COLLATE "C" every uppercase letter (0x41-0x5A) sorts below every lowercase letter
+        // (0x61-0x7A), so "B" precedes "a". Under a locale collation such as en_US.utf8, primary-level
+        // letter ordering puts "a" first instead. .NET StringComparer.Ordinal and MongoDB's binary
+        // string ordering both agree with C, so this one expectation holds for all three adapters.
+        //
+        // These specific strings are load-bearing and must not be "tidied" into friendlier ids. An
+        // earlier version of this fact used "A-b"/"A_b"/"Ab", which sort IDENTICALLY under both
+        // collations because glibc ignores punctuation at the primary level -- it passed with the
+        // collation removed, proving nothing. Changing these strings without re-running the mutation
+        // check below silently restores that fake green.
         var (store, q) = NewPair();
         Seed(store,
-            ("A-b", "t", "s", EntityStatus.InProgress, 1),
-            ("Ab", "t", "s", EntityStatus.InProgress, 2),
-            ("A_b", "t", "s", EntityStatus.InProgress, 3));
+            ("a", "t", "s", EntityStatus.InProgress, 1),
+            ("B", "t", "s", EntityStatus.InProgress, 2),
+            ("b", "t", "s", EntityStatus.InProgress, 3));
 
         var page = await q.Query(Q(sort: EntitySort.Id, order: SortOrder.Asc), CancellationToken.None);
 
-        page.Items.Select(e => e.Id).Should().Equal("A-b", "A_b", "Ab");
+        page.Items.Select(e => e.Id).Should().Equal("B", "a", "b");
     }
 
     [Fact]
