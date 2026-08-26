@@ -27,7 +27,10 @@ public class DefinitionsDbContext(DbContextOptions<DefinitionsDbContext> options
             // domain does not mint, which SK0007 exists to forbid.
             b.HasKey(r => new { r.Id, r.Version });
 
-            b.Property(r => r.Id).HasMaxLength(200).IsRequired();
+            // See StatechartDbContext's EntityRow.Id for why this is byte order and why it is a
+            // column collation rather than an ORDER BY collation. Same reasoning, same hazard: Id is
+            // the keyset tiebreak for this table's paging too.
+            b.Property(r => r.Id).HasMaxLength(200).UseCollation("C").IsRequired();
             b.Property(r => r.Version).IsRequired();
             b.Property(r => r.Kind).HasMaxLength(40).IsRequired();
             b.Property(r => r.Text).IsRequired();
