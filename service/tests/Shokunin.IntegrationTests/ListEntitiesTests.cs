@@ -6,6 +6,7 @@ using System.Net.Http;
 using System.Net.Http.Json;
 using System.Threading.Tasks;
 using FluentAssertions;
+using Shokunin.Web;
 using Xunit;
 
 namespace Shokunin.IntegrationTests;
@@ -70,6 +71,26 @@ public class ListEntitiesTests(SkeletonAppFactory factory) : IClassFixture<Skele
     {
         // Rejected, not clamped: a silent clamp is how a client convinces itself it read the whole set.
         var response = await factory.CreateClient().GetAsync("/v1/entities?limit=1000");
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    /// <summary>
+    /// A forged cursor's timestamp must be rejected for carrying anything but DateTimeKind.Utc, not
+    /// merely for being unparseable. Built with Cursor.Encode so it passes the fingerprint check and
+    /// genuinely reaches the Kind check -- a cursor rejected earlier for a fingerprint mismatch would
+    /// prove nothing about this guard. Kind.Unspecified (no 'Z', no offset) is a 500 on Postgres
+    /// (Npgsql refuses a non-UTC DateTime for timestamptz) and a silently wrong page on Mongo (the
+    /// driver coerces it through ToUniversalTime); this fact pins both providers to the same 400.
+    /// </summary>
+    [Fact]
+    public async Task A_cursor_with_a_non_UTC_timestamp_is_rejected_as_malformed()
+    {
+        // Matches ListEntitiesEndpoint.Fingerprint for a request with no type, state, status, sort, or
+        // order set.
+        var forged = Cursor.Encode("||||", "2026-01-01T00:00:00", "abc");
+
+        var response = await factory.CreateClient().GetAsync($"/v1/entities?cursor={forged}");
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }

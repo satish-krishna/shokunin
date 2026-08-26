@@ -40,7 +40,14 @@ internal sealed class ListEntitiesEndpoint(EntityLister lister)
             var parts = decoded.Value!;
             if (parts.Length != 2
                 || !DateTime.TryParse(parts[0], CultureInfo.InvariantCulture,
-                       DateTimeStyles.RoundtripKind, out var createdUtc))
+                       DateTimeStyles.RoundtripKind, out var createdUtc)
+                // Kind must be UTC, not merely parseable. RoundtripKind yields Unspecified for a
+                // timestamp carrying no 'Z' and no offset, and Local for one carrying an offset --
+                // neither of which a server-minted cursor produces, but both of which a forged one can.
+                // Npgsql refuses to write a non-UTC DateTime to a timestamp-with-time-zone column (a 500),
+                // while the Mongo driver silently coerces it through ToUniversalTime (a wrong page as a
+                // 200). Rejecting here keeps both providers on the same 400.
+                || createdUtc.Kind != DateTimeKind.Utc)
             {
                 await SendResultAsync(
                     Result<ListEntitiesResponse>.Failure(Error.Validation("cursor is malformed.")), r => r, ct);
