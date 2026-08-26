@@ -45,8 +45,12 @@ public class StatechartDbContext(DbContextOptions<StatechartDbContext> options) 
             // Serves the default (CreatedUtc, Id) keyset walk. Deliberately ONE index, not one per
             // filter combination: a selective type filter walks this index in order and discards
             // non-matching rows, which is the accepted trade recorded in the slice's design under
-            // "Known limits".
-            b.HasIndex(e => new { e.CreatedUtc, e.Id }).HasDatabaseName("ix_entities_created_utc_id");
+            // "Known limits". Descending-then-ascending to match the default ORDER BY CreatedUtc DESC,
+            // Id ASC: an all-ascending index cannot serve that ordering because a backward index scan
+            // reverses every column, not just the first, so it would yield (DESC, DESC) instead.
+            b.HasIndex(e => new { e.CreatedUtc, e.Id })
+                .IsDescending(true, false)
+                .HasDatabaseName("ix_entities_created_utc_id");
         });
 
         modelBuilder.Entity<TransitionLogRow>(b =>

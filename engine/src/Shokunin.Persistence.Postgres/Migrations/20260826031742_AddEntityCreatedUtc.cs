@@ -28,7 +28,8 @@ namespace Shokunin.Persistence.Postgres.Migrations
             migrationBuilder.CreateIndex(
                 name: "ix_entities_created_utc_id",
                 table: "entities",
-                columns: new[] { "CreatedUtc", "Id" });
+                columns: new[] { "CreatedUtc", "Id" },
+                descending: new[] { true, false });
         }
 
         /// <inheritdoc />

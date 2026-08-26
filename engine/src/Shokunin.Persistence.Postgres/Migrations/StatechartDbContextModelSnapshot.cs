@@ -63,6 +63,7 @@ namespace Shokunin.Persistence.Postgres.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("CreatedUtc", "Id")
+                        .IsDescending(true, false)
                         .HasDatabaseName("ix_entities_created_utc_id");
 
                     b.ToTable("entities", (string)null);

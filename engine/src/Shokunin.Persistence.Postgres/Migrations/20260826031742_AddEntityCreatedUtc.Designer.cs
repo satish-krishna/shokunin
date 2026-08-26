@@ -12,7 +12,7 @@ using Shokunin.Persistence.EntityFramework;
 namespace Shokunin.Persistence.Postgres.Migrations
 {
     [DbContext(typeof(StatechartDbContext))]
-    [Migration("20260826025159_AddEntityCreatedUtc")]
+    [Migration("20260826031742_AddEntityCreatedUtc")]
     partial class AddEntityCreatedUtc
     {
         /// <inheritdoc />
@@ -66,6 +66,7 @@ namespace Shokunin.Persistence.Postgres.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("CreatedUtc", "Id")
+                        .IsDescending(true, false)
                         .HasDatabaseName("ix_entities_created_utc_id");
 
                     b.ToTable("entities", (string)null);
