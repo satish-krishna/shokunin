@@ -44,10 +44,12 @@ public static class Cursor
             var bytes = Convert.FromBase64String(FromUrlSafe(cursor));
             envelope = JsonSerializer.Deserialize<Envelope>(Encoding.UTF8.GetString(bytes));
         }
-        catch (Exception e) when (e is FormatException or JsonException or DecoderFallbackException)
+        catch (Exception e) when (e is FormatException or JsonException)
         {
-            // A malformed cursor is a bad REQUEST, never a 500. Caught narrowly by the three types
-            // this decode path can actually produce rather than by a bare catch.
+            // A malformed cursor is a bad REQUEST, never a 500. Caught narrowly by the two types this
+            // decode path can actually produce -- invalid base64 (FormatException) or invalid JSON
+            // (JsonException) -- rather than by a bare catch. Encoding.UTF8.GetString cannot throw
+            // here: it uses replacement-character fallback by default, not an exception-throwing one.
             return Error.Validation("cursor is malformed.");
         }
 

@@ -1,3 +1,6 @@
+using System;
+using System.Text;
+using System.Text.Json;
 using FluentAssertions;
 using Shokunin.SharedKernel;
 using Shokunin.Web;
@@ -55,12 +58,41 @@ public class CursorCodecTests
     }
 
     [Fact]
-    public void Encoding_is_url_safe()
+    public void Encoding_is_url_safe_and_round_trips_at_every_padding_length()
     {
-        // Cursors travel in a query string. '+' and '/' from standard base64 would need escaping and
-        // are a classic source of "works in curl, breaks in the browser" bugs.
-        var cursor = Cursor.Encode("fp", "ÿþý payload with spaces", "id/with/slashes");
+        // Cursors travel in a query string, where base64's '+', '/' and '=' all need escaping. The
+        // classic bug is a cursor that works in curl and breaks in a browser.
+        //
+        // Written as a property over many inputs rather than as one fixture, deliberately. An earlier
+        // version asserted url-safety against a single payload whose RAW base64 happened to contain
+        // none of those three characters already, so it passed against an Encode that performed no
+        // transformation at all. Varying the key length also walks every padding remainder, where one
+        // fixture exercises only one of them.
+        var rawContainedAnEscapable = false;
 
-        cursor.Should().NotContain("+").And.NotContain("/").And.NotContain("=");
+        for (var length = 1; length <= 40; length++)
+        {
+            var key = new string('k', length);
+            var cursor = Cursor.Encode("fp", key, length.ToString());
+
+            cursor.Should().MatchRegex("^[A-Za-z0-9_-]*$",
+                $"a cursor of key length {length} must be url-safe");
+
+            var decoded = Cursor.Decode(cursor, "fp");
+            decoded.IsSuccess.Should().BeTrue($"a cursor of key length {length} must round-trip");
+            decoded.Value.Should().Equal(key, length.ToString());
+
+            // Re-derive what plain base64 WOULD have produced for this same envelope. If no iteration
+            // ever produces one of the three characters, the loop above is not exercising the
+            // transformation and this fact has quietly stopped proving anything -- which is exactly
+            // how its predecessor failed. The assertion after the loop is the tripwire for that.
+            var plain = Convert.ToBase64String(Encoding.UTF8.GetBytes(
+                JsonSerializer.Serialize(new { v = 1, k = new[] { key, length.ToString() }, f = "fp" })));
+            rawContainedAnEscapable |= plain.Contains('+') || plain.Contains('/') || plain.Contains('=');
+        }
+
+        rawContainedAnEscapable.Should().BeTrue(
+            "no iteration produced a '+', '/' or '=' in plain base64, so this fact never exercised the "
+            + "url-safe transformation it exists to prove");
     }
 }
