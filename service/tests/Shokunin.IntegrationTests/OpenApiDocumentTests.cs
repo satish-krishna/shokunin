@@ -90,6 +90,17 @@ public class OpenApiDocumentTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Listing_entities_returns_the_status_the_document_declares()
+    {
+        var client = _factory.CreateClient();
+
+        var response = await client.GetAsync("/v1/entities?limit=1");
+
+        var declared = await DeclaredSuccessStatuses(client, "/v1/entities", "get");
+        declared.Should().Contain(((int)response.StatusCode).ToString());
+    }
+
+    [Fact]
     public async Task Publishing_a_definition_returns_a_status_the_document_declares()
     {
         var client = _factory.CreateClient();

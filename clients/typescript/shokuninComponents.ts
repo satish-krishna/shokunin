@@ -171,6 +171,39 @@ export const shokuninModulesEntitiesTransportCreateEntityEndpoint = (
     {}
   >({ url: "/v1/entities", method: "post", ...variables, signal });
 
+export type ShokuninModulesEntitiesTransportListEntitiesEndpointQueryParams = {
+  type?: string | null;
+  state?: string | null;
+  status?: string | null;
+  sort?: string | null;
+  order?: string | null;
+  cursor?: string | null;
+  /**
+   * @format int32
+   */
+  limit?: number | null;
+};
+
+export type ShokuninModulesEntitiesTransportListEntitiesEndpointError =
+  Fetcher.ErrorWrapper<undefined>;
+
+export type ShokuninModulesEntitiesTransportListEntitiesEndpointVariables = {
+  queryParams?: ShokuninModulesEntitiesTransportListEntitiesEndpointQueryParams;
+};
+
+export const shokuninModulesEntitiesTransportListEntitiesEndpoint = (
+  variables: ShokuninModulesEntitiesTransportListEntitiesEndpointVariables,
+  signal?: AbortSignal,
+) =>
+  shokuninFetch<
+    Schemas.ShokuninModulesEntitiesTransportListEntitiesResponse,
+    ShokuninModulesEntitiesTransportListEntitiesEndpointError,
+    undefined,
+    {},
+    ShokuninModulesEntitiesTransportListEntitiesEndpointQueryParams,
+    {}
+  >({ url: "/v1/entities", method: "get", ...variables, signal });
+
 export type ShokuninModulesEntitiesTransportGetCommandEndpointPathParams = {
   id: string;
 };
@@ -317,6 +350,7 @@ export const operationsByTag = {
     shokuninModulesDefinitionsTransportListDefinitionsEndpoint,
     shokuninModulesDefinitionsTransportPublishDefinitionEndpoint,
     shokuninModulesEntitiesTransportCreateEntityEndpoint,
+    shokuninModulesEntitiesTransportListEntitiesEndpoint,
     shokuninModulesEntitiesTransportGetCommandEndpoint,
     shokuninModulesEntitiesTransportGetEntityEndpoint,
     shokuninModulesEntitiesTransportGetEntityTransitionsEndpoint,

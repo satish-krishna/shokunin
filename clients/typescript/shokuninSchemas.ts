@@ -144,6 +144,40 @@ export type ShokuninModulesEntitiesTransportTransitionResponse = {
   at?: string;
 };
 
+export type ShokuninModulesEntitiesTransportListEntitiesResponse = {
+  items?: ShokuninModulesEntitiesTransportEntitySummaryResponse[];
+  nextCursor?: string | null;
+};
+
+export type ShokuninModulesEntitiesTransportEntitySummaryResponse = {
+  id?: string;
+  entityType?: string;
+  definitionId?: string;
+  /**
+   * @format int32
+   */
+  definitionVersion?: number;
+  state?: string;
+  status?: string;
+  /**
+   * @format int64
+   */
+  seq?: number;
+  /**
+   * @format date-time
+   */
+  createdUtc?: string;
+  /**
+   * @format date-time
+   */
+  closedAt?: string | null;
+};
+
+export type ShokuninModulesEntitiesTransportListEntitiesRequest = Record<
+  string,
+  never
+>;
+
 export type ShokuninModulesEntitiesTransportSubmitCommandRequest = {
   commandId?: string;
   event?: string;
