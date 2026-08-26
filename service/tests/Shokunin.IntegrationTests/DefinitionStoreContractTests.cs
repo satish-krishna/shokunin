@@ -306,20 +306,30 @@ public abstract class DefinitionStoreContractTests
         listed.Should().ContainSingle().Which.Id.Should().Be("some-workflow");
     }
 
-    [Fact]
-    public async Task A_full_keyset_walk_equals_an_unpaged_read()
+    /// <summary>
+    /// Every arm of the (Sort, Order) product gets its own walk. Before this theory existed, every
+    /// walking fact in this suite used only the default (CreatedUtc, Desc) arm, so flipping Gt to Lt in
+    /// the (Id, Desc) arm left the suite green while `?sort=id&amp;order=desc` paged forever.
+    /// </summary>
+    [Theory]
+    [InlineData(DefinitionSort.CreatedUtc, SortOrder.Desc)]
+    [InlineData(DefinitionSort.CreatedUtc, SortOrder.Asc)]
+    [InlineData(DefinitionSort.Id, SortOrder.Asc)]
+    [InlineData(DefinitionSort.Id, SortOrder.Desc)]
+    public async Task A_full_keyset_walk_equals_an_unpaged_read(DefinitionSort sort, SortOrder order)
     {
         var store = NewStore();
         foreach (var id in new[] { "a", "b", "c", "d", "e", "f", "g" })
             await Publish(store, id);
 
-        var unpaged = await store.List(Query(limit: 50), CancellationToken.None);
+        var unpaged = await store.List(Query(sort: sort, order: order, limit: 50), CancellationToken.None);
 
         var walked = new List<string>();
         DefinitionKey? after = null;
         do
         {
-            var page = await store.List(Query(after: after, limit: 3), CancellationToken.None);
+            var page = await store.List(
+                Query(sort: sort, order: order, after: after, limit: 3), CancellationToken.None);
             walked.AddRange(page.Items.Select(s => s.Id));
             after = page.Next;
         }
@@ -354,6 +364,93 @@ public abstract class DefinitionStoreContractTests
         var page = await store.List(Query(name: "%"), CancellationToken.None);
 
         page.Items.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// The definitions equivalent of EntityQueryContractTests.Ties_on_the_sort_field_do_not_break_the_walk
+    /// -- "the fact that actually proves the composite cursor" per the design spec, since a single-field
+    /// cursor passes a full-walk fact but fails one where several rows share the sort field's value.
+    /// </summary>
+    /// <remarks>
+    /// Unlike EntityQueryContractTests.Seed, IDefinitionStore.Publish stamps CreatedUtc itself
+    /// (DateTime.UtcNow at each store implementation) with no injected clock and no parameter to
+    /// override it, so a tie cannot be FORCED deterministically through the public port the way the
+    /// entities fact forces one. The strongest fact reachable here publishes many distinct ids
+    /// CONCURRENTLY, on independent store instances over the same data, which maximizes the chance real
+    /// writes land on the same tick and is certain to collide within the same millisecond on Mongo,
+    /// where CreatedUtc is BSON-truncated. The walk must visit every id exactly once regardless of
+    /// whether a genuine tie materializes on a given run and a given provider.
+    /// </remarks>
+    [Fact]
+    public async Task Definitions_sharing_one_CreatedUtc_do_not_break_the_walk()
+    {
+        const int count = 8;
+
+        var stores = new IDefinitionStore[count];
+        stores[0] = NewStore();
+        for (var i = 1; i < count; i++)
+        {
+            stores[i] = NewStoreOnSameData();
+        }
+
+        var publishes = new Task<Result<PublishOutcome>>[count];
+        for (var i = 0; i < count; i++)
+        {
+            publishes[i] = stores[i].Publish(Draft($"tie-{i}", TextA), CancellationToken.None);
+        }
+
+        await Task.WhenAll(publishes);
+
+        var reader = NewStoreOnSameData();
+        var walked = new List<string>();
+        DefinitionKey? after = null;
+        do
+        {
+            var page = await reader.List(Query(after: after, limit: 3), CancellationToken.None);
+            walked.AddRange(page.Items.Select(s => s.Id));
+            after = page.Next;
+        }
+        while (after is not null);
+
+        walked.Should().HaveCount(count);
+        walked.Should().OnlyHaveUniqueItems();
+    }
+
+    [Fact]
+    public async Task Next_is_null_on_the_final_page()
+    {
+        var store = NewStore();
+        await Publish(store, "solo");
+
+        var page = await store.List(Query(limit: 50), CancellationToken.None);
+
+        page.Items.Should().HaveCount(1);
+        page.Next.Should().BeNull();
+    }
+
+    /// <summary>
+    /// The definitions equivalent of EntityQueryContractTests.A_cursor_naming_an_absent_row_still_advances.
+    /// After is the exclusive lower bound in the requested order, NOT a pointer to a row that must still
+    /// exist. Publish stamps its own CreatedUtc, so the absent key's timestamp is read back from an
+    /// actually-published row rather than constructed, and paired with an id that sorts after every real
+    /// id so it matches no row by coincidence.
+    /// </summary>
+    [Fact]
+    public async Task A_cursor_naming_an_absent_row_still_advances()
+    {
+        var store = NewStore();
+        await Publish(store, "a");
+        await Publish(store, "b");
+        await Publish(store, "c");
+
+        var unpaged = (await store.List(Query(limit: 50), CancellationToken.None)).Items;
+        // Default order is CreatedUtc descending, so index 1 is the middle-published row.
+        var middle = unpaged[1];
+        var absent = new DefinitionKey(middle.CreatedUtc, "zzz-never-published");
+
+        var page = await store.List(Query(after: absent), CancellationToken.None);
+
+        page.Items.Select(s => s.Id).Should().Equal(unpaged[2].Id);
     }
 
     [Fact]

@@ -97,16 +97,25 @@ public abstract class EntityQueryContractTests
             .Items.Select(e => e.Id).Should().Equal("b");
     }
 
-    [Fact]
-    public async Task A_full_keyset_walk_equals_an_unpaged_read()
+    /// <summary>
+    /// Every arm of the (Sort, Order) product gets its own walk. Before this theory existed, every
+    /// walking fact in this suite used only the default (CreatedUtc, Desc) arm, so flipping Gt to Lt in
+    /// the (Id, Desc) arm left the suite green while `?sort=id&amp;order=desc` paged forever.
+    /// </summary>
+    [Theory]
+    [InlineData(EntitySort.CreatedUtc, SortOrder.Desc)]
+    [InlineData(EntitySort.CreatedUtc, SortOrder.Asc)]
+    [InlineData(EntitySort.Id, SortOrder.Asc)]
+    [InlineData(EntitySort.Id, SortOrder.Desc)]
+    public async Task A_full_keyset_walk_equals_an_unpaged_read(EntitySort sort, SortOrder order)
     {
         var (store, q) = NewPair();
         Seed(store, Enumerable.Range(0, 7)
             .Select(i => ($"e{i}", "t", "s", EntityStatus.InProgress, i))
             .ToArray());
 
-        var unpaged = await q.Query(Q(limit: 50), CancellationToken.None);
-        var walked = await WalkAll(q, 3, Q());
+        var unpaged = await q.Query(Q(sort: sort, order: order, limit: 50), CancellationToken.None);
+        var walked = await WalkAll(q, 3, Q(sort: sort, order: order));
 
         walked.Should().Equal(unpaged.Items.Select(e => e.Id));
         walked.Should().OnlyHaveUniqueItems();
