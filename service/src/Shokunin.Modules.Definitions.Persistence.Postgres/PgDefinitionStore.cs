@@ -109,21 +109,32 @@ public sealed class PgDefinitionStore(DefinitionsDbContext db, ILogger<PgDefinit
         var kind = query.Kind?.ToString();
         var active = DefinitionStatus.Active.ToString();
 
-        // Filtered in SQL, collapsed to one row per id in memory. "Latest per group" has no reliably
-        // translatable LINQ shape on EF Core 8, and the catalog is deliberately small enough that a
-        // second round trip or a raw window function would buy nothing. Paging arrives in Slice 4.
-        var rows = await db.Definitions
-            .AsNoTracking()
-            .Where(r => kind == null || r.Kind == kind)
-            .Where(r => query.IncludeDeprecated || r.Status == active)
-            .ToListAsync(ct);
+        // Latest version per id, computed in the database. DISTINCT ON has no LINQ shape on EF Core 8,
+        // but a group-max join does translate -- to ONE statement with the GROUP BY, the ordering and
+        // the limit all pushed down (see docs/superpowers/plans/reports/2026-08-25-ef8-group-max-probe.md
+        // for the generated SQL). Raw SQL was the alternative and was rejected: it is invisible to
+        // EfModelDriftGate and to every compile-time check in this repository.
+        //
+        // The filters live INSIDE the grouped subquery, which preserves the previous semantic exactly:
+        // includeDeprecated=false yields the latest ACTIVE version even when a newer deprecated one
+        // exists. The outer side is deliberately unfiltered -- (Id, Version) is the primary key, so the
+        // join admits exactly the row the subquery already qualified, and repeating the predicates
+        // outside would be redundant noise in the plan.
+        var heads =
+            from x in db.Definitions.AsNoTracking()
+            where (kind == null || x.Kind == kind) && (query.IncludeDeprecated || x.Status == active)
+            group x by x.Id into g
+            select new { Id = g.Key, V = g.Max(x => x.Version) };
 
-        return rows
-            .GroupBy(r => r.Id)
-            .Select(g => g.OrderByDescending(r => r.Version).First())
-            .OrderBy(r => r.Id, StringComparer.Ordinal)
-            .Select(ToSummary)
-            .ToList();
+        // orderby r.Id runs against the C-collated column, which keeps this byte-ordered and therefore
+        // identical to the StringComparer.Ordinal sort it replaces.
+        var rows = await (
+            from r in db.Definitions.AsNoTracking()
+            join m in heads on new { r.Id, V = r.Version } equals new { m.Id, m.V }
+            orderby r.Id
+            select r).ToListAsync(ct);
+
+        return rows.Select(ToSummary).ToList();
     }
 
     public async Task<Result<DefinitionRecord>> Latest(string id, CancellationToken ct)

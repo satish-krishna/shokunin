@@ -112,18 +112,22 @@ public sealed class MongoDefinitionStore : IDefinitionStore
             filter &= builder.Eq(d => d.Status, DefinitionStatus.Active.ToString());
         }
 
-        var cursor = await _collection.FindAsync(filter, cancellationToken: ct);
-        var documents = await cursor.ToListAsync(ct);
+        // Latest version per id, computed server-side, matching PgDefinitionStore's group-max join.
+        // No collation is set on this aggregation: Mongo compares strings binary by default, which is
+        // what keeps both sorts byte-ordered and therefore identical to the StringComparer.Ordinal sort
+        // this replaces.
+        //
+        // The second sort is load-bearing rather than redundant: $group does not preserve input order,
+        // so the ordering the caller sees must be re-established after the grouping.
+        var documents = await _collection.Aggregate()
+            .Match(filter)
+            .SortBy(d => d.DefinitionId).ThenByDescending(d => d.Version)
+            .Group(d => d.DefinitionId, g => new { Id = g.Key, Doc = g.First() })
+            .ReplaceRoot(x => x.Doc)
+            .SortBy(d => d.DefinitionId)
+            .ToListAsync(ct);
 
-        // Collapsed to one row per id in memory, matching PgDefinitionStore. An aggregation pipeline
-        // would do it server-side and would be the right call once paging exists; today it would be a
-        // second idiom for a catalog small enough not to need one.
-        return documents
-            .GroupBy(d => d.DefinitionId)
-            .Select(g => g.OrderByDescending(d => d.Version).First())
-            .OrderBy(d => d.DefinitionId, StringComparer.Ordinal)
-            .Select(ToSummary)
-            .ToList();
+        return documents.Select(ToSummary).ToList();
     }
 
     public async Task<Result<DefinitionRecord>> Latest(string id, CancellationToken ct)
