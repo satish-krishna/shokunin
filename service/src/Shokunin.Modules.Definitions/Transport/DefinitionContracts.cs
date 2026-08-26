@@ -106,7 +106,7 @@ public sealed class ListDefinitionsRequest
 /// one is not.</summary>
 public sealed class ListDefinitionsResponse
 {
-    public DefinitionSummaryResponse[] Definitions { get; set; } = [];
+    public DefinitionSummaryResponse[] Items { get; set; } = [];
 
     public string? NextCursor { get; set; }
 }

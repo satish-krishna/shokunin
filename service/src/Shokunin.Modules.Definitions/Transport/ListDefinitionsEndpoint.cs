@@ -39,7 +39,7 @@ internal sealed class ListDefinitionsEndpoint(IDefinitionStore store)
             {
                 await SendResultAsync(
                     Result<ListDefinitionsResponse>.Failure(
-                        Error.Validation($"unknown definition kind '{req.Kind}'; expected 'Workflow' or 'Statechart'")),
+                        Error.Validation($"unknown definition kind '{req.Kind}'; expected 'Workflow' or 'Statechart'.")),
                     r => r,
                     ct);
                 return;
@@ -57,7 +57,7 @@ internal sealed class ListDefinitionsEndpoint(IDefinitionStore store)
             {
                 await SendResultAsync(
                     Result<ListDefinitionsResponse>.Failure(
-                        Error.Validation($"unknown sort '{req.Sort}'; expected 'createdUtc' or 'id'")),
+                        Error.Validation($"unknown sort '{req.Sort}'; expected 'createdUtc' or 'id'.")),
                     r => r,
                     ct);
                 return;
@@ -73,7 +73,7 @@ internal sealed class ListDefinitionsEndpoint(IDefinitionStore store)
             {
                 await SendResultAsync(
                     Result<ListDefinitionsResponse>.Failure(
-                        Error.Validation($"unknown order '{req.Order}'; expected 'asc' or 'desc'")),
+                        Error.Validation($"unknown order '{req.Order}'; expected 'asc' or 'desc'.")),
                     r => r,
                     ct);
                 return;
@@ -85,7 +85,7 @@ internal sealed class ListDefinitionsEndpoint(IDefinitionStore store)
         {
             await SendResultAsync(
                 Result<ListDefinitionsResponse>.Failure(
-                    Error.Validation($"limit must be between 1 and {MaxLimit}")),
+                    Error.Validation($"limit must be between 1 and {MaxLimit}.")),
                 r => r,
                 ct);
             return;
@@ -106,7 +106,14 @@ internal sealed class ListDefinitionsEndpoint(IDefinitionStore store)
             var parts = decoded.Value!;
             if (parts.Length != 2
                 || !DateTime.TryParse(parts[0], CultureInfo.InvariantCulture,
-                       DateTimeStyles.RoundtripKind, out var createdUtc))
+                       DateTimeStyles.RoundtripKind, out var createdUtc)
+                // Kind must be UTC, not merely parseable. RoundtripKind yields Unspecified for a
+                // timestamp carrying no 'Z' and no offset, and Local for one carrying an offset --
+                // neither of which a server-minted cursor produces, but both of which a forged one can.
+                // Npgsql refuses to write a non-UTC DateTime to a timestamp-with-time-zone column (a 500),
+                // while the Mongo driver silently coerces it through ToUniversalTime (a wrong page as a
+                // 200). Rejecting here keeps both providers on the same 400.
+                || createdUtc.Kind != DateTimeKind.Utc)
             {
                 await SendResultAsync(
                     Result<ListDefinitionsResponse>.Failure(Error.Validation("cursor is malformed.")), r => r, ct);
@@ -129,7 +136,7 @@ internal sealed class ListDefinitionsEndpoint(IDefinitionStore store)
 
         Result<ListDefinitionsResponse> result = new ListDefinitionsResponse
         {
-            Definitions = page.Items.Select(DefinitionSummaryResponse.From).ToArray(),
+            Items = page.Items.Select(DefinitionSummaryResponse.From).ToArray(),
             NextCursor = page.Next is null
                 ? null
                 : Cursor.Encode(

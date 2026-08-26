@@ -1,8 +1,12 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Json;
 using System.Threading.Tasks;
 using FluentAssertions;
+using Shokunin.Web;
 using Xunit;
 
 namespace Shokunin.IntegrationTests;
@@ -98,8 +102,8 @@ public class DefinitionEndpointTests : IAsyncLifetime
 
         var listed = await _client.GetFromJsonAsync<ListPayload>("/v1/definitions");
 
-        listed!.Definitions.Should().Contain(d => d.Id == "ep-list" && d.Version == 2);
-        listed.Definitions.Should().NotContain(d => d.Id == "ep-list" && d.Version == 1);
+        listed!.Items.Should().Contain(d => d.Id == "ep-list" && d.Version == 2);
+        listed.Items.Should().NotContain(d => d.Id == "ep-list" && d.Version == 1);
     }
 
     [Fact]
@@ -130,7 +134,7 @@ public class DefinitionEndpointTests : IAsyncLifetime
         deleted.StatusCode.Should().Be(HttpStatusCode.OK);
 
         var listed = await _client.GetFromJsonAsync<ListPayload>("/v1/definitions");
-        listed!.Definitions.Should().NotContain(d => d.Id == "ep-deprecate");
+        listed!.Items.Should().NotContain(d => d.Id == "ep-deprecate");
 
         var pinned = await _client.GetFromJsonAsync<DefinitionPayload>("/v1/definitions/ep-deprecate/versions/1");
         pinned!.Text.Should().Be(Statechart, "an entity pinned to a deprecated version must keep resolving");
@@ -165,7 +169,93 @@ public class DefinitionEndpointTests : IAsyncLifetime
         var included = await _client.GetFromJsonAsync<ListPayload>(
             "/v1/definitions?includeDeprecated=true&type=Statechart");
 
-        included!.Definitions.Should().Contain(d => d.Id == "ep-filter" && d.Status == "Deprecated");
+        included!.Items.Should().Contain(d => d.Id == "ep-filter" && d.Status == "Deprecated");
+    }
+
+    /// <summary>
+    /// Proves the cursor round-trip for /v1/definitions the same way ListEntitiesTests proves it for
+    /// /v1/entities. Nothing structurally forces the two endpoints to agree on Cursor.Encode's argument
+    /// order or on what belongs in the fingerprint (ADR-0034's "accepted cost"), so this endpoint needs
+    /// its own walk, not a shared one.
+    /// </summary>
+    [Fact]
+    public async Task A_full_keyset_walk_over_http_returns_every_definition_exactly_once()
+    {
+        var prefix = Guid.NewGuid().ToString("N")[..8];
+        var ids = new List<string>();
+        for (var i = 0; i < 7; i++)
+        {
+            var id = $"walk-{prefix}-{i}";
+            var response = await _client.PostAsJsonAsync("/v1/definitions", PublishBody(id, Statechart));
+            response.IsSuccessStatusCode.Should().BeTrue();
+            ids.Add(id);
+        }
+
+        var walked = new List<string>();
+        string? cursor = null;
+        do
+        {
+            var url = cursor is null
+                ? "/v1/definitions?limit=3"
+                : $"/v1/definitions?limit=3&cursor={cursor}";
+            var page = await _client.GetFromJsonAsync<ListPayload>(url);
+            page.Should().NotBeNull();
+            walked.AddRange(page!.Items.Select(d => d.Id));
+            cursor = page.NextCursor;
+        }
+        while (cursor is not null);
+
+        walked.Should().OnlyHaveUniqueItems();
+        walked.Where(ids.Contains).Should().BeEquivalentTo(ids);
+    }
+
+    [Fact]
+    public async Task A_definitions_cursor_cannot_be_carried_into_a_different_filter()
+    {
+        for (var i = 0; i < 4; i++)
+        {
+            var response = await _client.PostAsJsonAsync(
+                "/v1/definitions", PublishBody($"filter-carry-{i}", Statechart));
+            response.IsSuccessStatusCode.Should().BeTrue();
+        }
+
+        var first = await _client.GetFromJsonAsync<ListPayload>("/v1/definitions?limit=2");
+        first!.NextCursor.Should().NotBeNull();
+
+        var response2 = await _client.GetAsync(
+            $"/v1/definitions?limit=2&type=Workflow&cursor={first.NextCursor}");
+
+        response2.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task A_definitions_limit_above_the_maximum_is_rejected_rather_than_clamped()
+    {
+        // Rejected, not clamped: a silent clamp is how a client convinces itself it read the whole
+        // catalog.
+        var response = await _client.GetAsync("/v1/definitions?limit=1000");
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    /// <summary>
+    /// A forged cursor's timestamp must be rejected for carrying anything but DateTimeKind.Utc, not
+    /// merely for being unparseable. Built with Cursor.Encode so it passes the fingerprint check and
+    /// genuinely reaches the Kind check -- a cursor rejected earlier for a fingerprint mismatch would
+    /// prove nothing about this guard. Kind.Unspecified (no 'Z', no offset) is a 500 on Postgres
+    /// (Npgsql refuses a non-UTC DateTime for timestamptz) and a silently wrong page on Mongo (the
+    /// driver coerces it through ToUniversalTime); this fact pins both providers to the same 400.
+    /// </summary>
+    [Fact]
+    public async Task A_cursor_with_a_non_UTC_timestamp_is_rejected_as_malformed()
+    {
+        // Matches ListDefinitionsEndpoint.Fingerprint for a request with no kind, includeDeprecated,
+        // name, sort, or order set.
+        var forged = Cursor.Encode("||||", "2026-01-01T00:00:00", "abc");
+
+        var response = await _client.GetAsync($"/v1/definitions?cursor={forged}");
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
     private sealed class DefinitionPayload
@@ -181,6 +271,7 @@ public class DefinitionEndpointTests : IAsyncLifetime
 
     private sealed class ListPayload
     {
-        public DefinitionPayload[] Definitions { get; set; } = [];
+        public DefinitionPayload[] Items { get; set; } = [];
+        public string? NextCursor { get; set; }
     }
 }
