@@ -149,7 +149,8 @@ public sealed class MongoEntityStore : IEntityStore
         Status = e.Status,
         Data = e.Data,
         Seq = seq,
-        ClosedAt = e.ClosedAt
+        ClosedAt = e.ClosedAt,
+        CreatedUtc = e.CreatedUtc
     };
 
     private static EntityInstance ToInstance(EntityDocument d) => new()
@@ -162,7 +163,8 @@ public sealed class MongoEntityStore : IEntityStore
         Status = d.Status,
         Data = d.Data,
         Seq = d.Seq,
-        ClosedAt = d.ClosedAt
+        ClosedAt = d.ClosedAt,
+        CreatedUtc = d.CreatedUtc
     };
 
     private static TransitionDocument ToDocument(TransitionRecord r) => new()

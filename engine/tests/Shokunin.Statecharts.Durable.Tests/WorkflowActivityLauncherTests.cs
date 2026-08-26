@@ -125,6 +125,7 @@ public class WorkflowActivityLauncherTests : IClassFixture<PostgresFixture>
                 Status = EntityStatus.InProgress,
                 Data = new JObject { ["title"] = "x" },
                 Seq = 3,
+                CreatedUtc = DateTime.UtcNow,
             };
 
             await launcher.Launch("build-wf", entity);

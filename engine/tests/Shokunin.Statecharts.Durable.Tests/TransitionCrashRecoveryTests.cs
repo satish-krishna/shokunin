@@ -239,6 +239,7 @@ public class TransitionCrashRecoveryTests : IClassFixture<PostgresFixture>
                 Status = EntityStatus.WaitingOnHuman,
                 Data = new JObject { ["title"] = "Some feature", ["riskLevel"] = "high" },
                 Seq = 0,
+                CreatedUtc = DateTime.UtcNow,
             });
         }
 
@@ -385,6 +386,7 @@ public class TransitionCrashRecoveryTests : IClassFixture<PostgresFixture>
                 Status = EntityStatus.WaitingOnHuman,
                 Data = new JObject { ["title"] = "Some feature", ["riskLevel"] = "high" },
                 Seq = 0,
+                CreatedUtc = DateTime.UtcNow,
             });
         }
 

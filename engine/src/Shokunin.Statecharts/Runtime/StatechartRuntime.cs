@@ -56,7 +56,8 @@ public sealed class StatechartRuntime
             Id = id, EntityType = _def.EntityType,
             DefinitionId = EntityInstance.UnpinnedDefinitionId(_def.EntityType), DefinitionVersion = 1,
             State = _def.Initial,
-            Status = status, Data = initialData, Seq = 0
+            Status = status, Data = initialData, Seq = 0,
+            CreatedUtc = DateTime.UtcNow
         };
         if (state.Terminal) entity.ClosedAt = _clock();
         _store.Create(entity);                                  // the SINGLE write for creation

@@ -268,6 +268,7 @@ public class ActivitySpineMultiHostTests : IClassFixture<PostgresFixture>
                 Status = EntityStatus.InProgress,
                 Data = new JObject { ["title"] = "SSO login", ["riskLevel"] = "high" },
                 Seq = launchEpoch,
+                CreatedUtc = DateTime.UtcNow,
             };
             using (var seedScope = provider.CreateScope())
             {

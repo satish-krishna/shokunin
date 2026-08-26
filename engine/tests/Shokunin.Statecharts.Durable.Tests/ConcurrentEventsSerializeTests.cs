@@ -231,6 +231,7 @@ public class ConcurrentEventsSerializeTests : IClassFixture<PostgresFixture>
                 Status = EntityStatus.InProgress,
                 Data = new JObject { ["title"] = "Some feature", ["riskLevel"] = "high" },
                 Seq = 0,
+                CreatedUtc = DateTime.UtcNow,
             });
         }
 

@@ -104,6 +104,7 @@ public class DispatcherEpochTests : IClassFixture<PostgresFixture>
                 Status = EntityStatus.InProgress,
                 Data = new JObject { ["title"] = "Some feature", ["riskLevel"] = "high" },
                 Seq = 5,
+                CreatedUtc = DateTime.UtcNow,
             });
         }
 

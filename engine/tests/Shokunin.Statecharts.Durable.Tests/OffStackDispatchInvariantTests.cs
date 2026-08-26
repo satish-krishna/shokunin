@@ -165,6 +165,7 @@ public class OffStackDispatchInvariantTests : IClassFixture<PostgresFixture>
                 Status = EntityStatus.WaitingOnHuman,
                 Data = new JObject { ["title"] = "Some feature", ["riskLevel"] = "high" },
                 Seq = 0,
+                CreatedUtc = DateTime.UtcNow,
             });
         }
 
@@ -228,6 +229,7 @@ public class OffStackDispatchInvariantTests : IClassFixture<PostgresFixture>
                 Status = EntityStatus.WaitingOnHuman,
                 Data = new JObject { ["title"] = "Some other feature", ["riskLevel"] = "high" },
                 Seq = 0,
+                CreatedUtc = DateTime.UtcNow,
             });
         }
 

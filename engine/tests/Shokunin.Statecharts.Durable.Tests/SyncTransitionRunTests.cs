@@ -112,6 +112,7 @@ public class SyncTransitionRunTests : IClassFixture<PostgresFixture>
                 Status = EntityStatus.InProgress,
                 Data = new JObject { ["title"] = "SSO login", ["riskLevel"] = "high" },
                 Seq = 0,
+                CreatedUtc = DateTime.UtcNow,
             });
         }
 

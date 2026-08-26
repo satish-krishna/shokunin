@@ -51,6 +51,9 @@ public sealed class EntityDocument
     [BsonElement("definitionVersion")]
     public int DefinitionVersion { get; set; }
 
+    [BsonElement("createdAt")]
+    public DateTime CreatedUtc { get; set; }
+
     [BsonElement("state")]
     public string State { get; set; } = string.Empty;
 

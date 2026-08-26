@@ -180,7 +180,8 @@ public sealed class EfEntityStore(StatechartDbContext db, IUniqueViolationClassi
         Status = r.Status,
         Data = r.Data,
         Seq = r.Seq,
-        ClosedAt = r.ClosedAt
+        ClosedAt = r.ClosedAt,
+        CreatedUtc = r.CreatedUtc
     };
 
     private static EntityRow ToRow(EntityInstance e) => new()
@@ -193,6 +194,7 @@ public sealed class EfEntityStore(StatechartDbContext db, IUniqueViolationClassi
         Status = e.Status,
         Data = e.Data,
         Seq = e.Seq,
-        ClosedAt = e.ClosedAt
+        ClosedAt = e.ClosedAt,
+        CreatedUtc = e.CreatedUtc
     };
 }

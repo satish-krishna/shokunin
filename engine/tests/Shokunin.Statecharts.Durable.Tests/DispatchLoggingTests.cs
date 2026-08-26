@@ -1,3 +1,4 @@
+using System;
 using FluentAssertions;
 using System.Threading;
 using Microsoft.Extensions.DependencyInjection;
@@ -87,6 +88,7 @@ public class DispatchLoggingTests : IClassFixture<PostgresFixture>
                 Status = EntityStatus.InProgress,
                 Data = new JObject { ["title"] = "Some feature", ["riskLevel"] = "high" },
                 Seq = 5,
+                CreatedUtc = DateTime.UtcNow,
             });
         }
 
@@ -144,6 +146,7 @@ public class DispatchLoggingTests : IClassFixture<PostgresFixture>
                 Status = EntityStatus.WaitingOnHuman,
                 Data = new JObject { ["title"] = "Some feature", ["riskLevel"] = "high" },
                 Seq = 0,
+                CreatedUtc = DateTime.UtcNow,
             });
         }
 
@@ -209,6 +212,7 @@ public class DispatchLoggingTests : IClassFixture<PostgresFixture>
                 Status = EntityStatus.WaitingOnHuman,
                 Data = new JObject { ["title"] = "Some feature", ["riskLevel"] = "high" },
                 Seq = 0,
+                CreatedUtc = DateTime.UtcNow,
             });
         }
 

@@ -73,6 +73,7 @@ public sealed class StatechartDispatcher : IStatechartDispatcher
             Status = status,
             Data = data,
             Seq = 0,
+            CreatedUtc = DateTime.UtcNow,
         };
         if (state.Terminal) entity.ClosedAt = _clock();
 

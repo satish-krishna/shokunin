@@ -39,6 +39,15 @@ public sealed class EntityInstance
     /// not read and which this member never holds.</summary>
     public required int DefinitionVersion { get; init; }
 
+    /// <summary>When this entity was created, in UTC. Set once at creation and never rewritten.
+    /// DateTime rather than DateTimeOffset, matching the UTC-DateTime convention the rest of this
+    /// codebase uses (CommandRecord, DefinitionRecord); the sibling ClosedAt is DateTimeOffset? and
+    /// is the known odd one out, deliberately left alone by the slice that added this member.
+    /// Required rather than defaulted to DateTime.UtcNow: a default would let a provider adapter
+    /// silently forget to map the stored value and return "now" instead of the truth, where required
+    /// makes that omission a compile error in ToInstance.</summary>
+    public required DateTime CreatedUtc { get; init; }
+
     public required string State { get; set; }
     public EntityStatus Status { get; set; }
     public JObject Data { get; set; } = new();

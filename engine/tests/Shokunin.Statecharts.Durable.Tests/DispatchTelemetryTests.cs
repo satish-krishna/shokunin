@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Concurrent;
 using System.Threading;
 using System.Diagnostics;
@@ -107,6 +108,7 @@ public class DispatchTelemetryTests : IClassFixture<PostgresFixture>
                 Status = EntityStatus.InProgress,
                 Data = new JObject { ["title"] = "Some feature", ["riskLevel"] = "high" },
                 Seq = 5,
+                CreatedUtc = DateTime.UtcNow,
             });
         }
 
@@ -176,6 +178,7 @@ public class DispatchTelemetryTests : IClassFixture<PostgresFixture>
                 Status = EntityStatus.WaitingOnHuman,
                 Data = new JObject { ["title"] = "Some feature", ["riskLevel"] = "high" },
                 Seq = 0,
+                CreatedUtc = DateTime.UtcNow,
             });
         }
 
@@ -322,6 +325,7 @@ public class DispatchTelemetryTests : IClassFixture<PostgresFixture>
                 Status = EntityStatus.WaitingOnHuman,
                 Data = new JObject { ["title"] = "Some feature", ["riskLevel"] = "high" },
                 Seq = 0,
+                CreatedUtc = DateTime.UtcNow,
             });
         }
 
@@ -391,6 +395,7 @@ public class DispatchTelemetryTests : IClassFixture<PostgresFixture>
                 Status = EntityStatus.WaitingOnHuman,
                 Data = new JObject { ["title"] = "Some feature", ["riskLevel"] = "high" },
                 Seq = 0,
+                CreatedUtc = DateTime.UtcNow,
             });
         }
 

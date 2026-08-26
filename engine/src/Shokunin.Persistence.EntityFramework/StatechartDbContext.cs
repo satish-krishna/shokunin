@@ -39,6 +39,14 @@ public class StatechartDbContext(DbContextOptions<StatechartDbContext> options) 
             b.Property(e => e.Data)
                 .HasConversion(new JObjectValueConverter())
                 .HasColumnType("text");
+
+            b.Property(e => e.CreatedUtc).IsRequired();
+
+            // Serves the default (CreatedUtc, Id) keyset walk. Deliberately ONE index, not one per
+            // filter combination: a selective type filter walks this index in order and discards
+            // non-matching rows, which is the accepted trade recorded in the slice's design under
+            // "Known limits".
+            b.HasIndex(e => new { e.CreatedUtc, e.Id }).HasDatabaseName("ix_entities_created_utc_id");
         });
 
         modelBuilder.Entity<TransitionLogRow>(b =>
@@ -73,6 +81,7 @@ public class EntityRow
     public JObject Data { get; set; } = new();
     public long Seq { get; set; }
     public DateTimeOffset? ClosedAt { get; set; }
+    public DateTime CreatedUtc { get; set; }
 }
 
 /// <summary>
