@@ -131,6 +131,8 @@ Read routes validate and return `400` rather than `404`. An id that cannot legal
 
 It is set at the two construction sites (`StatechartDispatcher`, `StatechartRuntime`) with `DateTime.UtcNow`, matching how `CreatedUtc` is already set in `PgDefinitionStore` and `MongoDefinitionStore`. No clock abstraction is introduced: this repository has none, and one here would be a second idiom for a field written twice and never read for logic. Contract tests construct `EntityInstance` directly and so get deterministic timestamps without one.
 
+**Correction (2026-08-26): the "this repository has none" justification was false at this exact call site.** Both `StatechartDispatcher` and `StatechartRuntime` already inject a clock abstraction, `Func<DateTimeOffset> _clock`, and use it on the very next line to set `ClosedAt`. The final-review fix wave changed `CreatedUtc` at both sites from the raw `DateTime.UtcNow` call to `_clock().UtcDateTime`, so a single injected clock now drives both timestamps instead of one construction sourcing time from an abstraction and the next line sourcing it from the system clock directly. Contract tests are unaffected: they still construct `EntityInstance` directly and never go through either dispatcher/runtime construction site.
+
 `EntityRow` and `EntityDocument` gain the matching member.
 
 The Postgres migration adds the column `NOT NULL DEFAULT now()` and then drops the default, so existing rows receive a bounded lie (migration time) and future rows must supply a real value. This is acceptable only because no deployment of this system exists; that exemption expires the day one does.
