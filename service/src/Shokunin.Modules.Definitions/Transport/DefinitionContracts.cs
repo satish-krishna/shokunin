@@ -70,10 +70,10 @@ public sealed class DefinitionSummaryResponse
     };
 }
 
-/// <summary>Two public properties, so FastEndpoints.Swagger builds a schema for it. Issue #24's
-/// NotSupportedException needs a request DTO with ZERO public properties; the roadmap predicted this
-/// endpoint would be the first to hit that trap and it is wrong. Do not add ExcludeFromDescription()
-/// here — see Task 9.</summary>
+/// <summary>Multiple public properties, so FastEndpoints.Swagger builds a schema for it (Issue #24's
+/// NotSupportedException needs a request DTO with ZERO public properties, and this one always had
+/// more than zero). Cursor, Sort, Order and Limit follow the same idiom ListEntitiesRequest already
+/// established, rather than inventing a second paging shape for this catalog.</summary>
 public sealed class ListDefinitionsRequest
 {
     /// <summary>Bound from the "type" query parameter for the caller, named Kind internally so it never
@@ -85,14 +85,30 @@ public sealed class ListDefinitionsRequest
     /// required:true even though the endpoint defaults it happily, which tells every generated client
     /// that a plain list call must send a value it does not have to send. Null means false.</summary>
     public bool? IncludeDeprecated { get; set; }
+
+    /// <summary>Case-insensitive substring match over the id. Null means no filter.</summary>
+    public string? Name { get; set; }
+
+    /// <summary>"createdUtc" or "id", parsed case-insensitively. Null means "createdUtc".</summary>
+    public string? Sort { get; set; }
+
+    /// <summary>"asc" or "desc", parsed case-insensitively. Null means the direction that matches
+    /// Sort's default.</summary>
+    public string? Order { get; set; }
+
+    public string? Cursor { get; set; }
+
+    public int? Limit { get; set; }
 }
 
 /// <summary>Wrapped in an object rather than returned as a bare array: a top-level array has nowhere to
-/// grow a paging cursor when Slice 4 arrives, and changing the envelope later is a breaking change
-/// where adding a field to one is not.</summary>
+/// grow a paging cursor, and changing the envelope later is a breaking change where adding a field to
+/// one is not.</summary>
 public sealed class ListDefinitionsResponse
 {
     public DefinitionSummaryResponse[] Definitions { get; set; } = [];
+
+    public string? NextCursor { get; set; }
 }
 
 public sealed class GetDefinitionRequest

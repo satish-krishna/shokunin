@@ -71,6 +71,23 @@ public class DefinitionEndpointTests : IAsyncLifetime
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
+    /// <summary>
+    /// Enum.TryParse accepts numeric strings, so "99" parses to an undefined enum value that would
+    /// then silently drop or mis-apply a filter and return a wrong answer as a 200 instead of a 400.
+    /// One InlineData per parameter, because a regression realistically drops the IsDefined check on
+    /// just one of the three parses in ListDefinitionsEndpoint, not all of them at once.
+    /// </summary>
+    [Theory]
+    [InlineData("type")]
+    [InlineData("sort")]
+    [InlineData("order")]
+    public async Task A_numeric_string_for_an_enum_query_parameter_is_rejected_with_400(string parameterName)
+    {
+        var response = await _client.GetAsync($"/v1/definitions?{parameterName}=99");
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
     [Fact]
     public async Task Listing_returns_the_latest_version_of_each_id()
     {

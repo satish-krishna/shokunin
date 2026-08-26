@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -8,6 +7,7 @@ using Microsoft.Extensions.Logging;
 using Shokunin.Modules.Definitions.Domain;
 using Shokunin.Persistence.Postgres;
 using Shokunin.SharedKernel;
+using Shokunin.Statecharts.Runtime;
 
 namespace Shokunin.Modules.Definitions.Persistence.Postgres;
 
@@ -104,10 +104,17 @@ public sealed class PgDefinitionStore(DefinitionsDbContext db, ILogger<PgDefinit
             $"definition {draft.Id} could not be versioned after {PublishAttempts} attempts under concurrent publishes");
     }
 
-    public async Task<IReadOnlyList<DefinitionSummary>> List(DefinitionQuery query, CancellationToken ct)
+    public async Task<DefinitionPage> List(DefinitionQuery query, CancellationToken ct)
     {
         var kind = query.Kind?.ToString();
         var active = DefinitionStatus.Active.ToString();
+
+        // Escaped before it becomes a LIKE pattern. Unescaped, a caller's '%' or '_' turns the filter
+        // into match-anything and quietly returns the whole catalog. The backslash escape character is
+        // Postgres' default for LIKE.
+        var pattern = string.IsNullOrWhiteSpace(query.Name)
+            ? null
+            : "%" + query.Name.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
 
         // Latest version per id, computed in the database. DISTINCT ON has no LINQ shape on EF Core 8,
         // but a group-max join does translate -- to ONE statement with the GROUP BY, the ordering and
@@ -122,20 +129,62 @@ public sealed class PgDefinitionStore(DefinitionsDbContext db, ILogger<PgDefinit
         // outside would be redundant noise in the plan.
         var heads =
             from x in db.Definitions.AsNoTracking()
-            where (kind == null || x.Kind == kind) && (query.IncludeDeprecated || x.Status == active)
+            where (kind == null || x.Kind == kind)
+                  && (query.IncludeDeprecated || x.Status == active)
+                  && (pattern == null || EF.Functions.ILike(x.Id, pattern))
             group x by x.Id into g
             select new { Id = g.Key, V = g.Max(x => x.Version) };
 
-        // orderby r.Id runs against the C-collated column, which keeps this byte-ordered and therefore
-        // identical to the StringComparer.Ordinal sort it replaces.
-        var rows = await (
+        var joined =
             from r in db.Definitions.AsNoTracking()
             join m in heads on new { r.Id, V = r.Version } equals new { m.Id, m.V }
-            orderby r.Id
-            select r).ToListAsync(ct);
+            select r;
 
-        return rows.Select(ToSummary).ToList();
+        joined = ApplyKeyset(joined, query);
+        joined = ApplyOrder(joined, query);
+
+        // Limit + 1 answers "is there a next page" without a second count query. The extra row is
+        // fetched, used as the has-more signal, and discarded.
+        var rows = await joined.Take(query.Limit + 1).ToListAsync(ct);
+
+        var hasMore = rows.Count > query.Limit;
+        var items = (hasMore ? rows.Take(query.Limit) : rows).Select(ToSummary).ToList();
+        var next = hasMore && items.Count > 0 ? new DefinitionKey(items[^1].CreatedUtc, items[^1].Id) : null;
+
+        return new DefinitionPage(items, next);
     }
+
+    // Mirrors EfEntityQuery's ApplyKeyset exactly in shape. Written in expanded form
+    // (a < b OR (a = b AND c > d)) rather than as a row-value comparison because EF Core 8 cannot
+    // translate row-value comparison. Ordering by Id relies on the column's COLLATE "C" declaration in
+    // DefinitionsDbContext, which is what makes this adapter agree with the Mongo and in-memory
+    // adapters about "in order".
+    private static IQueryable<DefinitionRow> ApplyKeyset(IQueryable<DefinitionRow> rows, DefinitionQuery q)
+    {
+        if (q.After is null) return rows;
+
+        var c = q.After.CreatedUtc;
+        var i = q.After.Id;
+
+        return (q.Sort, q.Order) switch
+        {
+            (DefinitionSort.CreatedUtc, SortOrder.Desc) => rows.Where(
+                r => r.CreatedUtc < c || (r.CreatedUtc == c && string.Compare(r.Id, i) > 0)),
+            (DefinitionSort.CreatedUtc, SortOrder.Asc) => rows.Where(
+                r => r.CreatedUtc > c || (r.CreatedUtc == c && string.Compare(r.Id, i) > 0)),
+            (DefinitionSort.Id, SortOrder.Desc) => rows.Where(r => string.Compare(r.Id, i) < 0),
+            _ => rows.Where(r => string.Compare(r.Id, i) > 0),
+        };
+    }
+
+    private static IQueryable<DefinitionRow> ApplyOrder(IQueryable<DefinitionRow> rows, DefinitionQuery q) =>
+        (q.Sort, q.Order) switch
+        {
+            (DefinitionSort.CreatedUtc, SortOrder.Desc) => rows.OrderByDescending(r => r.CreatedUtc).ThenBy(r => r.Id),
+            (DefinitionSort.CreatedUtc, SortOrder.Asc) => rows.OrderBy(r => r.CreatedUtc).ThenBy(r => r.Id),
+            (DefinitionSort.Id, SortOrder.Desc) => rows.OrderByDescending(r => r.Id),
+            _ => rows.OrderBy(r => r.Id),
+        };
 
     public async Task<Result<DefinitionRecord>> Latest(string id, CancellationToken ct)
     {

@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Shokunin.SharedKernel;
@@ -30,9 +29,9 @@ public interface IDefinitionStore
     /// Returns Error.Conflict when the bounded retry is exhausted.</summary>
     Task<Result<PublishOutcome>> Publish(DefinitionDraft draft, CancellationToken ct);
 
-    /// <summary>The latest version of each id matching the query, newest first by id. Deprecated
-    /// versions are excluded unless the query asks for them.</summary>
-    Task<IReadOnlyList<DefinitionSummary>> List(DefinitionQuery query, CancellationToken ct);
+    /// <summary>One page of the latest version of each id matching the query, keyset-paged in the
+    /// requested sort and order. Deprecated versions are excluded unless the query asks for them.</summary>
+    Task<DefinitionPage> List(DefinitionQuery query, CancellationToken ct);
 
     /// <summary>The latest ACTIVE version of one id. Error.NotFound when the id is unknown or every
     /// version of it is deprecated.</summary>

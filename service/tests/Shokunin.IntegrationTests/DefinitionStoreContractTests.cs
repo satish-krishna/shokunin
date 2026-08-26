@@ -1,10 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Shokunin.Modules.Definitions.Domain;
 using Shokunin.SharedKernel;
+using Shokunin.Statecharts.Runtime;
 using Xunit;
 
 namespace Shokunin.IntegrationTests;
@@ -72,7 +74,7 @@ public abstract class DefinitionStoreContractTests
 
         second.Value!.Created.Should().BeFalse("identical content creates nothing");
         second.Value.Record.Version.Should().Be(1);
-        (await store.List(new DefinitionQuery(null, false), CancellationToken.None))
+        (await store.List(Query(), CancellationToken.None)).Items
             .Should().ContainSingle();
     }
 
@@ -171,7 +173,7 @@ public abstract class DefinitionStoreContractTests
 
         (await store.Latest("ticket", CancellationToken.None)).Value!.Version.Should()
             .Be(2, "the definition is readable again");
-        (await store.List(new DefinitionQuery(null, false), CancellationToken.None))
+        (await store.List(Query(), CancellationToken.None)).Items
             .Should().ContainSingle().Which.Version.Should().Be(2);
     }
 
@@ -251,9 +253,9 @@ public abstract class DefinitionStoreContractTests
         await store.Publish(Draft("ticket", TextA), CancellationToken.None);
         await store.Deprecate("ticket", 1, CancellationToken.None);
 
-        (await store.List(new DefinitionQuery(null, false), CancellationToken.None))
+        (await store.List(Query(), CancellationToken.None)).Items
             .Should().BeEmpty();
-        (await store.List(new DefinitionQuery(null, true), CancellationToken.None))
+        (await store.List(Query(includeDeprecated: true), CancellationToken.None)).Items
             .Should().ContainSingle().Which.Status.Should().Be(DefinitionStatus.Deprecated);
     }
 
@@ -271,7 +273,7 @@ public abstract class DefinitionStoreContractTests
         await store.Publish(Draft("two-version-def", TextB), CancellationToken.None);
         await store.Deprecate("two-version-def", 2, CancellationToken.None);
 
-        var summaries = await store.List(new DefinitionQuery(null, IncludeDeprecated: false), CancellationToken.None);
+        var summaries = (await store.List(Query(), CancellationToken.None)).Items;
 
         summaries.Should().ContainSingle(s => s.Id == "two-version-def")
             .Which.Version.Should().Be(1);
@@ -285,7 +287,7 @@ public abstract class DefinitionStoreContractTests
         await store.Publish(Draft("ticket", TextB), CancellationToken.None);
         await store.Publish(Draft("incident", TextA), CancellationToken.None);
 
-        var listed = await store.List(new DefinitionQuery(null, false), CancellationToken.None);
+        var listed = (await store.List(Query(), CancellationToken.None)).Items;
 
         listed.Should().HaveCount(2);
         listed.Single(s => s.Id == "ticket").Version.Should().Be(2);
@@ -299,8 +301,92 @@ public abstract class DefinitionStoreContractTests
         await store.Publish(Draft("ticket", TextA), CancellationToken.None);
         await store.Publish(Draft("some-workflow", TextA, DefinitionKind.Workflow), CancellationToken.None);
 
-        var listed = await store.List(new DefinitionQuery(DefinitionKind.Workflow, false), CancellationToken.None);
+        var listed = (await store.List(Query(kind: DefinitionKind.Workflow), CancellationToken.None)).Items;
 
         listed.Should().ContainSingle().Which.Id.Should().Be("some-workflow");
     }
+
+    [Fact]
+    public async Task A_full_keyset_walk_equals_an_unpaged_read()
+    {
+        var store = NewStore();
+        foreach (var id in new[] { "a", "b", "c", "d", "e", "f", "g" })
+            await Publish(store, id);
+
+        var unpaged = await store.List(Query(limit: 50), CancellationToken.None);
+
+        var walked = new List<string>();
+        DefinitionKey? after = null;
+        do
+        {
+            var page = await store.List(Query(after: after, limit: 3), CancellationToken.None);
+            walked.AddRange(page.Items.Select(s => s.Id));
+            after = page.Next;
+        }
+        while (after is not null);
+
+        walked.Should().Equal(unpaged.Items.Select(s => s.Id));
+        walked.Should().OnlyHaveUniqueItems();
+    }
+
+    [Fact]
+    public async Task The_name_filter_matches_a_substring_case_insensitively()
+    {
+        var store = NewStore();
+        await Publish(store, "kata-launch");
+        await Publish(store, "TRIAGE-KATA");
+        await Publish(store, "unrelated");
+
+        var page = await store.List(Query(name: "kata"), CancellationToken.None);
+
+        page.Items.Select(s => s.Id).Should().BeEquivalentTo(new[] { "kata-launch", "TRIAGE-KATA" });
+    }
+
+    [Fact]
+    public async Task A_wildcard_in_the_name_filter_is_matched_literally()
+    {
+        // Unescaped, a '%' turns a Postgres LIKE into match-anything and quietly returns the whole
+        // catalog. This fact goes red the moment the escaping is dropped.
+        var store = NewStore();
+        await Publish(store, "alpha");
+        await Publish(store, "beta");
+
+        var page = await store.List(Query(name: "%"), CancellationToken.None);
+
+        page.Items.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Id_sort_is_byte_order_on_every_provider()
+    {
+        // Under COLLATE "C" every uppercase letter (0x41-0x5A) sorts below every lowercase letter
+        // (0x61-0x7A), so "B" precedes "a". Under a locale collation such as en_US.utf8, primary-level
+        // letter ordering puts "a" first. Mongo's binary ordering and .NET StringComparer.Ordinal both
+        // agree with C, so one expectation holds for every provider.
+        //
+        // These strings are load-bearing and must not be "tidied" into friendlier ids. An earlier
+        // version of the equivalent entities fact used "A-b"/"A_b"/"Ab", which sort identically under
+        // both collations -- it passed with the collation removed and proved nothing.
+        var store = NewStore();
+        await Publish(store, "a");
+        await Publish(store, "B");
+        await Publish(store, "b");
+
+        var page = await store.List(
+            Query(sort: DefinitionSort.Id, order: SortOrder.Asc), CancellationToken.None);
+
+        page.Items.Select(s => s.Id).Should().Equal("B", "a", "b");
+    }
+
+    private static DefinitionQuery Query(
+        DefinitionKind? kind = null,
+        bool includeDeprecated = false,
+        string? name = null,
+        DefinitionSort sort = DefinitionSort.CreatedUtc,
+        SortOrder order = SortOrder.Desc,
+        DefinitionKey? after = null,
+        int limit = 50) => new(kind, includeDeprecated, name, sort, order, after, limit);
+
+    private static Task<Result<PublishOutcome>> Publish(IDefinitionStore store, string id) =>
+        store.Publish(Draft(id, TextA), CancellationToken.None);
 }
