@@ -581,7 +581,7 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "definitions": {
+          "items": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ShokuninModulesDefinitionsTransportDefinitionSummaryResponse"
