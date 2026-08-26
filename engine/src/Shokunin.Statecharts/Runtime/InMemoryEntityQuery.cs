@@ -23,11 +23,7 @@ public sealed class InMemoryEntityQuery(InMemoryEntityStore store) : IEntityQuer
 
         var ordered = Order(filtered, q).ToList();
 
-        var afterIndex = q.After is null
-            ? -1
-            : ordered.FindIndex(e => e.CreatedUtc == q.After.CreatedUtc && e.Id == q.After.Id);
-
-        var page = ordered.Skip(afterIndex + 1).Take(q.Limit + 1).ToList();
+        var page = After(ordered, q).Take(q.Limit + 1).ToList();
 
         // Limit + 1 is how "is there a next page" is answered without a second count query. The extra
         // row is fetched, used as the has-more signal, and discarded.
@@ -53,4 +49,31 @@ public sealed class InMemoryEntityQuery(InMemoryEntityStore store) : IEntityQuer
                 .OrderByDescending(e => e.Id, StringComparer.Ordinal),
             _ => source.OrderBy(e => e.Id, StringComparer.Ordinal),
         };
+
+    private static IEnumerable<EntityInstance> After(IEnumerable<EntityInstance> source, EntityQuery q)
+    {
+        if (q.After is null) return source;
+
+        var c = q.After.CreatedUtc;
+        var i = q.After.Id;
+
+        // A VALUE predicate, not a positional search: `After` is the exclusive lower bound in the
+        // requested order, so a cursor naming a row that is no longer present must still filter
+        // correctly rather than resolving to "not found" and restarting from the first page. This is
+        // the same shape the EF and Mongo adapters express as a WHERE clause, so all three adapters
+        // agree on what a cursor means. The Id tiebreak is ascending in BOTH CreatedUtc directions,
+        // matching Order above.
+        return (q.Sort, q.Order) switch
+        {
+            (EntitySort.CreatedUtc, SortOrder.Desc) => source.Where(
+                e => e.CreatedUtc < c
+                     || (e.CreatedUtc == c && StringComparer.Ordinal.Compare(e.Id, i) > 0)),
+            (EntitySort.CreatedUtc, SortOrder.Asc) => source.Where(
+                e => e.CreatedUtc > c
+                     || (e.CreatedUtc == c && StringComparer.Ordinal.Compare(e.Id, i) > 0)),
+            (EntitySort.Id, SortOrder.Desc) => source.Where(
+                e => StringComparer.Ordinal.Compare(e.Id, i) < 0),
+            _ => source.Where(e => StringComparer.Ordinal.Compare(e.Id, i) > 0),
+        };
+    }
 }

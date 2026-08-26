@@ -157,4 +157,24 @@ public class InMemoryEntityQueryTests
 
         page.Items.Select(e => e.Id).Should().Equal("A-b", "Ab");
     }
+
+    [Fact]
+    public async Task A_cursor_naming_an_absent_row_still_advances()
+    {
+        // `After` is the exclusive lower bound in the requested order, NOT a pointer to a row that
+        // must still exist. A positional implementation resolves an absent row to "not found" and
+        // silently restarts at the first page, which makes a paging client loop forever.
+        var (_, q) = NewPair(
+            ("a", "t", "s", EntityStatus.InProgress, 1),
+            ("b", "t", "s", EntityStatus.InProgress, 2),
+            ("c", "t", "s", EntityStatus.InProgress, 3));
+
+        var absent = new EntityKey(Base.AddMinutes(2), "zzz-never-created");
+
+        var page = await q.Query(Q(after: absent), CancellationToken.None);
+
+        // Default order is CreatedUtc descending: the absent cursor sits at minute 2, so only the
+        // minute-1 entity is strictly after it. A positional implementation returns b, c, a here.
+        page.Items.Select(e => e.Id).Should().Equal("a");
+    }
 }
