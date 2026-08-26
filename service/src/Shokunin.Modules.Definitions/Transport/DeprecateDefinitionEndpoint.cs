@@ -22,6 +22,13 @@ internal sealed class DeprecateDefinitionEndpoint(IDefinitionStore store)
 
     public override async Task HandleAsync(DeprecateDefinitionRequest req, CancellationToken ct)
     {
+        var id = DefinitionId.Validate(req.Id);
+        if (!id.IsSuccess)
+        {
+            await SendResultAsync<string>(id, _ => null!, ct);
+            return;
+        }
+
         var deprecated = await store.Deprecate(req.Id, req.Version, ct);
 
         Result<DeprecateDefinitionResponse> result = deprecated.IsSuccess

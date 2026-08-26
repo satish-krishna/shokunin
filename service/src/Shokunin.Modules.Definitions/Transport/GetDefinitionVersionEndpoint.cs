@@ -16,6 +16,15 @@ internal sealed class GetDefinitionVersionEndpoint(IDefinitionStore store)
         AllowAnonymous();
     }
 
-    public override async Task HandleAsync(GetDefinitionVersionRequest req, CancellationToken ct) =>
+    public override async Task HandleAsync(GetDefinitionVersionRequest req, CancellationToken ct)
+    {
+        var id = DefinitionId.Validate(req.Id);
+        if (!id.IsSuccess)
+        {
+            await SendResultAsync<string>(id, _ => null!, ct);
+            return;
+        }
+
         await SendResultAsync(await store.Get(req.Id, req.Version, ct), DefinitionResponse.From, ct);
+    }
 }
