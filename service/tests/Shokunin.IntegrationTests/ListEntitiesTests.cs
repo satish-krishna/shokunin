@@ -35,13 +35,20 @@ public class ListEntitiesTests(SkeletonAppFactory factory) : IClassFixture<Skele
                 : $"/v1/entities?limit=3&type=feature&cursor={cursor}";
             var page = await client.GetFromJsonAsync<Page>(url);
             page.Should().NotBeNull();
-            walked.AddRange(page!.Items.Select(i => i.Id).Where(ids.Contains));
+            walked.AddRange(page!.Items.Select(i => i.Id));
             cursor = page.NextCursor;
         }
         while (cursor is not null);
 
+        // Uniqueness is asserted over the UNFILTERED walk on purpose. This suite shares one
+        // SkeletonAppFactory and therefore one database, so a walk sees rows seeded by sibling facts
+        // too. Filtering those out before this assertion would drop a duplicated foreign row on both
+        // of its appearances and hide exactly the page-boundary duplication this fact exists to catch.
         walked.Should().OnlyHaveUniqueItems();
-        walked.Should().BeEquivalentTo(ids);
+
+        // Completeness is scoped to this fact's own rows, because the sibling-seeded ones are not
+        // this fact's to account for.
+        walked.Where(ids.Contains).Should().BeEquivalentTo(ids);
     }
 
     [Fact]
@@ -80,15 +87,17 @@ public class ListEntitiesTests(SkeletonAppFactory factory) : IClassFixture<Skele
         raw.Should().NotContain("\"data\"");
     }
 
-    /// <summary>
-    /// A numeric enum value defeats bare Enum.TryParse -- it parses to a defined-looking-but-undefined
-    /// value that then falls through every switch arm downstream and silently reorders or drops a
-    /// filter instead of failing. This must be a 400, never a 200.
-    /// </summary>
-    [Fact]
-    public async Task A_numeric_enum_value_is_rejected()
+    [Theory]
+    [InlineData("sort=99")]
+    [InlineData("order=99")]
+    [InlineData("status=99")]
+    public async Task A_numeric_enum_value_is_rejected(string query)
     {
-        var response = await factory.CreateClient().GetAsync("/v1/entities?sort=99");
+        // Enum.TryParse ACCEPTS numeric strings, so without an Enum.IsDefined check "99" parses to an
+        // undefined value that falls through every switch arm in the query adapters -- silently
+        // reordering results or dropping a filter and returning a wrong answer as a 200. All three
+        // parses are covered individually because a regression would realistically drop just one.
+        var response = await factory.CreateClient().GetAsync($"/v1/entities?{query}");
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
