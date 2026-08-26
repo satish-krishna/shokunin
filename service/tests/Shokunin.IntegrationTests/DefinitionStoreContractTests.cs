@@ -258,6 +258,26 @@ public abstract class DefinitionStoreContractTests
     }
 
     [Fact]
+    public async Task List_returns_the_latest_ACTIVE_version_when_a_newer_version_is_deprecated()
+    {
+        // This fact exists to pin WHERE the filter runs, which is invisible in the result of every
+        // other listing fact. Filters must apply INSIDE the grouped "latest version per id"
+        // subquery. Applied after the grouping instead, this query finds version 2, discovers it is
+        // deprecated, discards it, and returns nothing -- silently dropping an id whose active
+        // version an entity may still be pinned to. Both placements produce identical results for
+        // every single-version id, which is why the rest of the suite cannot tell them apart.
+        var store = NewStore();
+        await store.Publish(Draft("two-version-def", TextA), CancellationToken.None);
+        await store.Publish(Draft("two-version-def", TextB), CancellationToken.None);
+        await store.Deprecate("two-version-def", 2, CancellationToken.None);
+
+        var summaries = await store.List(new DefinitionQuery(null, IncludeDeprecated: false), CancellationToken.None);
+
+        summaries.Should().ContainSingle(s => s.Id == "two-version-def")
+            .Which.Version.Should().Be(1);
+    }
+
+    [Fact]
     public async Task List_returns_one_row_per_id_at_its_latest_version()
     {
         var store = NewStore();
