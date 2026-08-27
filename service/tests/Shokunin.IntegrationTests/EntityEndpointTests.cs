@@ -5,6 +5,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Threading.Tasks;
 using FluentAssertions;
+using Shokunin.SharedKernel;
 using Xunit;
 
 namespace Shokunin.IntegrationTests;
@@ -235,24 +236,28 @@ public abstract class EntityEndpointTests
     """;
 }
 
-public class PostgresEntityEndpointTests : EntityEndpointTests, IAsyncLifetime
+[Collection(KeycloakCollection.Name)]
+public class PostgresEntityEndpointTests(KeycloakFixture keycloak) : EntityEndpointTests, IAsyncLifetime
 {
-    private readonly SkeletonAppFactory _factory = new();
+    private readonly SkeletonAppFactory _factory = new() { Authority = keycloak.Authority };
 
     public Task InitializeAsync() => ((IAsyncLifetime)_factory).InitializeAsync();
 
     public Task DisposeAsync() => ((IAsyncLifetime)_factory).DisposeAsync();
 
-    protected override Task<HttpClient> NewClient() => Task.FromResult(_factory.CreateClient());
+    protected override async Task<HttpClient> NewClient() =>
+        _factory.CreateAuthenticatedClient(await keycloak.ServiceTokenAsync(Scopes.All));
 }
 
-public class MongoEntityEndpointTests : EntityEndpointTests, IAsyncLifetime
+[Collection(KeycloakCollection.Name)]
+public class MongoEntityEndpointTests(KeycloakFixture keycloak) : EntityEndpointTests, IAsyncLifetime
 {
-    private readonly MongoAppFactory _factory = new();
+    private readonly MongoAppFactory _factory = new() { Authority = keycloak.Authority };
 
     public Task InitializeAsync() => _factory.InitializeAsync();
 
     public Task DisposeAsync() => _factory.DisposeAsync();
 
-    protected override Task<HttpClient> NewClient() => Task.FromResult(_factory.CreateClient());
+    protected override async Task<HttpClient> NewClient() =>
+        _factory.CreateAuthenticatedClient(await keycloak.ServiceTokenAsync(Scopes.All));
 }

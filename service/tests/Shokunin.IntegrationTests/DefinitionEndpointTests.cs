@@ -6,6 +6,7 @@ using System.Net.Http;
 using System.Net.Http.Json;
 using System.Threading.Tasks;
 using FluentAssertions;
+using Shokunin.SharedKernel;
 using Shokunin.Web;
 using Xunit;
 
@@ -14,15 +15,16 @@ namespace Shokunin.IntegrationTests;
 /// <summary>The catalog's HTTP surface end to end through the real host: real Postgres, real schema
 /// initializers, real module discovery. No polling and no background work, so nothing here needs
 /// TestTimeouts treatment — every assertion is on a completed response.</summary>
-public class DefinitionEndpointTests : IAsyncLifetime
+[Collection(KeycloakCollection.Name)]
+public class DefinitionEndpointTests(KeycloakFixture keycloak) : IAsyncLifetime
 {
-    private readonly SkeletonAppFactory _factory = new();
+    private readonly SkeletonAppFactory _factory = new() { Authority = keycloak.Authority };
     private HttpClient _client = null!;
 
     public async Task InitializeAsync()
     {
         await ((IAsyncLifetime)_factory).InitializeAsync();
-        _client = _factory.CreateClient();
+        _client = _factory.CreateAuthenticatedClient(await keycloak.ServiceTokenAsync(Scopes.All));
     }
 
     public Task DisposeAsync() => ((IAsyncLifetime)_factory).DisposeAsync();

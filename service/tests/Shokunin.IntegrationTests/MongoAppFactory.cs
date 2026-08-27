@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Shokunin.Host;
 using Xunit;
@@ -42,6 +43,16 @@ public sealed class MongoAppFactory : IAsyncLifetime
 
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
+
+        // Defaults to Production otherwise (WebApplicationBuilder, unlike WebApplicationFactory<T>,
+        // has no built-in "test host defaults to Development" behavior), and HostComposition ties
+        // JwtBearerOptions.RequireHttpsMetadata to Environment.IsDevelopment(). Left at Production,
+        // JwtBearerPostConfigureOptions throws synchronously the moment a request is authenticated
+        // against KeycloakFixture's plain-http Authority ("MetadataAddress or Authority must use
+        // HTTPS"), which reads as an entity/definition 500 rather than the auth misconfiguration it
+        // actually is. SkeletonAppFactory never hits this because WebApplicationFactory<Program>
+        // already defaults its hosting environment to Development.
+        builder.Environment.EnvironmentName = Environments.Development;
 
         builder.Configuration["Security:Authority"] = Authority;
 
