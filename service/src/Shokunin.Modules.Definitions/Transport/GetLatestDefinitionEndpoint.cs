@@ -1,6 +1,7 @@
 using System.Threading;
 using System.Threading.Tasks;
 using Shokunin.Modules.Definitions.Domain;
+using Shokunin.SharedKernel;
 using Shokunin.Web;
 
 namespace Shokunin.Modules.Definitions.Transport;
@@ -12,6 +13,7 @@ internal sealed class GetLatestDefinitionEndpoint(IDefinitionStore store)
     public override void Configure()
     {
         Get("/v1/definitions/{id}");
+        Policies(Shokunin.SharedKernel.Scopes.DefinitionsRead);
     }
 
     public override async Task HandleAsync(GetDefinitionRequest req, CancellationToken ct)

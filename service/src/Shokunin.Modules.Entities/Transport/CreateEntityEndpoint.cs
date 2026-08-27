@@ -3,6 +3,7 @@ using System.Threading.Tasks;
 using Microsoft.AspNetCore.Http;
 using Newtonsoft.Json.Linq;
 using Shokunin.Modules.Entities.Domain;
+using Shokunin.SharedKernel;
 using Shokunin.Web;
 
 namespace Shokunin.Modules.Entities.Transport;
@@ -13,6 +14,7 @@ internal sealed class CreateEntityEndpoint(EntityCreator creator)
     public override void Configure()
     {
         Post("/v1/entities");
+        Policies(Shokunin.SharedKernel.Scopes.EntitiesWrite);
 
         // The framework infers only 200 from the endpoint's response type, and this endpoint never
         // sends 200 -- SendResultAsync's three-argument overload always supplies a Location, so every

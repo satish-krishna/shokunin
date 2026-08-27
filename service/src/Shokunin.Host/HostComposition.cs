@@ -109,10 +109,21 @@ public static class HostComposition
 
         // Default deny: a request without a valid token never reaches an endpoint. An endpoint opts out
         // explicitly with AllowAnonymous, which SK0009 (Task 4) makes a visible, deliberate act.
+        // One named policy per scope, so an endpoint's Policies(Shokunin.SharedKernel.Scopes.X) and a token's scope string
+        // are the same constant and cannot drift apart.
         builder.Services.AddAuthorization(options =>
+        {
             options.FallbackPolicy = new AuthorizationPolicyBuilder()
                 .RequireAuthenticatedUser()
-                .Build());
+                .Build();
+
+            foreach (var scope in Scopes.All)
+            {
+                options.AddPolicy(scope, policy => policy.Requirements.Add(new ScopeRequirement(scope)));
+            }
+        });
+
+        builder.Services.AddSingleton<IAuthorizationHandler, ScopeHandler>();
 
         builder.Services.AddScoped<ICurrentUser, JwtCurrentUser>();
 

@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -83,6 +85,15 @@ public class SkeletonAppFactory : WebApplicationFactory<Program>, IAsyncLifetime
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.ConfigureLogging(logging => logging.ClearProviders().AddConsole().AddDebug());
+    }
+
+    /// <summary>A client carrying a token with every scope. Tests that are not ABOUT authorization
+    /// should not have to think about scopes, but they must still authenticate.</summary>
+    public HttpClient CreateAuthenticatedClient(string token)
+    {
+        var client = CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return client;
     }
 
     async Task IAsyncLifetime.DisposeAsync()

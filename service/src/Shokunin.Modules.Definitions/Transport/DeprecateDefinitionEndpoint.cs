@@ -17,6 +17,7 @@ internal sealed class DeprecateDefinitionEndpoint(IDefinitionStore store)
     public override void Configure()
     {
         Delete("/v1/definitions/{id}/versions/{version}");
+        Policies(Shokunin.SharedKernel.Scopes.DefinitionsPublish);
     }
 
     public override async Task HandleAsync(DeprecateDefinitionRequest req, CancellationToken ct)

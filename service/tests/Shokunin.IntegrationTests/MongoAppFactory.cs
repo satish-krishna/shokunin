@@ -1,5 +1,6 @@
 using System;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.TestHost;
@@ -73,6 +74,15 @@ public sealed class MongoAppFactory : IAsyncLifetime
     public HttpClient CreateClient() =>
         (_app ?? throw new InvalidOperationException("InitializeAsync() must be called first."))
             .GetTestClient();
+
+    /// <summary>A client carrying a token with every scope. Tests that are not ABOUT authorization
+    /// should not have to think about scopes, but they must still authenticate.</summary>
+    public HttpClient CreateAuthenticatedClient(string token)
+    {
+        var client = CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return client;
+    }
 
     public async Task DisposeAsync()
     {

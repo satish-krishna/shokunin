@@ -20,6 +20,7 @@ internal sealed class PublishDefinitionEndpoint(DefinitionPublisher publisher, I
     public override void Configure()
     {
         Post("/v1/definitions");
+        Policies(Shokunin.SharedKernel.Scopes.DefinitionsPublish);
 
         // The framework infers only the 200 from the endpoint's response type, so the primary success
         // path — 201 with a Location on a new version — was absent from the published document and from
