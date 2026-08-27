@@ -13,7 +13,6 @@ internal sealed class GetDefinitionVersionEndpoint(IDefinitionStore store)
     public override void Configure()
     {
         Get("/v1/definitions/{id}/versions/{version}");
-        AllowAnonymous();
     }
 
     public override async Task HandleAsync(GetDefinitionVersionRequest req, CancellationToken ct)

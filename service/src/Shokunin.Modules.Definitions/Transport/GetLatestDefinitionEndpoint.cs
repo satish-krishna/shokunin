@@ -12,7 +12,6 @@ internal sealed class GetLatestDefinitionEndpoint(IDefinitionStore store)
     public override void Configure()
     {
         Get("/v1/definitions/{id}");
-        AllowAnonymous();
     }
 
     public override async Task HandleAsync(GetDefinitionRequest req, CancellationToken ct)

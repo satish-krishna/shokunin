@@ -44,19 +44,17 @@ public class SkeletonAppFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
     public string ConnectionString => _postgres.ConnectionString;
 
-    /// <summary>Set before InitializeAsync to boot the host with the development actor header
-    /// enabled. Process-global like every other setting here, so the same one-live-factory rule
-    /// applies (see this type's remarks).</summary>
-    public bool AllowActorHeader { get; init; }
+    /// <summary>Set before InitializeAsync. Injected as an environment variable, not through
+    /// ConfigureAppConfiguration, because Program.cs reads configuration before Build() -- see this
+    /// type's existing remarks.</summary>
+    public string? Authority { get; init; }
 
     /// <summary>The single source of truth for every env var this factory sets. Populated once
-    /// <c>ConnectionString</c> is known, applied and torn down as one unit. <c>AllowActorHeader</c>
-    /// is set explicitly to "false" rather than omitted when off: these are process-global, so a
-    /// previous test's "true" would otherwise leak into the next factory.</summary>
+    /// <c>ConnectionString</c> is known, applied and torn down as one unit.</summary>
     private Dictionary<string, string?> EnvVars => new()
     {
         ["Workflows__ConnectionString"] = ConnectionString,
-        ["Security__AllowActorHeader"] = AllowActorHeader ? "true" : "false",
+        ["Security__Authority"] = Authority,
     };
 
     public async Task InitializeAsync()

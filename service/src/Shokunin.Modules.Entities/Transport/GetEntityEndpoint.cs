@@ -11,7 +11,6 @@ internal sealed class GetEntityEndpoint(EntityReader reader)
     public override void Configure()
     {
         Get("/v1/entities/{id}");
-        AllowAnonymous();
     }
 
     public override async Task HandleAsync(GetEntityRequest req, CancellationToken ct) =>

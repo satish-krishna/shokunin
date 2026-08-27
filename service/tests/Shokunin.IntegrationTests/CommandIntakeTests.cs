@@ -1,6 +1,7 @@
 using System;
 using System.Net;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Threading.Tasks;
@@ -299,12 +300,12 @@ public abstract class CommandIntakeTests
 
     /// <summary>
     /// The actor comes from ICurrentUser, never the body, so a caller cannot forge the value that lands
-    /// in the audit log. Both factories in this suite run with Security:AllowActorHeader off, so
-    /// ICurrentUser.Actor is always null here regardless of whether CommandSubmitter actually reads it
-    /// -- this fact alone cannot distinguish "the body was correctly ignored" from "attribution is
-    /// broken and always null". It only proves the body's claimed actor never leaks through. The
-    /// positive half of the claim -- that a real ambient actor DOES reach the transition -- is proven
-    /// by CommandIntakeActorAttributionTests below, which is mutation-checked.
+    /// in the audit log. Neither factory in this suite carries a token, so this fact now fails with 401
+    /// before CommandSubmitter even runs -- that is the expected default-deny fallout Task 3 addresses,
+    /// not a claim this test can currently prove. It is left as-is rather than given a token here, since
+    /// wiring per-endpoint scopes is explicitly out of scope for this slice. The positive half of the
+    /// claim -- that a real ambient actor DOES reach the transition -- is proven by
+    /// CommandIntakeActorAttributionTests below, which is mutation-checked.
     /// </summary>
     [Fact]
     public async Task A_forged_actor_in_the_body_never_reaches_the_transition()
@@ -346,8 +347,8 @@ public class MongoCommandIntakeTests : CommandIntakeTests, IAsyncLifetime
 }
 
 /// <summary>
-/// The positive half of command intake's actor attribution, over a factory with AllowActorHeader on --
-/// CommandIntakeTests itself runs with the flag off throughout, which is why
+/// The positive half of command intake's actor attribution, over a factory carrying a real user
+/// token -- CommandIntakeTests itself runs with no token throughout, which is why
 /// A_forged_actor_in_the_body_never_reaches_the_transition cannot, by itself, distinguish "attribution
 /// works and the body was ignored" from "attribution is broken and Actor is always null". This class is
 /// what actually proves ICurrentUser.Actor reaches TransitionRecord.By.
@@ -358,18 +359,26 @@ public class MongoCommandIntakeTests : CommandIntakeTests, IAsyncLifetime
 /// red (By comes back JsonValueKind.Null instead of "user:pm"); restoring currentUser.Actor turns it
 /// green again. See the fix report for the real console output of both runs.
 /// </remarks>
-public class CommandIntakeActorAttributionTests : IAsyncLifetime
+[Collection(KeycloakCollection.Name)]
+public class CommandIntakeActorAttributionTests(KeycloakFixture keycloak) : IAsyncLifetime
 {
-    private readonly SkeletonAppFactory _factory = new() { AllowActorHeader = true };
+    private readonly SkeletonAppFactory _factory = new() { Authority = keycloak.Authority };
 
     public Task InitializeAsync() => ((IAsyncLifetime)_factory).InitializeAsync();
 
     public Task DisposeAsync() => ((IAsyncLifetime)_factory).DisposeAsync();
 
     [Fact]
-    public async Task The_transition_is_attributed_to_the_ambient_header_actor()
+    public async Task The_transition_is_attributed_to_the_real_token_actor()
     {
         var client = _factory.CreateClient();
+        // "pm" is the token's preferred_username, so JwtCurrentUser.Actor resolves to "user:pm" --
+        // the same value the deleted X-Shokunin-Actor header used to carry by hand. No scope is
+        // requested: shokunin-ui (the password-grant client backing UserTokenAsync) has no optional
+        // client scopes registered beyond the OIDC defaults, and only authentication is under test.
+        var token = await keycloak.UserTokenAsync();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
         await StatechartFixtures.PublishFeatureChartAndStubs(client, _factory.Services);
         var created = await client.PostAsJsonAsync("/v1/entities", new
         {
@@ -384,7 +393,6 @@ public class CommandIntakeActorAttributionTests : IAsyncLifetime
         {
             Content = JsonContent.Create(new { commandId = "cmd-actor-on-1", @event = "prd.approved" }),
         };
-        request.Headers.Add("X-Shokunin-Actor", "user:pm");
 
         var response = await client.SendAsync(request);
         response.StatusCode.Should().Be(HttpStatusCode.Accepted);

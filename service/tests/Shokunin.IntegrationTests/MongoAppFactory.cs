@@ -29,11 +29,11 @@ public sealed class MongoAppFactory : IAsyncLifetime
     public IServiceProvider Services =>
         _app?.Services ?? throw new InvalidOperationException("CreateClient() must be called first.");
 
-    /// <summary>Set before InitializeAsync to boot the host with the development actor header
-    /// enabled, matching SkeletonAppFactory's property of the same name. This factory has no
-    /// process-global env-var constraint (see this type's remarks), so it is set directly on the
-    /// builder's own Configuration rather than through an environment variable.</summary>
-    public bool AllowActorHeader { get; init; }
+    /// <summary>Set before InitializeAsync, matching SkeletonAppFactory's property of the same
+    /// name. This factory has no process-global env-var constraint (see this type's remarks), so
+    /// it is set directly on the builder's own Configuration rather than through an environment
+    /// variable.</summary>
+    public string? Authority { get; init; }
 
     public async Task InitializeAsync()
     {
@@ -42,10 +42,7 @@ public sealed class MongoAppFactory : IAsyncLifetime
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
 
-        if (AllowActorHeader)
-        {
-            builder.Configuration["Security:AllowActorHeader"] = "true";
-        }
+        builder.Configuration["Security:Authority"] = Authority;
 
         // Drops the default Windows EventLog logging provider. Not a workflow-core workaround --
         // ASP.NET Core's own generic host adds it by default on Windows, and it is what turns a

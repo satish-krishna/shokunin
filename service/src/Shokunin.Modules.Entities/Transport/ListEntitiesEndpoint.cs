@@ -17,7 +17,6 @@ internal sealed class ListEntitiesEndpoint(EntityLister lister)
     public override void Configure()
     {
         Get("/v1/entities");
-        AllowAnonymous();
         // Declared explicitly rather than inferred: FastEndpoints infers a status from the response
         // type, which is how CreateEntityEndpoint shipped documented as 200 while returning 201.
         Description(b => b.Produces<ListEntitiesResponse>(200));

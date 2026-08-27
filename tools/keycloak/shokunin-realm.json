@@ -381,7 +381,10 @@
   "users" : [ {
     "id" : "9e581fb4-a132-41d3-91d6-f27304174c7f",
     "username" : "pm",
-    "emailVerified" : false,
+    "email" : "pm@shokunin.test",
+    "emailVerified" : true,
+    "firstName" : "Product",
+    "lastName" : "Manager",
     "enabled" : true,
     "createdTimestamp" : 1787859953022,
     "totp" : false,

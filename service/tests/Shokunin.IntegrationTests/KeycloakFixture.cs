@@ -44,8 +44,7 @@ public sealed class KeycloakFixture : IAsyncLifetime
             ["grant_type"] = "client_credentials",
             ["client_id"] = "shokunin-svc",
             ["client_secret"] = "shokunin-svc-secret",
-            ["scope"] = string.Join(' ', scopes),
-        });
+        }, scopes);
 
     /// <summary>
     /// A token standing in for a human principal. Uses the direct-grant flow because an
@@ -59,8 +58,21 @@ public sealed class KeycloakFixture : IAsyncLifetime
             ["client_id"] = "shokunin-ui",
             ["username"] = "pm",
             ["password"] = "pm",
-            ["scope"] = string.Join(' ', scopes),
-        });
+        }, scopes);
+
+    /// <summary>
+    /// The "scope" form field is added only when at least one scope is requested. Keycloak rejects an
+    /// empty "scope" value with invalid_scope, so a caller wanting a plain authenticated token with no
+    /// particular scope (this slice's default-deny tests, for example) must omit the field entirely
+    /// rather than send an empty string.
+    /// </summary>
+    private Task<string> TokenAsync(Dictionary<string, string> form, string[] scopes)
+    {
+        if (scopes.Length > 0)
+            form["scope"] = string.Join(' ', scopes);
+
+        return TokenAsync(form);
+    }
 
     private async Task<string> TokenAsync(Dictionary<string, string> form)
     {

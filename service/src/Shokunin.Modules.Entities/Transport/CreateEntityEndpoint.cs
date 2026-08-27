@@ -13,7 +13,6 @@ internal sealed class CreateEntityEndpoint(EntityCreator creator)
     public override void Configure()
     {
         Post("/v1/entities");
-        AllowAnonymous();
 
         // The framework infers only 200 from the endpoint's response type, and this endpoint never
         // sends 200 -- SendResultAsync's three-argument overload always supplies a Location, so every

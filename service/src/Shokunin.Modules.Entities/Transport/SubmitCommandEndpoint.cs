@@ -20,7 +20,6 @@ internal sealed class SubmitCommandEndpoint(CommandSubmitter submitter)
     public override void Configure()
     {
         Post("/v1/entities/{id}/commands");
-        AllowAnonymous();
 
         // The framework infers only 200 from the endpoint's response type, and this endpoint never
         // sends 200 -- the location function always returns a value, so every success is 202. Declaring

@@ -2,8 +2,11 @@ using System.Reflection;
 using FastEndpoints;
 using FastEndpoints.Swagger;
 using Medallion.Threading.Postgres;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Hosting;
 using Scalar.AspNetCore;
 using Shokunin.Host.Security;
 using Shokunin.Locking.Mongo;
@@ -85,21 +88,33 @@ public static class HostComposition
         }
 
         // The caller reaches a module as an ambient abstraction, never as HttpContext (ADR-0027).
-        // Scoped, because the header implementation reads the current request.
+        // Scoped, because JwtCurrentUser reads the current request's validated principal.
         builder.Services.AddHttpContextAccessor();
 
-        var allowActorHeader = builder.Configuration.GetValue<bool>("Security:AllowActorHeader");
-        if (allowActorHeader)
-        {
-            // Development only. Registering the implementation conditionally, rather than having one
-            // implementation branch on the flag, means the header-reading code is not in the container at
-            // all in a deployed host.
-            builder.Services.AddScoped<ICurrentUser, HeaderCurrentUser>();
-        }
-        else
-        {
-            builder.Services.AddScoped<ICurrentUser, AnonymousCurrentUser>();
-        }
+        // The authority is required. A host that cannot name its identity provider must fail at startup
+        // rather than boot with authentication quietly disabled -- that failure mode is the whole reason
+        // this slice exists.
+        var authority = builder.Configuration["Security:Authority"]
+            ?? throw new InvalidOperationException("Security:Authority is not configured.");
+
+        builder.Services
+            .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+            .AddJwtBearer(options =>
+            {
+                options.Authority = authority;
+                options.Audience = builder.Configuration["Security:Audience"] ?? "account";
+                // Development runs Keycloak over plain HTTP from docker-compose. Production does not.
+                options.RequireHttpsMetadata = !builder.Environment.IsDevelopment();
+            });
+
+        // Default deny: a request without a valid token never reaches an endpoint. An endpoint opts out
+        // explicitly with AllowAnonymous, which SK0009 (Task 4) makes a visible, deliberate act.
+        builder.Services.AddAuthorization(options =>
+            options.FallbackPolicy = new AuthorizationPolicyBuilder()
+                .RequireAuthenticatedUser()
+                .Build());
+
+        builder.Services.AddScoped<ICurrentUser, JwtCurrentUser>();
 
         AddStatechartRuntime(builder.Services);
 
@@ -273,6 +288,9 @@ public static class HostComposition
     public static void ConfigurePipeline(WebApplication app)
     {
         app.UseExceptionHandler();
+
+        app.UseAuthentication();
+        app.UseAuthorization();
 
         var endpointAssemblies = app.Services.GetRequiredService<EndpointAssemblies>();
         if (endpointAssemblies.Assemblies.Length > 0)

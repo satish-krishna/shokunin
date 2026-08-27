@@ -11,7 +11,6 @@ internal sealed class GetCommandEndpoint(CommandReader reader)
     public override void Configure()
     {
         Get("/v1/commands/{id}");
-        AllowAnonymous();
     }
 
     public override async Task HandleAsync(GetCommandRequest req, CancellationToken ct) =>
