@@ -41,6 +41,23 @@ public class OpenApiDocumentTests(KeycloakFixture keycloak) : IAsyncLifetime
     }
 
     /// <summary>
+    /// The exemption this class's other facts don't prove: every OTHER fact here presents a token, so
+    /// nothing would fail if the default-deny FallbackPolicy quietly started applying to the doc again.
+    /// This is what tools/codegen/dump-spec.ts actually depends on -- it boots the host and fetches this
+    /// exact URL with no Authorization header at all -- so the fact uses a bare, unauthenticated
+    /// HttpClient rather than _client.
+    /// </summary>
+    [Fact]
+    public async Task The_document_is_reachable_with_no_bearer_token()
+    {
+        using var anonymous = _factory.CreateClient();
+
+        var response = await anonymous.GetAsync("/swagger/v1/swagger.json");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    /// <summary>
     /// Pins each creating endpoint's declared success status against what it actually returns. Nothing
     /// else in the suite proved this: codegen-drift catches a CHANGE to the committed openapi.json, but
     /// not an initial mismatch between what Configure() declares and what SendResultAsync actually
