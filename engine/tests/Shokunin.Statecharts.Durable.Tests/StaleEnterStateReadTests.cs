@@ -141,6 +141,17 @@ public class StaleEnterStateReadTests : IClassFixture<PostgresFixture>
 
         private int _count;
         private int _timedOut;
+        private volatile string? _parkedStack;
+
+        /// <summary>The ordinal of the call that actually parked, and the stack it parked on.
+        /// Issue #26: when the lock assertion fails, the single most useful unknown is WHICH
+        /// IEntityStore.Load call the gate caught -- the target ordinal is derived by hand from the
+        /// dispatch path, so an extra or missing Load anywhere silently re-aims the gate at a
+        /// different call and the test then measures something other than what it claims.</summary>
+        public string? ParkedStack => _parkedStack;
+
+        /// <summary>Total Load calls seen for the racing entity id so far.</summary>
+        public int Count => Volatile.Read(ref _count);
         private readonly TaskCompletionSource _blockedAtTargetCall =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly TaskCompletionSource _released =
@@ -157,6 +168,7 @@ public class StaleEnterStateReadTests : IClassFixture<PostgresFixture>
             if (id != entityId) return;
             if (Interlocked.Increment(ref _count) == blockAtCall)
             {
+                _parkedStack = Environment.StackTrace;
                 _blockedAtTargetCall.TrySetResult();
                 if (!_released.Task.Wait(ParkBudget))
                 {
@@ -171,6 +183,72 @@ public class StaleEnterStateReadTests : IClassFixture<PostgresFixture>
         public Task WaitUntilBlocked() => _blockedAtTargetCall.Task;
 
         public void Release() => _released.TrySetResult();
+    }
+
+
+    /// <summary>
+    /// Everything issue #26 needs and the bare state assertion never captured, gathered at the
+    /// moment of the assertion: whether Postgres still believes the per-entity advisory lock is
+    /// held (and by which backend), whether the key is independently acquirable right now, and
+    /// which IEntityStore.Load call the gate actually parked on.
+    /// </summary>
+    /// <remarks>
+    /// The three fingerprints this separates. NO advisory row plus "acquirable" means dispatch 1's
+    /// holding session died -- the lock was lost, which is a production concern for ADR-0023 and
+    /// not a test defect. An advisory row still present plus "acquirable" means the lock was
+    /// granted twice on one session, which is what Postgres does for a re-entrant advisory
+    /// acquisition and what DistributedLock's connection multiplexing could produce. A row present
+    /// plus "NOT acquirable" means the lock held fine and dispatch 2 advanced the entity without
+    /// it -- so the gate parked somewhere other than dispatch 1's EnterStateStep, and the parked
+    /// stack says where.
+    /// </remarks>
+    private static async Task<string> LockDiagnosis(string connectionString, StaleReadGate gate, EntityInstance observed)
+    {
+        var advisory = "unavailable";
+        try
+        {
+            await using var conn = new Npgsql.NpgsqlConnection(connectionString);
+            await conn.OpenAsync();
+            await using var cmd = new Npgsql.NpgsqlCommand(
+                "SELECT pid, objid::bigint, granted FROM pg_locks WHERE locktype = 'advisory' ORDER BY pid", conn);
+            await using var reader = await cmd.ExecuteReaderAsync();
+            var rows = new System.Collections.Generic.List<string>();
+            while (await reader.ReadAsync())
+                rows.Add($"(pid={reader.GetInt32(0)} objid={reader.GetInt64(1)} granted={reader.GetBoolean(2)})");
+            advisory = rows.Count == 0 ? "NONE" : string.Join(" ", rows);
+        }
+        catch (Exception ex)
+        {
+            advisory = $"query failed: {ex.Message}";
+        }
+
+        var acquirable = "unknown";
+        try
+        {
+            // Through the INTERFACE, deliberately: DistributedLockEntityLock calls the string
+            // overload, which hashes the name into a PostgresAdvisoryLockKey. Using the concrete
+            // provider's key overload here would probe a different lock and prove nothing.
+            Medallion.Threading.IDistributedLockProvider probe =
+                new Medallion.Threading.Postgres.PostgresDistributedSynchronizationProvider(connectionString);
+            await using var handle = await probe.CreateLock($"feature:f1").TryAcquireAsync(TimeSpan.Zero);
+            acquirable = handle is null ? "NOT acquirable (lock is genuinely held)" : "ACQUIRABLE (nothing holds it)";
+        }
+        catch (Exception ex)
+        {
+            acquirable = $"probe failed: {ex.Message}";
+        }
+
+        var parked = gate.ParkedStack is null
+            ? "the gate never parked at all"
+            : string.Join(" | ", gate.ParkedStack
+                .Split('\n')
+                .Select(l => l.Trim())
+                .Where(l => l.Contains("Shokunin.") && !l.Contains("StaleReadGate"))
+                .Take(6));
+
+        return $"issue #26 diagnosis -- entity: state={observed.State} seq={observed.Seq}; "
+             + $"advisory locks: {advisory}; probe: {acquirable}; "
+             + $"gate: {gate.Count} loads seen for this entity, parked frames: {parked}";
     }
 
     private sealed class StaleReadEntityStore(EfEntityStore inner, StaleReadGate gate) : IEntityStore
@@ -401,9 +479,17 @@ public class StaleEnterStateReadTests : IClassFixture<PostgresFixture>
                 var store = checkScope.ServiceProvider.GetRequiredService<IEntityStore>();
                 var stillParked = store.Load("f1");
                 stillParked.Should().NotBeNull();
-                stillParked!.State.Should().Be("build");
-                stillParked.Seq.Should().Be(1);
-                store.Log("f1").Should().NotContain(r => r.Event == "build.succeeded");
+
+                // Issue #26: this assertion fails intermittently on CI, and "state is test, not
+                // build" alone cannot tell us WHY -- it is equally consistent with the advisory
+                // lock being lost underneath dispatch 1, with the gate having parked on a
+                // different Load than intended, and with dispatch 1 having exited early. Each of
+                // those leaves a different fingerprint, so capture all three HERE, where the
+                // failure is, rather than inferring later from a message that dropped them.
+                var diagnosis = await LockDiagnosis(connectionString, gate, stillParked!);
+                stillParked!.State.Should().Be("build", "{0}", diagnosis);
+                stillParked.Seq.Should().Be(1, "{0}", diagnosis);
+                store.Log("f1").Should().NotContain(r => r.Event == "build.succeeded", "{0}", diagnosis);
             }
 
             // Release: dispatch 1's EnterStateStep re-reads the entity -- still "build" (dispatch 2
