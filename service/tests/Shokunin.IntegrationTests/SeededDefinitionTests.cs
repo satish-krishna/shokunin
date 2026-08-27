@@ -2,6 +2,7 @@ using System.Net.Http;
 using System.Net.Http.Json;
 using System.Threading.Tasks;
 using FluentAssertions;
+using Shokunin.SharedKernel;
 using Xunit;
 
 namespace Shokunin.IntegrationTests;
@@ -9,15 +10,16 @@ namespace Shokunin.IntegrationTests;
 /// <summary>The catalog is not decorative: the Workflows module seeds its embedded triage definition
 /// through it at boot and registers from what it reads back. Without this the versioning semantics
 /// would be unexercised by anything but tests until Slice 2.</summary>
-public class SeededDefinitionTests : IAsyncLifetime
+[Collection(KeycloakCollection.Name)]
+public class SeededDefinitionTests(KeycloakFixture keycloak) : IAsyncLifetime
 {
-    private readonly SkeletonAppFactory _factory = new();
+    private readonly SkeletonAppFactory _factory = new() { Authority = keycloak.Authority };
     private HttpClient _client = null!;
 
     public async Task InitializeAsync()
     {
         await ((IAsyncLifetime)_factory).InitializeAsync();
-        _client = _factory.CreateClient();
+        _client = _factory.CreateAuthenticatedClient(await keycloak.ServiceTokenAsync(Scopes.All));
     }
 
     public Task DisposeAsync() => ((IAsyncLifetime)_factory).DisposeAsync();

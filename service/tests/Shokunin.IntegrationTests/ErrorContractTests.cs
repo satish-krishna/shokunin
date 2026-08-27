@@ -2,13 +2,15 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Threading.Tasks;
 using FluentAssertions;
+using Shokunin.SharedKernel;
 using Xunit;
 
 namespace Shokunin.IntegrationTests;
 
-public class ErrorContractTests : IAsyncLifetime
+[Collection(KeycloakCollection.Name)]
+public class ErrorContractTests(KeycloakFixture keycloak) : IAsyncLifetime
 {
-    private readonly SkeletonAppFactory _factory = new();
+    private readonly SkeletonAppFactory _factory = new() { Authority = keycloak.Authority };
 
     public async Task InitializeAsync() => await ((IAsyncLifetime)_factory).InitializeAsync();
 
@@ -17,7 +19,7 @@ public class ErrorContractTests : IAsyncLifetime
     [Fact]
     public async Task A_malformed_instance_id_is_problem_details()
     {
-        var client = _factory.CreateClient();
+        var client = _factory.CreateAuthenticatedClient(await keycloak.ServiceTokenAsync(Scopes.All));
 
         var response = await client.GetAsync("/v1/instances/no-such-instance");
 
@@ -33,7 +35,7 @@ public class ErrorContractTests : IAsyncLifetime
     [Fact]
     public async Task A_well_formed_but_unknown_instance_id_is_problem_details()
     {
-        var client = _factory.CreateClient();
+        var client = _factory.CreateAuthenticatedClient(await keycloak.ServiceTokenAsync(Scopes.All));
 
         var response = await client.GetAsync("/v1/instances/00000000-0000-0000-0000-000000000000");
 
