@@ -31,7 +31,15 @@ public class StatechartDbContext(DbContextOptions<StatechartDbContext> options) 
         {
             b.ToTable("entities");
             b.HasKey(e => e.Id);
-            b.Property(e => e.Id).HasMaxLength(200).IsRequired();
+            // COLLATE "C" is byte order, and it is a CORRECTNESS requirement rather than a
+            // performance one. Id is the keyset tiebreak. Postgres' default database collation is
+            // locale-aware (punctuation-insensitive, with its own case-folding rules) while Mongo
+            // sorts strings by binary byte order, so "A-b" and "Ab" order differently on the two
+            // providers. A cursor walk over an order the two providers disagree about skips or
+            // repeats rows on one of them. Declared as a COLUMN collation, not in ORDER BY: column
+            // collation makes the INDEX byte-ordered so the keyset walk still rides it, where
+            // collating only in ORDER BY produces an index the sort cannot use and a silent sort node.
+            b.Property(e => e.Id).HasMaxLength(200).UseCollation("C").IsRequired();
             b.Property(e => e.EntityType).IsRequired();
             b.Property(e => e.DefinitionId).HasMaxLength(200).IsRequired();
             b.Property(e => e.DefinitionVersion).IsRequired();
@@ -39,6 +47,18 @@ public class StatechartDbContext(DbContextOptions<StatechartDbContext> options) 
             b.Property(e => e.Data)
                 .HasConversion(new JObjectValueConverter())
                 .HasColumnType("text");
+
+            b.Property(e => e.CreatedUtc).IsRequired();
+
+            // Serves the default (CreatedUtc, Id) keyset walk. Deliberately ONE index, not one per
+            // filter combination: a selective type filter walks this index in order and discards
+            // non-matching rows, which is the accepted trade recorded in the slice's design under
+            // "Known limits". Descending-then-ascending to match the default ORDER BY CreatedUtc DESC,
+            // Id ASC: an all-ascending index cannot serve that ordering because a backward index scan
+            // reverses every column, not just the first, so it would yield (DESC, DESC) instead.
+            b.HasIndex(e => new { e.CreatedUtc, e.Id })
+                .IsDescending(true, false)
+                .HasDatabaseName("ix_entities_created_utc_id");
         });
 
         modelBuilder.Entity<TransitionLogRow>(b =>
@@ -73,6 +93,7 @@ public class EntityRow
     public JObject Data { get; set; } = new();
     public long Seq { get; set; }
     public DateTimeOffset? ClosedAt { get; set; }
+    public DateTime CreatedUtc { get; set; }
 }
 
 /// <summary>

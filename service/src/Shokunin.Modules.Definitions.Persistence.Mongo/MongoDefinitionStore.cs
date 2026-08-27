@@ -1,13 +1,14 @@
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
+using MongoDB.Bson;
 using MongoDB.Driver;
 using Shokunin.Modules.Definitions.Domain;
 using Shokunin.Persistence.Mongo;
 using Shokunin.SharedKernel;
+using Shokunin.Statecharts.Runtime;
 
 namespace Shokunin.Modules.Definitions.Persistence.Mongo;
 
@@ -97,7 +98,7 @@ public sealed class MongoDefinitionStore : IDefinitionStore
             $"definition {draft.Id} could not be versioned after {PublishAttempts} attempts under concurrent publishes");
     }
 
-    public async Task<IReadOnlyList<DefinitionSummary>> List(DefinitionQuery query, CancellationToken ct)
+    public async Task<DefinitionPage> List(DefinitionQuery query, CancellationToken ct)
     {
         var builder = Builders<DefinitionDocument>.Filter;
         var filter = builder.Empty;
@@ -112,18 +113,79 @@ public sealed class MongoDefinitionStore : IDefinitionStore
             filter &= builder.Eq(d => d.Status, DefinitionStatus.Active.ToString());
         }
 
-        var cursor = await _collection.FindAsync(filter, cancellationToken: ct);
-        var documents = await cursor.ToListAsync(ct);
+        if (!string.IsNullOrWhiteSpace(query.Name))
+        {
+            // Regex.Escape for the same reason Postgres needs LIKE escaping: an unescaped '.' or '*'
+            // in a caller's filter would match far more than they asked for.
+            filter &= builder.Regex(
+                d => d.DefinitionId,
+                new BsonRegularExpression(System.Text.RegularExpressions.Regex.Escape(query.Name), "i"));
+        }
 
-        // Collapsed to one row per id in memory, matching PgDefinitionStore. An aggregation pipeline
-        // would do it server-side and would be the right call once paging exists; today it would be a
-        // second idiom for a catalog small enough not to need one.
-        return documents
-            .GroupBy(d => d.DefinitionId)
-            .Select(g => g.OrderByDescending(d => d.Version).First())
-            .OrderBy(d => d.DefinitionId, StringComparer.Ordinal)
-            .Select(ToSummary)
-            .ToList();
+        // Latest version per id, computed server-side, matching PgDefinitionStore's group-max join.
+        // No collation is set on this aggregation: Mongo compares strings binary by default, which is
+        // what keeps both sorts byte-ordered and therefore identical to the StringComparer.Ordinal sort
+        // this replaces.
+        var latest = _collection.Aggregate()
+            .Match(filter)
+            .SortBy(d => d.DefinitionId).ThenByDescending(d => d.Version)
+            .Group(d => d.DefinitionId, g => new { Id = g.Key, Doc = g.First() })
+            .ReplaceRoot(x => x.Doc);
+
+        if (query.After is not null)
+        {
+            latest = latest.Match(Keyset(builder, query));
+        }
+
+        // The sort here is load-bearing, not redundant: $group does not preserve input order, so the
+        // ordering the caller asked for must be re-established after the grouping. Limit + 1 answers
+        // "is there a next page" without a second count query.
+        var documents = await latest
+            .Sort(Sort(query))
+            .Limit(query.Limit + 1)
+            .ToListAsync(ct);
+
+        var hasMore = documents.Count > query.Limit;
+        var items = (hasMore ? documents.Take(query.Limit) : documents).Select(ToSummary).ToList();
+        var next = hasMore && items.Count > 0 ? new DefinitionKey(items[^1].CreatedUtc, items[^1].Id) : null;
+
+        return new DefinitionPage(items, next);
+    }
+
+    // Mirrors MongoEntityQuery's Keyset exactly in shape. Written in expanded form
+    // (a < b OR (a == b AND c > d)) so this adapter reads side by side with PgDefinitionStore's. The Id
+    // tiebreak is ascending in BOTH CreatedUtc directions -- ties are always broken ascending.
+    private static FilterDefinition<DefinitionDocument> Keyset(
+        FilterDefinitionBuilder<DefinitionDocument> b, DefinitionQuery q)
+    {
+        var c = q.After!.CreatedUtc;
+        var i = q.After.Id;
+
+        return (q.Sort, q.Order) switch
+        {
+            (DefinitionSort.CreatedUtc, SortOrder.Desc) => b.Or(
+                b.Lt(d => d.CreatedUtc, c),
+                b.And(b.Eq(d => d.CreatedUtc, c), b.Gt(d => d.DefinitionId, i))),
+            (DefinitionSort.CreatedUtc, SortOrder.Asc) => b.Or(
+                b.Gt(d => d.CreatedUtc, c),
+                b.And(b.Eq(d => d.CreatedUtc, c), b.Gt(d => d.DefinitionId, i))),
+            (DefinitionSort.Id, SortOrder.Desc) => b.Lt(d => d.DefinitionId, i),
+            _ => b.Gt(d => d.DefinitionId, i),
+        };
+    }
+
+    private static SortDefinition<DefinitionDocument> Sort(DefinitionQuery q)
+    {
+        var s = Builders<DefinitionDocument>.Sort;
+        return (q.Sort, q.Order) switch
+        {
+            (DefinitionSort.CreatedUtc, SortOrder.Desc) =>
+                s.Descending(d => d.CreatedUtc).Ascending(d => d.DefinitionId),
+            (DefinitionSort.CreatedUtc, SortOrder.Asc) =>
+                s.Ascending(d => d.CreatedUtc).Ascending(d => d.DefinitionId),
+            (DefinitionSort.Id, SortOrder.Desc) => s.Descending(d => d.DefinitionId),
+            _ => s.Ascending(d => d.DefinitionId),
+        };
     }
 
     public async Task<Result<DefinitionRecord>> Latest(string id, CancellationToken ct)

@@ -19,6 +19,13 @@ public sealed class InMemoryEntityStore : IEntityStore
     public EntityInstance? Load(string id) =>
         _entities.TryGetValue(id, out var e) ? Clone(e) : null;
 
+    /// <summary>A point-in-time snapshot of every stored entity, for InMemoryEntityQuery. Copied
+    /// rather than exposed live so a caller enumerating a page cannot observe a concurrent write
+    /// mid-enumeration. No lock is taken: this store is single-threaded by design (see the class
+    /// remarks), the same as every other member here.</summary>
+    internal IReadOnlyList<EntityInstance> Snapshot() =>
+        _entities.Values.Select(Clone).ToList();
+
     public void Create(EntityInstance entity)
     {
         if (_entities.ContainsKey(entity.Id))
@@ -65,6 +72,7 @@ public sealed class InMemoryEntityStore : IEntityStore
         Id = e.Id, EntityType = e.EntityType,
         DefinitionId = e.DefinitionId, DefinitionVersion = e.DefinitionVersion,
         State = e.State, Status = e.Status,
-        Data = (Newtonsoft.Json.Linq.JObject)e.Data.DeepClone(), Seq = e.Seq, ClosedAt = e.ClosedAt
+        Data = (Newtonsoft.Json.Linq.JObject)e.Data.DeepClone(), Seq = e.Seq, ClosedAt = e.ClosedAt,
+        CreatedUtc = e.CreatedUtc
     };
 }

@@ -50,6 +50,7 @@ public static class PostgresPersistenceRegistration
                 sp.GetRequiredService<StatechartDbContext>(), StatechartSchema.ProbeTable));
         services.AddSingleton<IUniqueViolationClassifier, NpgsqlUniqueViolationClassifier>();
         services.AddScoped<IEntityStore, EfEntityStore>();
+        services.AddScoped<IEntityQuery, EfEntityQuery>();
 
         return services;
     }

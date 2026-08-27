@@ -1,3 +1,4 @@
+using System;
 using System.Diagnostics;
 using System.Threading;
 using FluentAssertions;
@@ -87,6 +88,7 @@ public class ActivityContextFlowProbeTests : IClassFixture<PostgresFixture>
                 Status = EntityStatus.InProgress,
                 Data = new JObject { ["title"] = "SSO login", ["riskLevel"] = "high" },
                 Seq = 0,
+                CreatedUtc = DateTime.UtcNow,
             });
         }
 

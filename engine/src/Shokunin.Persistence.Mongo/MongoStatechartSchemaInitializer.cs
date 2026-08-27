@@ -41,5 +41,14 @@ public sealed class MongoStatechartSchemaInitializer(IMongoDatabase database) : 
                 Builders<EntityDocument>.IndexKeys.Ascending(e => e.EntityId),
                 new CreateIndexOptions { Name = "ux_entities_entity_id", Unique = true }),
             cancellationToken: ct);
+
+        // The (createdAt, entityId) pair matching the EF model's ix_entities_created_utc_id. Descending
+        // on createdAt because newest-first is the default order; the entityId tiebreak is ascending on
+        // both providers so a composite keyset cursor walks them identically.
+        await database.GetCollection<EntityDocument>("entities").Indexes.CreateOneAsync(
+            new CreateIndexModel<EntityDocument>(
+                Builders<EntityDocument>.IndexKeys.Descending(e => e.CreatedUtc).Ascending(e => e.EntityId),
+                new CreateIndexOptions { Name = "ix_entities_created_at_entity_id" }),
+            cancellationToken: ct);
     }
 }

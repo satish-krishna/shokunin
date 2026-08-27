@@ -40,10 +40,10 @@ public sealed class DefinitionPublisher(
 {
     public Task<Result<PublishOutcome>> Publish(DefinitionDraft draft, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(draft.Id))
+        var idValidation = DefinitionId.Validate(draft.Id);
+        if (!idValidation.IsSuccess)
         {
-            return Task.FromResult(Result<PublishOutcome>.Failure(
-                Error.Validation("definition id must be a non-empty string")));
+            return Task.FromResult<Result<PublishOutcome>>(idValidation.Error!);
         }
 
         if (string.IsNullOrWhiteSpace(draft.Text))

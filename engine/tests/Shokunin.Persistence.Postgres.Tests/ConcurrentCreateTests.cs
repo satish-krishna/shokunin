@@ -63,6 +63,7 @@ public class ConcurrentCreateTests : IClassFixture<PostgresFixture>
                     Status = EntityStatus.InProgress,
                     Data = new JObject(),
                     Seq = 0,
+                    CreatedUtc = DateTime.UtcNow,
                 });
                 return (Exception?)null;
             }

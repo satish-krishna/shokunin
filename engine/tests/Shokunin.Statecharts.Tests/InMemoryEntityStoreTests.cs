@@ -12,7 +12,8 @@ public class InMemoryEntityStoreTests
     private static EntityInstance New(string id) => new()
     {
         Id = id, EntityType = "sample", DefinitionId = "test-def", DefinitionVersion = 1,
-        State = "a", Status = EntityStatus.InProgress, Data = new JObject(), Seq = 0
+        State = "a", Status = EntityStatus.InProgress, Data = new JObject(), Seq = 0,
+        CreatedUtc = DateTime.UtcNow
     };
 
     [Fact]

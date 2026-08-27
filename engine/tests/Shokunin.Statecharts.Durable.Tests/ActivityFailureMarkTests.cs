@@ -126,6 +126,7 @@ public class ActivityFailureMarkTests : IClassFixture<PostgresFixture>
             Status = status,
             Data = new JObject { ["title"] = "Some feature", ["riskLevel"] = "high" },
             Seq = seq,
+            CreatedUtc = DateTime.UtcNow,
         });
     }
 

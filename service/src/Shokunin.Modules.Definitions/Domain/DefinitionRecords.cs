@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using Shokunin.Statecharts.Runtime;
 
 namespace Shokunin.Modules.Definitions.Domain;
 
@@ -30,9 +32,31 @@ public sealed record DefinitionSummary(
     DateTime CreatedUtc,
     string? CreatedBy);
 
-/// <summary>Listing filters. No paging: keyset paging arrives with IEntityQuery in Slice 4, and
-/// inventing a second paging idiom for a catalog this small is the wrong bet.</summary>
-public sealed record DefinitionQuery(DefinitionKind? Kind, bool IncludeDeprecated);
+/// <summary>Which field a listing is ordered by. The tiebreak is ALWAYS Id, whichever is chosen.</summary>
+public enum DefinitionSort
+{
+    CreatedUtc,
+    Id
+}
+
+/// <summary>One position in the total order a listing walks: the sort field's value plus the Id
+/// tiebreak. Composite for the same reason EntityKey is — two definitions published in the same tick
+/// are ordinary, and a single-field cursor drops tied rows across a page boundary.</summary>
+public sealed record DefinitionKey(DateTime CreatedUtc, string Id);
+
+/// <summary>Listing filters and paging. Name is a case-insensitive substring match over the id,
+/// ASCII only by documented contract — see the slice design's "Known limits".</summary>
+public sealed record DefinitionQuery(
+    DefinitionKind? Kind,
+    bool IncludeDeprecated,
+    string? Name,
+    DefinitionSort Sort,
+    SortOrder Order,
+    DefinitionKey? After,
+    int Limit);
+
+/// <summary>One page of listing rows. Next is null when this is the final page.</summary>
+public sealed record DefinitionPage(IReadOnlyList<DefinitionSummary> Items, DefinitionKey? Next);
 
 /// <summary>What a publish did. Created distinguishes "minted version N" from "your content already
 /// was version N", which the two calls cannot otherwise tell apart — a content-hash match returns a

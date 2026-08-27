@@ -26,9 +26,13 @@ namespace Shokunin.Persistence.Postgres.Migrations
                 {
                     b.Property<string>("Id")
                         .HasMaxLength(200)
-                        .HasColumnType("character varying(200)");
+                        .HasColumnType("character varying(200)")
+                        .UseCollation("C");
 
                     b.Property<DateTimeOffset?>("ClosedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("CreatedUtc")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("Data")
@@ -58,6 +62,10 @@ namespace Shokunin.Persistence.Postgres.Migrations
                         .HasColumnType("integer");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("CreatedUtc", "Id")
+                        .IsDescending(true, false)
+                        .HasDatabaseName("ix_entities_created_utc_id");
 
                     b.ToTable("entities", (string)null);
                 });

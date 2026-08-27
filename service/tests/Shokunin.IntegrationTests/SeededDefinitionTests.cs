@@ -27,7 +27,7 @@ public class SeededDefinitionTests : IAsyncLifetime
     {
         var listed = await _client.GetFromJsonAsync<ListPayload>("/v1/definitions?type=Workflow");
 
-        listed!.Definitions.Should().Contain(d => d.Id == "triage-workflow" && d.Version == 1);
+        listed!.Items.Should().Contain(d => d.Id == "triage-workflow" && d.Version == 1);
     }
 
     [Fact]
@@ -49,6 +49,6 @@ public class SeededDefinitionTests : IAsyncLifetime
 
     private sealed class ListPayload
     {
-        public DefinitionPayload[] Definitions { get; set; } = [];
+        public DefinitionPayload[] Items { get; set; } = [];
     }
 }

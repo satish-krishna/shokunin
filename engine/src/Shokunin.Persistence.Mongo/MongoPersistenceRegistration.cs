@@ -69,6 +69,7 @@ public static class MongoPersistenceRegistration
         services.AddSingleton<IMongoClient>(_ => new MongoClient(connectionString));
         services.AddSingleton(sp => sp.GetRequiredService<IMongoClient>().GetDatabase(databaseName));
         services.AddSingleton<IEntityStore>(sp => new MongoEntityStore(sp.GetRequiredService<IMongoDatabase>()));
+        services.AddSingleton<IEntityQuery>(sp => new MongoEntityQuery(sp.GetRequiredService<IMongoDatabase>()));
 
         services.AddScoped<ISchemaInitializer>(sp =>
             new MongoStatechartSchemaInitializer(sp.GetRequiredService<IMongoDatabase>()));
