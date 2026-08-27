@@ -1,13 +1,13 @@
 using System;
 using System.Net;
 using System.Net.Http;
-using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Shokunin.Modules.Entities.Domain;
+using Shokunin.SharedKernel;
 using Shokunin.Statecharts.Durable;
 using Shokunin.Statecharts.Runtime;
 using Xunit;
@@ -300,11 +300,9 @@ public abstract class CommandIntakeTests
 
     /// <summary>
     /// The actor comes from ICurrentUser, never the body, so a caller cannot forge the value that lands
-    /// in the audit log. Neither factory in this suite carries a token, so this fact now fails with 401
-    /// before CommandSubmitter even runs -- that is the expected default-deny fallout Task 3 addresses,
-    /// not a claim this test can currently prove. It is left as-is rather than given a token here, since
-    /// wiring per-endpoint scopes is explicitly out of scope for this slice. The positive half of the
-    /// claim -- that a real ambient actor DOES reach the transition -- is proven by
+    /// in the audit log. NewHost's client now carries a real service-credentials token (Task 3), so the
+    /// real actor "svc:shokunin-svc" is what should land here regardless of what the body claims. The
+    /// positive half of the claim -- that a real ambient actor DOES reach the transition -- is proven by
     /// CommandIntakeActorAttributionTests below, which is mutation-checked.
     /// </summary>
     [Fact]
@@ -317,33 +315,35 @@ public abstract class CommandIntakeTests
         await Submit(client, "CMD-ACTOR", "cmd-actor-1", "prd.approved", new { by = "user:forged" });
 
         var transitions = await client.GetFromJsonAsync<JsonElement>("/v1/entities/CMD-ACTOR/transitions");
-        transitions[0].GetProperty("by").ValueKind.Should().Be(
-            JsonValueKind.Null, "an unauthenticated caller is unattributed, and the body cannot claim otherwise");
+        transitions[0].GetProperty("by").GetString().Should().Be(
+            "svc:shokunin-svc", "the real ambient actor wins, and the body cannot claim otherwise");
     }
 }
 
-public class PostgresCommandIntakeTests : CommandIntakeTests, IAsyncLifetime
+[Collection(KeycloakCollection.Name)]
+public class PostgresCommandIntakeTests(KeycloakFixture keycloak) : CommandIntakeTests, IAsyncLifetime
 {
-    private readonly SkeletonAppFactory _factory = new();
+    private readonly SkeletonAppFactory _factory = new() { Authority = keycloak.Authority };
 
     public Task InitializeAsync() => ((IAsyncLifetime)_factory).InitializeAsync();
 
     public Task DisposeAsync() => ((IAsyncLifetime)_factory).DisposeAsync();
 
-    protected override Task<(HttpClient, IServiceProvider)> NewHost() =>
-        Task.FromResult((_factory.CreateClient(), _factory.Services));
+    protected override async Task<(HttpClient, IServiceProvider)> NewHost() =>
+        (_factory.CreateAuthenticatedClient(await keycloak.ServiceTokenAsync(Scopes.All)), _factory.Services);
 }
 
-public class MongoCommandIntakeTests : CommandIntakeTests, IAsyncLifetime
+[Collection(KeycloakCollection.Name)]
+public class MongoCommandIntakeTests(KeycloakFixture keycloak) : CommandIntakeTests, IAsyncLifetime
 {
-    private readonly MongoAppFactory _factory = new();
+    private readonly MongoAppFactory _factory = new() { Authority = keycloak.Authority };
 
     public Task InitializeAsync() => _factory.InitializeAsync();
 
     public Task DisposeAsync() => _factory.DisposeAsync();
 
-    protected override Task<(HttpClient, IServiceProvider)> NewHost() =>
-        Task.FromResult((_factory.CreateClient(), _factory.Services));
+    protected override async Task<(HttpClient, IServiceProvider)> NewHost() =>
+        (_factory.CreateAuthenticatedClient(await keycloak.ServiceTokenAsync(Scopes.All)), _factory.Services);
 }
 
 /// <summary>
@@ -371,13 +371,12 @@ public class CommandIntakeActorAttributionTests(KeycloakFixture keycloak) : IAsy
     [Fact]
     public async Task The_transition_is_attributed_to_the_real_token_actor()
     {
-        var client = _factory.CreateClient();
         // "pm" is the token's preferred_username, so JwtCurrentUser.Actor resolves to "user:pm" --
-        // the same value the deleted X-Shokunin-Actor header used to carry by hand. No scope is
-        // requested: shokunin-ui (the password-grant client backing UserTokenAsync) has no optional
-        // client scopes registered beyond the OIDC defaults, and only authentication is under test.
-        var token = await keycloak.UserTokenAsync();
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        // the same value the deleted X-Shokunin-Actor header used to carry by hand. Scopes.All is
+        // requested because this walk exercises definitions:publish, entities:write, and
+        // commands:submit in turn; shokunin-ui (the password-grant client backing UserTokenAsync)
+        // has all six scopes as optional client scopes (setup-realm.sh), same as shokunin-svc.
+        var client = _factory.CreateAuthenticatedClient(await keycloak.UserTokenAsync(Scopes.All));
 
         await StatechartFixtures.PublishFeatureChartAndStubs(client, _factory.Services);
         var created = await client.PostAsJsonAsync("/v1/entities", new

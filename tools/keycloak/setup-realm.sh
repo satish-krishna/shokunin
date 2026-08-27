@@ -24,16 +24,21 @@ $KCADM create clients -r "$REALM" \
   -s clientId=shokunin-svc -s publicClient=false -s serviceAccountsEnabled=true \
   -s standardFlowEnabled=false -s secret=shokunin-svc-secret
 
-# Scopes tests request explicitly (ServiceTokenAsync("entities:read"), Scopes.All, ...). Keycloak
-# rejects a scope name that is not a client scope of the realm with "invalid_scope", so each must
-# exist before any test can ask for it. Optional, not default, since a real caller should ask for
-# it by name too. One entry per Shokunin.SharedKernel.Scopes constant.
+# Scopes tests request explicitly (ServiceTokenAsync("entities:read"), UserTokenAsync(Scopes.All),
+# ...). Keycloak rejects a scope name that is not a client scope of the realm with "invalid_scope",
+# so each must exist before any test can ask for it. Optional, not default, since a real caller
+# should ask for it by name too. One entry per Shokunin.SharedKernel.Scopes constant, granted to
+# BOTH clients: CommandIntakeActorAttributionTests needs a real user token (UserTokenAsync,
+# shokunin-ui) that still reaches definitions:publish/entities:write/commands:submit-gated
+# endpoints, not just a service token.
 SVC_CLIENT_ID=$($KCADM get clients -r "$REALM" -q clientId=shokunin-svc --fields id --format csv --noquotes)
+UI_CLIENT_ID=$($KCADM get clients -r "$REALM" -q clientId=shokunin-ui --fields id --format csv --noquotes)
 for SCOPE in entities:read definitions:read definitions:publish entities:write commands:submit commands:read; do
   $KCADM create client-scopes -r "$REALM" -s name="$SCOPE" -s protocol=openid-connect
   SCOPE_ID=$($KCADM get client-scopes -r "$REALM" --fields id,name --format csv --noquotes \
     | grep ",$SCOPE\$" | cut -d, -f1)
   $KCADM update clients/"$SVC_CLIENT_ID"/optional-client-scopes/"$SCOPE_ID" -r "$REALM"
+  $KCADM update clients/"$UI_CLIENT_ID"/optional-client-scopes/"$SCOPE_ID" -r "$REALM"
 done
 
 # The realm's declarative user profile rejects a 2-character username with error-invalid-length
@@ -45,8 +50,12 @@ sed -i '0,/"min" : 3/{s/"min" : 3/"min" : 1/}' /tmp/shokunin-users-profile.json
 cat /tmp/shokunin-users-profile.json | docker exec -i shokunin-keycloak-1 /opt/keycloak/bin/kcadm.sh update users/profile -r "$REALM" -f -
 rm -f /tmp/shokunin-users-profile.json
 
-# A human principal for UserTokenAsync's direct-grant flow.
-PM_ID=$($KCADM create users -r "$REALM" -s username=pm -s enabled=true -i)
+# A human principal for UserTokenAsync's direct-grant flow. email/firstName/lastName are set
+# because the realm's declarative user profile marks all three required -- a user missing any of
+# them fails direct-grant login with "Account is not fully set up" (invalid_grant) regardless of
+# password correctness, which reads as a broken fixture rather than an incomplete profile.
+PM_ID=$($KCADM create users -r "$REALM" -s username=pm -s enabled=true -s emailVerified=true \
+  -s email=pm@shokunin.test -s firstName=Product -s lastName=Manager -i)
 $KCADM set-password -r "$REALM" --userid "$PM_ID" --new-password pm --temporary=false
 
 # The organization that carries the tenant. Plan A does not consume the claim; it is created
