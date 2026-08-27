@@ -25,7 +25,10 @@ internal static class AnalyzerTestHarness
                 public void Routes(params string[] routes) { }
                 public void AllowAnonymous() { }
                 public void Policies(params string[] policies) { }
-                public abstract void Configure();
+                // Virtual, not abstract: real FastEndpoints supports attribute routing
+                // ([HttpGet("/v1/x")]) with no Configure() override at all, and Sk0009Tests needs
+                // that shape to be constructible in order to prove SK0009 still catches it.
+                public virtual void Configure() { }
             }
             public abstract class Endpoint<TRequest, TResponse> : BaseEndpoint { }
         }

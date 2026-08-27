@@ -104,23 +104,14 @@ public sealed class EndpointAuthorizationAnalyzer : DiagnosticAnalyzer
             return;
         }
 
+        if (DeclaresAuthorizationAnywhere(context, type, baseEndpoint))
+        {
+            return;
+        }
+
         foreach (var reference in type.DeclaringSyntaxReferences)
         {
-            if (reference.GetSyntax(context.CancellationToken) is not ClassDeclarationSyntax declaration)
-            {
-                continue;
-            }
-
-            var configure = declaration.Members
-                .OfType<MethodDeclarationSyntax>()
-                .FirstOrDefault(m => m.Identifier.ValueText == "Configure");
-
-            if (configure is null)
-            {
-                continue;
-            }
-
-            if (!DeclaresAuthorization(context, configure, baseEndpoint))
+            if (reference.GetSyntax(context.CancellationToken) is ClassDeclarationSyntax declaration)
             {
                 context.ReportDiagnostic(Diagnostic.Create(
                     MissingAuthorization, declaration.Identifier.GetLocation(), type.Name));
@@ -128,14 +119,49 @@ public sealed class EndpointAuthorizationAnalyzer : DiagnosticAnalyzer
         }
     }
 
+    /// <summary>
+    /// Scans the concrete endpoint's own type declaration and every base type up the chain that
+    /// still has syntax in this compilation, mirroring EndpointContractAnalyzer.InspectRoutes: a
+    /// declaration with no method named Configure at all (FastEndpoints' attribute-routing shape --
+    /// [HttpGet("/v1/x")] with no Configure() override) previously made this rule silently report
+    /// nothing, the exact fail-open asymmetry already closed for local functions one level down
+    /// (whole-branch review, Finding 2). Scanning the whole declaration rather than a method literally
+    /// named Configure also means a Configure() that only calls a private sibling method which itself
+    /// calls Policies(...) is not a false positive: that sibling method is still part of the same type
+    /// declaration's descendant nodes. The walk stops the moment it reaches a base with no
+    /// DeclaringSyntaxReferences (a framework type with nothing further up worth walking into).
+    /// </summary>
+    private static bool DeclaresAuthorizationAnywhere(
+        SymbolAnalysisContext context, INamedTypeSymbol type, INamedTypeSymbol? baseEndpoint)
+    {
+        for (var current = type; current is not null; current = current.BaseType)
+        {
+            if (current.DeclaringSyntaxReferences.IsEmpty)
+            {
+                break;
+            }
+
+            foreach (var reference in current.DeclaringSyntaxReferences)
+            {
+                if (reference.GetSyntax(context.CancellationToken) is TypeDeclarationSyntax declaration
+                    && DeclaresAuthorization(context, declaration, baseEndpoint))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
     private static bool DeclaresAuthorization(
-        SymbolAnalysisContext context, MethodDeclarationSyntax configure, INamedTypeSymbol? baseEndpoint)
+        SymbolAnalysisContext context, TypeDeclarationSyntax declaration, INamedTypeSymbol? baseEndpoint)
     {
         // Resolved lazily and reused: a semantic model is only needed once a name matches, and most
-        // Configure() bodies contain calls that never do (Get/Post/Description/...).
+        // endpoint declarations contain calls that never do (Get/Post/Description/...).
         SemanticModel? semanticModel = null;
 
-        foreach (var invocation in configure.DescendantNodes().OfType<InvocationExpressionSyntax>())
+        foreach (var invocation in declaration.DescendantNodes().OfType<InvocationExpressionSyntax>())
         {
             var name = NameOf(invocation.Expression);
             if (name is null || !AuthorizationDeclarations.Contains(name))
@@ -148,7 +174,7 @@ public sealed class EndpointAuthorizationAnalyzer : DiagnosticAnalyzer
             // reached through DeclaringSyntaxReferences, so there is no cached model handed to it,
             // and the model is only built once a name has already matched.
 #pragma warning disable RS1030
-            semanticModel ??= context.Compilation.GetSemanticModel(configure.SyntaxTree);
+            semanticModel ??= context.Compilation.GetSemanticModel(declaration.SyntaxTree);
 #pragma warning restore RS1030
             if (IsAuthorizationDeclaration(semanticModel, invocation, baseEndpoint, context.CancellationToken))
             {
