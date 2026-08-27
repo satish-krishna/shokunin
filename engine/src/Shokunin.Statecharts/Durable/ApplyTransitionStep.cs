@@ -52,7 +52,7 @@ public sealed class ApplyTransitionStep : StepBodyAsync
 
     public override async Task<ExecutionResult> RunAsync(IStepExecutionContext ctx)
     {
-        var input = new StateEventInput((JObject)ctx.Workflow.Data);
+        var input = StateEventInput.From(ctx);
 
         // Resolve IEntityStore through a fresh scope, never a captured singleton -- EfEntityStore
         // (and its StatechartDbContext) are registered Scoped; a step field captured once at DI
@@ -91,29 +91,27 @@ public sealed class ApplyTransitionStep : StepBodyAsync
                 store.SaveWithLog(entity, new TransitionRecord(
                     PseudoKey.New(), input.EntityId, failSeq, failFrom, input.Type, null, failFrom, input.By,
                     _clock()));
-                // Nothing new was ENTERED (the entity stays in the state it failed in) -- leave
-                // PostWriteSeq unset so EnterStateStep no-ops instead of re-launching the failed
-                // state's activity on a now-Failed entity (which would be an infinite failure loop
-                // once a real launcher is wired). Any escalation timer still armed for this state
-                // no-ops later on the dispatcher's epoch gate, so this is fully safe.
-                input.PostWriteSeq = null;
-                input.Outcome = DispatchOutcome.Failed;
                 _logger.LogWarning(
                     "Activity failed for entity {EntityId} in state {State}; marked Failed (seq {Seq}->{New}).",
                     input.EntityId, failFrom, failSeq, failSeq + 1);
-                return ExecutionResult.Next();
+
+                // Nothing new was ENTERED (the entity stays in the state it failed in) -- complete
+                // with a null postWriteSeq so EnterStateStep no-ops instead of re-launching the
+                // failed state's activity on a now-Failed entity (which would be an infinite failure
+                // loop once a real launcher is wired). Any escalation timer still armed for this
+                // state no-ops later on the dispatcher's epoch gate, so this is fully safe.
+                return input.Complete(ctx, DispatchOutcome.Failed, postWriteSeq: null);
             }
 
             // Unhandled event: no-op, no write -- mirrors StatechartRuntime.Drain's `continue`.
-            // Leave PostWriteSeq unset so EnterStateStep also no-ops (nothing was entered). Mark the
-            // ambient dispatch span so this silent drop ("the button did nothing") is queryable.
+            // Complete with a null postWriteSeq so EnterStateStep also no-ops (nothing was entered).
+            // Mark the ambient dispatch span so this silent drop ("the button did nothing") is
+            // queryable.
             StatechartDiagnostics.StampUnhandled(Activity.Current, entity.State);
             _logger.LogInformation(
                 "Event {EventType} is unhandled in state {State} for entity {EntityId}; dropped (no transition).",
                 input.Type, entity.State, input.EntityId);
-            input.PostWriteSeq = null;
-            input.Outcome = DispatchOutcome.DroppedUnhandled;
-            return ExecutionResult.Next();
+            return input.Complete(ctx, DispatchOutcome.DroppedUnhandled, postWriteSeq: null);
         }
 
         compiled.Validator.Validate(merged);   // reject a malformed write before it persists
@@ -155,14 +153,13 @@ public sealed class ApplyTransitionStep : StepBodyAsync
 
         // The NEW seq (post-advance) for EnterStateStep's hand-off -- the store advances to Seq+1
         // on a successful SaveWithLog (IEntityStore.SaveWithLog's documented contract, same as Save's).
-        input.PostWriteSeq = entity.Seq + 1;
-        input.Outcome = DispatchOutcome.Transitioned;
+        var postWriteSeq = entity.Seq + 1;
 
         // The verdict, stamped only now that SaveWithLog has committed (issue #1: never before it).
         StatechartDiagnostics.StampCommitted(span, preWriteSeq);
         _logger.LogInformation(
             "Transition {From} --{EventType}--> {To} committed for entity {EntityId} (seq {Seq}->{NewSeq}, status {Status}).",
-            from, input.Type, transition.To, input.EntityId, preWriteSeq, input.PostWriteSeq, status);
+            from, input.Type, transition.To, input.EntityId, preWriteSeq, postWriteSeq, status);
 
         // Task 8 (ADR-0022 (d)): the state we just LEFT (`state`, resolved above BEFORE entity.State
         // was mutated to transition.To) may still have an armed escalation timer/bridge racing this
@@ -188,6 +185,11 @@ public sealed class ApplyTransitionStep : StepBodyAsync
             await EscalationCancellation.CancelArmedPair(_host, leavingCorrelationKey).ConfigureAwait(false);
         }
 
-        return ExecutionResult.Next();
+        // Completed LAST, after the cancellation above, deliberately: a throw from CancelArmedPair
+        // terminates this step (ErrorBehavior=Terminate), and the dispatcher's Terminated check
+        // already reports DispatchOutcome.Error for that instance regardless of what the data says.
+        // Ordering the write-back after the cancel therefore changes nothing observable, and keeps
+        // the step's single exit the call that performs it.
+        return input.Complete(ctx, DispatchOutcome.Transitioned, postWriteSeq);
     }
 }

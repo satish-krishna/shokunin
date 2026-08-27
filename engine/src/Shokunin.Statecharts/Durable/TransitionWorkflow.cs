@@ -75,8 +75,9 @@ public static class TransitionWorkflow
             // one that throws NotSupportedException for any value that is not a JObject. A POCO here
             // therefore works silently on the EF/Postgres adapter -- which stores Data as a JSON blob
             // that Json.NET round-trips natively -- and fails EVERY dispatch on Mongo, inside
-            // MongoPersistenceProvider.CreateNewWorkflow. StateEventInput is a typed VIEW over this
-            // JObject, not the persisted shape.
+            // MongoPersistenceProvider.CreateNewWorkflow. StateEventInput is a typed POCO serialized
+            // INTO this JObject at the dispatch boundary and deserialized back out in each step body
+            // (issue #30); it is never itself the persisted shape.
             DataType = typeof(JObject),
         };
 

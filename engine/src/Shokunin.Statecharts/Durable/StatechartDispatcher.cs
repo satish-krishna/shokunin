@@ -223,6 +223,6 @@ public sealed class StatechartDispatcher : IStatechartDispatcher
         // channel PostWriteSeq uses. A null here means ApplyTransitionStep never reached any of its
         // exits, which the Terminated check above should already have caught; Error is the honest
         // answer rather than a cheerful default.
-        return new StateEventInput((JObject)instance.Data).Outcome ?? DispatchOutcome.Error;
+        return StateEventInput.From((JObject)instance.Data).Outcome ?? DispatchOutcome.Error;
     }
 }

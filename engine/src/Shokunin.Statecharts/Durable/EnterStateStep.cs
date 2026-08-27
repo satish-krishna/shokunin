@@ -41,7 +41,10 @@ public sealed class EnterStateStep : StepBodyAsync
 
     public override async Task<ExecutionResult> RunAsync(IStepExecutionContext ctx)
     {
-        var input = new StateEventInput((JObject)ctx.Workflow.Data);
+        // A detached copy, not a view: this step only READS the hand-off, so it never needs a
+        // write-back. ApplyTransitionStep's Complete already persisted PostWriteSeq onto the
+        // instance data before the split-step's persistence boundary.
+        var input = StateEventInput.From(ctx);
 
         // ApplyTransitionStep no-op'd (unhandled event, no write) -- nothing was entered.
         if (input.PostWriteSeq is null)
