@@ -1,29 +1,47 @@
 using System;
+using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
+using WorkflowCore.Interface;
+using WorkflowCore.Models;
 
 namespace Shokunin.Statecharts.Durable;
 
 /// <summary>
-/// A typed view over the <see cref="TransitionWorkflow"/> instance's <c>Data</c> <see cref="JObject"/>
-/// (ADR-0015): the one event to apply to one entity. Seeded by the caller (the dispatcher, or a test
-/// calling <c>host.StartWorkflow</c> directly) with <see cref="EntityId"/>/<see cref="Type"/> and
-/// optionally <see cref="Payload"/>/<see cref="By"/>; <see cref="PostWriteSeq"/> starts unset and is
-/// written by <see cref="ApplyTransitionStep"/> for <see cref="EnterStateStep"/> to read -- the
-/// hand-off between the two composed steps (ADR-0014 split-step).
+/// The typed input to one <see cref="TransitionWorkflow"/> instance (ADR-0015): the one event to
+/// apply to one entity. A plain POCO, serialized to a <see cref="JObject"/> at the dispatch boundary
+/// (<see cref="Seed"/>) and deserialized back out inside each step body (<see cref="From(IStepExecutionContext)"/>),
+/// so the persisted shape stays a <see cref="JObject"/> while the step bodies hold a typed value.
 /// </summary>
 /// <remarks>
 /// <para>
-/// This type is NOT the workflow's <c>DataType</c> and is never persisted itself. It holds no state of
-/// its own beyond the <see cref="Data"/> reference: every property reads and writes members of that
-/// one <see cref="JObject"/>, so mutating a property through this view mutates the live instance data
-/// workflow-core persists. Callers seed the data with <see cref="Seed"/>, which hands back the
-/// <see cref="JObject"/> for <c>StartWorkflow</c>/<c>RunWorkflowSync</c>; step bodies wrap
-/// <c>ctx.Workflow.Data</c> back up with <see cref="StateEventInput(JObject)"/>. See <see cref="TransitionWorkflow.Build"/> for why the
-/// persisted shape must be a <see cref="JObject"/> and not this class.
+/// This type is NOT the workflow's <c>DataType</c> and is never persisted itself -- see
+/// <see cref="TransitionWorkflow.Build"/> for why the persisted shape must be a <see cref="JObject"/>
+/// (ADR-0003) and not this class. The member names below ARE the persisted contract: in-flight
+/// instance data outlives a deployment, so renaming one is a data migration, not a refactor.
 /// </para>
 /// <para>
-/// <see cref="PostWriteSeq"/> is written as a JSON null (rather than by removing the member) when it is
-/// unset, so that "nothing was entered" stays distinguishable from a real seq of <c>0</c> on every
+/// <b>The detached-copy hand-off, and the guard that makes it safe.</b>
+/// <see cref="From(IStepExecutionContext)"/> hands each step body its OWN copy of the data, not a
+/// view onto the live instance <see cref="JObject"/>. Two members ride that data as hand-offs:
+/// <see cref="PostWriteSeq"/> (written by <see cref="ApplyTransitionStep"/>, read by
+/// <see cref="EnterStateStep"/> across a persistence boundary -- ADR-0014's split-step) and
+/// <see cref="Outcome"/> (written by <see cref="ApplyTransitionStep"/>, read by
+/// <see cref="StatechartDispatcher"/> off the COMPLETED instance's data). On a detached copy, a
+/// write to either is lost unless it also lands back on <c>ctx.Workflow.Data</c>.
+/// </para>
+/// <para>
+/// That omission is not left to discipline: neither member has an accessible setter.
+/// <see cref="Complete"/> is the only thing in the process that can set them, and it always writes
+/// the whole POCO back onto <c>ctx.Workflow.Data</c> before handing the step its
+/// <see cref="ExecutionResult"/>. "Set the verdict but forget to save" is therefore not
+/// representable -- the step cannot even reach a verdict except through the call that saves it.
+/// Delete the write-back inside <see cref="Complete"/> and
+/// <c>StateEventInputTests.Complete_writes_the_verdict_back_onto_the_instance_data</c> fails,
+/// together with the durable transition, crash-recovery, and dispatcher-outcome suites.
+/// </para>
+/// <para>
+/// <see cref="PostWriteSeq"/> is serialized as a JSON null (rather than omitted) when it is unset,
+/// so that "nothing was entered" stays distinguishable from a real seq of <c>0</c> on every
 /// provider: a missing member and a JSON null both read back as <c>null</c>, while a stored <c>0</c>
 /// reads back as <c>0</c>.
 /// </para>
@@ -32,86 +50,95 @@ public sealed class StateEventInput
 {
     private const string EntityIdMember = "entityId";
     private const string TypeMember = "type";
-    private const string PayloadMember = "payload";
-    private const string ByMember = "by";
-    private const string PostWriteSeqMember = "postWriteSeq";
-    private const string OutcomeMember = "outcome";
 
-    private readonly JObject _data;
+    /// <summary>
+    /// The one serializer both directions go through. Built with <see cref="JsonSerializer.Create(JsonSerializerSettings)"/>,
+    /// NOT <c>CreateDefault</c>: the latter folds in ambient <see cref="JsonConvert.DefaultSettings"/>,
+    /// which a host is free to set, and the persisted member names must not depend on that.
+    /// <see cref="NullValueHandling.Include"/> is what writes an unset <see cref="PostWriteSeq"/> as a
+    /// JSON null instead of omitting the member.
+    /// </summary>
+    private static readonly JsonSerializer Serializer = JsonSerializer.Create(new JsonSerializerSettings
+    {
+        NullValueHandling = NullValueHandling.Include,
+        MissingMemberHandling = MissingMemberHandling.Ignore,
+    });
 
     /// <summary>
     /// The seeding path: builds the workflow data for one inbound event, ready to hand to
     /// <c>StartWorkflow</c>/<c>RunWorkflowSync</c>.
     /// </summary>
     /// <remarks>
-    /// Returns the <see cref="JObject"/> itself rather than a typed <see cref="StateEventInput"/>
-    /// instance, deliberately: workflow data must be a <see cref="JObject"/> (ADR-0003), and the Mongo
-    /// adapter enforces it -- its amended <c>WorkflowInstance.Data</c> Bson member serializer rejects
-    /// anything else. A POCO handed to <c>StartWorkflow</c> works silently on the EF/Postgres adapter
-    /// and fails EVERY dispatch on Mongo, which is exactly the defect this shape exists to make
-    /// unrepresentable. Because <c>StartWorkflow</c>'s data parameter is typed <c>object</c>, a
-    /// seeding constructor would let a caller pass the view itself and still compile; there is no such
-    /// constructor, so the only thing a caller can seed is the <see cref="JObject"/>.
+    /// Returns the <see cref="JObject"/> itself rather than a <see cref="StateEventInput"/> instance,
+    /// deliberately: workflow data must be a <see cref="JObject"/> (ADR-0003), and the Mongo adapter
+    /// enforces it -- its amended <c>WorkflowInstance.Data</c> Bson member serializer rejects anything
+    /// else. A POCO handed to <c>StartWorkflow</c> works silently on the EF/Postgres adapter and fails
+    /// EVERY dispatch on Mongo, which is exactly the defect this shape exists to make unrepresentable.
+    /// Because <c>StartWorkflow</c>'s data parameter is typed <c>object</c>, a caller handed a typed
+    /// instance could pass it straight through and still compile; handing back the <see cref="JObject"/>
+    /// means the only thing a caller CAN pass is the serialized form.
     /// </remarks>
-    public static JObject Seed(string entityId, string type, JObject? payload = null, string? by = null)
-    {
-        var input = new StateEventInput(new JObject())
+    public static JObject Seed(string entityId, string type, JObject? payload = null, string? by = null) =>
+        new StateEventInput
         {
             EntityId = entityId,
             Type = type,
             Payload = payload,
             By = by,
-        };
+        }.ToData();
 
-        return input.Data;
-    }
-
-    /// <summary>Creates a view over an existing <see cref="JObject"/> -- the step-body read path.</summary>
-    public StateEventInput(JObject data)
+    /// <summary>The step-body read path: deserializes the running instance's data into a typed copy.</summary>
+    /// <exception cref="InvalidOperationException">The instance data is not a <see cref="JObject"/>.</exception>
+    public static StateEventInput From(IStepExecutionContext ctx)
     {
-        _data = data;
+        if (ctx.Workflow.Data is not JObject data)
+            throw new InvalidOperationException(
+                $"Transition workflow instance data must be a {nameof(JObject)} (ADR-0003), but was " +
+                $"'{ctx.Workflow.Data?.GetType().FullName ?? "null"}'.");
+
+        return From(data);
     }
 
-    /// <summary>
-    /// The underlying workflow data. This is the value handed to <c>StartWorkflow</c>/
-    /// <c>RunWorkflowSync</c>, and the value <c>ctx.Workflow.Data</c> carries.
-    /// </summary>
-    public JObject Data => _data;
+    /// <summary>Deserializes instance data into a typed copy, naming any required member it is missing.</summary>
+    /// <exception cref="InvalidOperationException">
+    /// A required member (<c>entityId</c>, <c>type</c>) is absent or JSON null. Named here, at the read,
+    /// rather than surfacing as a <see cref="NullReferenceException"/> at an arbitrary later use site.
+    /// </exception>
+    public static StateEventInput From(JObject data)
+    {
+        var input = data.ToObject<StateEventInput>(Serializer)
+            ?? throw new InvalidOperationException("Transition workflow instance data deserialized to null.");
+
+        Require(input.EntityId, EntityIdMember);
+        Require(input.Type, TypeMember);
+        return input;
+    }
+
+    /// <summary>Serializes this input to the <see cref="JObject"/> form workflow-core persists.</summary>
+    public JObject ToData() => JObject.FromObject(this, Serializer);
 
     /// <summary>The entity this transition applies to.</summary>
-    public string EntityId
-    {
-        get => ReadString(EntityIdMember)!;
-        set => _data[EntityIdMember] = value;
-    }
+    [JsonProperty(EntityIdMember)]
+    public string EntityId { get; init; } = null!;
 
     /// <summary>The statechart event type (e.g. <c>"prd.approved"</c>).</summary>
-    public string Type
-    {
-        get => ReadString(TypeMember)!;
-        set => _data[TypeMember] = value;
-    }
+    [JsonProperty(TypeMember)]
+    public string Type { get; init; } = null!;
 
     /// <summary>Optional data merged into the entity's <c>Data</c> before the guarded transition resolves.</summary>
-    public JObject? Payload
-    {
-        get => _data[PayloadMember] as JObject;
-        set => _data[PayloadMember] = value ?? (JToken)JValue.CreateNull();
-    }
+    [JsonProperty("payload")]
+    public JObject? Payload { get; init; }
 
     /// <summary>Optional actor/principal that raised the event (logged on the <c>TransitionRecord</c>).</summary>
-    public string? By
-    {
-        get => ReadString(ByMember);
-        set => _data[ByMember] = value ?? (JToken)JValue.CreateNull();
-    }
+    [JsonProperty("by")]
+    public string? By { get; init; }
 
     /// <summary>
-    /// Written by <see cref="ApplyTransitionStep"/>, read by <see cref="EnterStateStep"/>: the
-    /// entity's new <c>Seq</c> after the single fenced write -- the POST-WRITE seq, i.e. the entry
-    /// epoch <see cref="EnterStateStep"/> stamps onto an armed escalation timer's payload.
-    /// Left <c>null</c> when <c>TransitionResolver.Resolve</c> found no matching transition
-    /// (unhandled event, no write) -- <see cref="EnterStateStep"/> treats a null
+    /// Written by <see cref="ApplyTransitionStep"/> through <see cref="Complete"/>, read by
+    /// <see cref="EnterStateStep"/>: the entity's new <c>Seq</c> after the single fenced write -- the
+    /// POST-WRITE seq, i.e. the entry epoch <see cref="EnterStateStep"/> stamps onto an armed
+    /// escalation timer's payload. <c>null</c> when <c>TransitionResolver.Resolve</c> found no
+    /// matching transition (unhandled event, no write) -- <see cref="EnterStateStep"/> treats a null
     /// <see cref="PostWriteSeq"/> as "nothing to enter" and no-ops. A real seq of <c>0</c> is stored
     /// as the number <c>0</c> and stays distinct from that null.
     /// </summary>
@@ -119,42 +146,56 @@ public sealed class StateEventInput
     /// Named <c>PostWriteSeq</c>, NOT <c>ArmedSeq</c>, to avoid colliding in name (not meaning) with
     /// <see cref="Shokunin.Statecharts.Runtime.StateEvent.ArmedSeq"/> -- that field is the INBOUND
     /// epoch-gate check on a timeout event (the dispatcher), the opposite direction of this
-    /// apply-&gt;enter hand-off.
+    /// apply-&gt;enter hand-off. There is no accessible setter on purpose; see this type's remarks.
     /// </remarks>
-    public long? PostWriteSeq
-    {
-        get
-        {
-            var token = _data[PostWriteSeqMember];
-            return token is null || token.Type == JTokenType.Null ? null : token.Value<long>();
-        }
-        set => _data[PostWriteSeqMember] = value is null ? JValue.CreateNull() : new JValue(value.Value);
-    }
+    [JsonProperty("postWriteSeq")]
+    public long? PostWriteSeq { get; private set; }
 
     /// <summary>
-    /// Written by <see cref="ApplyTransitionStep"/> at each of its exits and read back by
-    /// <see cref="StatechartDispatcher"/> off the returned instance's data -- the same instance-JObject
-    /// hand-off channel <see cref="PostWriteSeq"/> already rides. Null until the step sets it, which is
-    /// how the dispatcher tells "the step never ran" from any verdict the step reached.
+    /// The raw persisted form of <see cref="Outcome"/>: the enum's NAME, never its ordinal. An ordinal
+    /// makes reordering <see cref="DispatchOutcome"/> a silent misreading of every in-flight instance,
+    /// and workflow data outlives a deployment. Kept as a string rather than letting a converter bind
+    /// the enum directly so that an unrecognized name degrades to <c>null</c> -- and thence to
+    /// <see cref="DispatchOutcome.Error"/> at the dispatcher's fallback -- instead of throwing out of a
+    /// dispatch call and turning a soft degrade into a failed command.
     /// </summary>
-    /// <remarks>
-    /// Stored as the enum's NAME, never its ordinal. An ordinal makes reordering the enum a silent
-    /// misreading of every in-flight instance, and workflow data outlives a deployment.
-    /// </remarks>
-    public DispatchOutcome? Outcome
+    [JsonProperty("outcome")]
+    private string? OutcomeName { get; set; }
+
+    /// <summary>
+    /// Written by <see cref="ApplyTransitionStep"/> through <see cref="Complete"/> at each of its
+    /// exits and read back by <see cref="StatechartDispatcher"/> off the returned instance's data --
+    /// the same hand-off channel <see cref="PostWriteSeq"/> rides. Null until a step completes, which
+    /// is how the dispatcher tells "the step never ran" from any verdict the step reached.
+    /// </summary>
+    [JsonIgnore]
+    public DispatchOutcome? Outcome =>
+        Enum.TryParse<DispatchOutcome>(OutcomeName, out var parsed) ? parsed : null;
+
+    /// <summary>
+    /// Records this step's verdict and hands back the step's <see cref="ExecutionResult"/> -- the ONLY
+    /// way <see cref="PostWriteSeq"/> and <see cref="Outcome"/> can be set, and it always writes the
+    /// result back onto <c>ctx.Workflow.Data</c> so the hand-off survives the detached copy
+    /// <see cref="From(IStepExecutionContext)"/> handed out. See this type's remarks for why the
+    /// write-back lives here rather than at each call site.
+    /// </summary>
+    /// <param name="ctx">The executing step's context, whose <c>Workflow.Data</c> is replaced.</param>
+    /// <param name="outcome">The verdict this step reached.</param>
+    /// <param name="postWriteSeq">
+    /// The entity's seq after the fenced write, or <c>null</c> when nothing was entered.
+    /// </param>
+    public ExecutionResult Complete(IStepExecutionContext ctx, DispatchOutcome outcome, long? postWriteSeq)
     {
-        get
-        {
-            var token = _data[OutcomeMember];
-            if (token is null || token.Type == JTokenType.Null) return null;
-            return Enum.TryParse<DispatchOutcome>(token.Value<string>(), out var parsed) ? parsed : null;
-        }
-        set => _data[OutcomeMember] = value is null ? JValue.CreateNull() : new JValue(value.Value.ToString());
+        PostWriteSeq = postWriteSeq;
+        OutcomeName = outcome.ToString();
+        ctx.Workflow.Data = ToData();
+        return ExecutionResult.Next();
     }
 
-    private string? ReadString(string member)
+    private static void Require(string? value, string member)
     {
-        var token = _data[member];
-        return token is null || token.Type == JTokenType.Null ? null : token.Value<string>();
+        if (string.IsNullOrEmpty(value))
+            throw new InvalidOperationException(
+                $"Transition workflow instance data is missing required member '{member}'.");
     }
 }
