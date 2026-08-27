@@ -14,6 +14,8 @@
     <PackageReference Include="Npgsql" />
     <PackageReference Include="Microsoft.EntityFrameworkCore" />
     <PackageReference Include="Newtonsoft.Json" />
+    <PackageReference Include="EphemeralMongo" />
+    <PackageReference Include="MongoDB.Driver" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
     <PackageReference Include="Microsoft.Extensions.Logging" />
     <PackageReference Include="Flurl.Http" />
@@ -30,6 +32,8 @@
     <ProjectReference Include="..\..\src\Shokunin.Statecharts\Shokunin.Statecharts.csproj" />
     <ProjectReference Include="..\..\src\Shokunin.Locking.Postgres\Shokunin.Locking.Postgres.csproj" />
     <ProjectReference Include="..\..\src\Shokunin.Persistence.Postgres\Shokunin.Persistence.Postgres.csproj" />
+    <ProjectReference Include="..\..\src\Shokunin.Persistence.Mongo\Shokunin.Persistence.Mongo.csproj" />
+    <ProjectReference Include="..\..\src\Shokunin.Locking.Mongo\Shokunin.Locking.Mongo.csproj" />
     <ProjectReference Include="..\..\src\Shokunin.Workflows\Shokunin.Workflows.csproj" />
     <ProjectReference Include="..\..\src\Shokunin.Workflows.Http\Shokunin.Workflows.Http.csproj" />
     <!-- TestTimeouts and friends: shared test helpers, also consumed by service/tests. -->

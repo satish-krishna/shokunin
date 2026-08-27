@@ -23,14 +23,10 @@ namespace Shokunin.Statecharts.Durable.Tests;
 /// pin, written once at Create, and every later transition resolves that exact version through
 /// <see cref="StatechartCatalog"/> (ADR-0031).
 /// </summary>
-public class MultiDefinitionDispatchTests : IClassFixture<PostgresFixture>
+public abstract class MultiDefinitionDispatchTests
 {
-    private readonly PostgresFixture _fixture;
-
-    public MultiDefinitionDispatchTests(PostgresFixture fixture)
-    {
-        _fixture = fixture;
-    }
+    /// <summary>One isolated database on whichever provider the concrete subclass names.</summary>
+    protected abstract IStatechartBackend NewBackend();
 
     private const string ChartA = """
 {
@@ -74,11 +70,11 @@ public class MultiDefinitionDispatchTests : IClassFixture<PostgresFixture>
         public Task Launch(string activityId, EntityInstance entity) => Task.CompletedTask;
     }
 
-    private static ServiceProvider BuildHost(string connectionString)
+    private static ServiceProvider BuildHost(IStatechartBackend backend)
     {
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddPostgresPersistence(connectionString, pollInterval: TimeSpan.FromMilliseconds(250));
+        backend.AddPersistence(services, pollInterval: TimeSpan.FromMilliseconds(250));
 
         var binder = new BinderRegistry().Resolve("jmespath");
         services.AddSingleton(binder);
@@ -105,15 +101,10 @@ public class MultiDefinitionDispatchTests : IClassFixture<PostgresFixture>
     [Fact]
     public async Task Two_entities_on_different_definitions_each_transition_by_their_own_definition()
     {
-        var connectionString = TestDb.NewIsolatedConnectionString(_fixture.ConnectionString);
-        using var provider = BuildHost(connectionString);
+        var backend = NewBackend();
+        using var provider = BuildHost(backend);
 
-        using (var schemaScope = provider.CreateScope())
-        {
-            var db = schemaScope.ServiceProvider.GetRequiredService<StatechartDbContext>();
-            await new EfSchemaInitializer<StatechartDbContext>(db, StatechartSchema.ProbeTable)
-                .Initialize(CancellationToken.None);
-        }
+        await backend.InitializeSchema(provider);
 
         var host = provider.GetRequiredService<IWorkflowHost>();
         var registry = provider.GetRequiredService<IWorkflowRegistry>();
@@ -142,4 +133,22 @@ public class MultiDefinitionDispatchTests : IClassFixture<PostgresFixture>
             host.Stop();
         }
     }
+}
+
+public class PostgresMultiDefinitionDispatchTests : MultiDefinitionDispatchTests, IClassFixture<PostgresFixture>
+{
+    private readonly PostgresFixture _fixture;
+
+    public PostgresMultiDefinitionDispatchTests(PostgresFixture fixture) => _fixture = fixture;
+
+    protected override IStatechartBackend NewBackend() => new PostgresBackend(_fixture);
+}
+
+public class MongoMultiDefinitionDispatchTests : MultiDefinitionDispatchTests, IClassFixture<MongoFixture>
+{
+    private readonly MongoFixture _fixture;
+
+    public MongoMultiDefinitionDispatchTests(MongoFixture fixture) => _fixture = fixture;
+
+    protected override IStatechartBackend NewBackend() => new MongoBackend(_fixture);
 }

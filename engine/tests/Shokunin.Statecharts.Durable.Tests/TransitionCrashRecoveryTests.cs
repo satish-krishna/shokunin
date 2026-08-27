@@ -84,14 +84,10 @@ namespace Shokunin.Statecharts.Durable.Tests;
 /// <c>EnterState</c> pointer -- never a second call through <c>Dispatch</c>.
 /// </para>
 /// </remarks>
-public class TransitionCrashRecoveryTests : IClassFixture<PostgresFixture>
+public abstract class TransitionCrashRecoveryTests
 {
-    private readonly PostgresFixture _fixture;
-
-    public TransitionCrashRecoveryTests(PostgresFixture fixture)
-    {
-        _fixture = fixture;
-    }
+    /// <summary>One isolated database on whichever provider the concrete subclass names.</summary>
+    protected abstract IStatechartBackend NewBackend();
 
     // ------------------------------------------------------------------------------------------
     // The activity-launch observer -- identical shape to DurableTransitionTests' own copy (this
@@ -145,12 +141,12 @@ public class TransitionCrashRecoveryTests : IClassFixture<PostgresFixture>
     // ------------------------------------------------------------------------------------------
 
     private static ServiceProvider BuildHost(
-        string connectionString, string json, IPathBinder binder, Action<IServiceCollection> registerLauncher,
+        IStatechartBackend backend, string json, IPathBinder binder, Action<IServiceCollection> registerLauncher,
         bool wireDispatcher = false)
     {
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddPostgresPersistence(connectionString, pollInterval: TimeSpan.FromMilliseconds(250));
+        backend.AddPersistence(services, pollInterval: TimeSpan.FromMilliseconds(250));
 
         services.AddSingleton<IBinderRegistry>(new BinderRegistry());
         services.AddSingleton<IStepTypeRegistry>(new StepTypeRegistry(new Dictionary<string, Type>
@@ -184,19 +180,10 @@ public class TransitionCrashRecoveryTests : IClassFixture<PostgresFixture>
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
     }
 
-    /// <summary>Opens a standalone <see cref="EfEntityStore"/> against the SAME (already-migrated)
-    /// database, independent of any host's DI container -- used to inspect persisted state between
-    /// host1's teardown and host2's startup, when no provider is alive.</summary>
-    private static EfEntityStore OpenStandaloneStore(string connectionString)
-    {
-        var options = new DbContextOptionsBuilder<StatechartDbContext>().UseNpgsql(connectionString).Options;
-        return new EfEntityStore(new StatechartDbContext(options), new NpgsqlUniqueViolationClassifier());
-    }
-
     [Fact]
     public async Task Transition_recovers_without_double_apply_or_dropped_activity_after_a_host_restart_mid_transition()
     {
-        var connectionString = TestDb.NewIsolatedConnectionString(_fixture.ConnectionString);
+        var backend = NewBackend();
 
         var json = File.ReadAllText(Path.Combine("fixtures", "feature.statechart.json"));
         var binder = new BinderRegistry().Resolve("jmespath");
@@ -217,14 +204,9 @@ public class TransitionCrashRecoveryTests : IClassFixture<PostgresFixture>
         // in-memory gate), workflow-core does not re-dispatch a pointer that is already mid-flight in
         // the same host, and the isolated per-test database means it cannot race any other test. ---
         var provider1 = BuildHost(
-            connectionString, json, binder, s => s.AddSingleton<IActivityLauncher, BlockingActivityLauncher>());
+            backend, json, binder, s => s.AddSingleton<IActivityLauncher, BlockingActivityLauncher>());
 
-        using (var schemaScope = provider1.CreateScope())
-        {
-            var db = schemaScope.ServiceProvider.GetRequiredService<StatechartDbContext>();
-            await new EfSchemaInitializer<StatechartDbContext>(db, StatechartSchema.ProbeTable)
-                .Initialize(CancellationToken.None);
-        }
+        await backend.InitializeSchema(provider1);
 
         using (var seedScope = provider1.CreateScope())
         {
@@ -265,7 +247,7 @@ public class TransitionCrashRecoveryTests : IClassFixture<PostgresFixture>
         // alive at all -- SaveWithLog is a direct EF commit independent of workflow-core's own pointer
         // persistence, so this must already be true before any recovery happens. ---
         {
-            var standaloneStore = OpenStandaloneStore(connectionString);
+            var standaloneStore = backend.OpenStandaloneStore();
             var afterCrash = standaloneStore.Load("f1");
             var logAfterCrash = standaloneStore.Log("f1");
 
@@ -281,7 +263,7 @@ public class TransitionCrashRecoveryTests : IClassFixture<PostgresFixture>
         // else that would drive recovery -- host2's own poll loop must discover and re-run the
         // stalled EnterState pointer entirely on its own. ---
         using var provider2 = BuildHost(
-            connectionString, json, binder, s => s.AddSingleton<IActivityLauncher, ScriptedActivityLauncher>());
+            backend, json, binder, s => s.AddSingleton<IActivityLauncher, ScriptedActivityLauncher>());
 
         var host2 = provider2.GetRequiredService<IWorkflowHost>();
         var registry2 = provider2.GetRequiredService<IWorkflowRegistry>();
@@ -352,7 +334,7 @@ public class TransitionCrashRecoveryTests : IClassFixture<PostgresFixture>
     [Fact]
     public async Task Dispatch_driven_transition_recovers_without_double_apply_or_dropped_activity_after_a_host_restart_mid_transition()
     {
-        var connectionString = TestDb.NewIsolatedConnectionString(_fixture.ConnectionString);
+        var backend = NewBackend();
 
         var json = File.ReadAllText(Path.Combine("fixtures", "feature.statechart.json"));
         var binder = new BinderRegistry().Resolve("jmespath");
@@ -363,15 +345,10 @@ public class TransitionCrashRecoveryTests : IClassFixture<PostgresFixture>
         // see the class remarks / the test above for why that is the faithful shape of a process
         // crash, not a bug to route around. ---
         var provider1 = BuildHost(
-            connectionString, json, binder, s => s.AddSingleton<IActivityLauncher, BlockingActivityLauncher>(),
+            backend, json, binder, s => s.AddSingleton<IActivityLauncher, BlockingActivityLauncher>(),
             wireDispatcher: true);
 
-        using (var schemaScope = provider1.CreateScope())
-        {
-            var db = schemaScope.ServiceProvider.GetRequiredService<StatechartDbContext>();
-            await new EfSchemaInitializer<StatechartDbContext>(db, StatechartSchema.ProbeTable)
-                .Initialize(CancellationToken.None);
-        }
+        await backend.InitializeSchema(provider1);
 
         using (var seedScope = provider1.CreateScope())
         {
@@ -415,7 +392,7 @@ public class TransitionCrashRecoveryTests : IClassFixture<PostgresFixture>
         // --- Between hosts: the atomic write+log already landed exactly once, with no host alive at
         // all -- identical check to the test above. ---
         {
-            var standaloneStore = OpenStandaloneStore(connectionString);
+            var standaloneStore = backend.OpenStandaloneStore();
             var afterCrash = standaloneStore.Load("f1");
             var logAfterCrash = standaloneStore.Log("f1");
 
@@ -430,7 +407,7 @@ public class TransitionCrashRecoveryTests : IClassFixture<PostgresFixture>
         // registered at all -- recovery here is purely workflow-core's own poll loop resuming the
         // stalled EnterState pointer, never a second Dispatch call. ---
         using var provider2 = BuildHost(
-            connectionString, json, binder, s => s.AddSingleton<IActivityLauncher, ScriptedActivityLauncher>());
+            backend, json, binder, s => s.AddSingleton<IActivityLauncher, ScriptedActivityLauncher>());
 
         var host2 = provider2.GetRequiredService<IWorkflowHost>();
         var registry2 = provider2.GetRequiredService<IWorkflowRegistry>();
@@ -476,4 +453,22 @@ public class TransitionCrashRecoveryTests : IClassFixture<PostgresFixture>
             host2.Stop();
         }
     }
+}
+
+public class PostgresTransitionCrashRecoveryTests : TransitionCrashRecoveryTests, IClassFixture<PostgresFixture>
+{
+    private readonly PostgresFixture _fixture;
+
+    public PostgresTransitionCrashRecoveryTests(PostgresFixture fixture) => _fixture = fixture;
+
+    protected override IStatechartBackend NewBackend() => new PostgresBackend(_fixture);
+}
+
+public class MongoTransitionCrashRecoveryTests : TransitionCrashRecoveryTests, IClassFixture<MongoFixture>
+{
+    private readonly MongoFixture _fixture;
+
+    public MongoTransitionCrashRecoveryTests(MongoFixture fixture) => _fixture = fixture;
+
+    protected override IStatechartBackend NewBackend() => new MongoBackend(_fixture);
 }

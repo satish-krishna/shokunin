@@ -45,14 +45,10 @@ namespace Shokunin.Statecharts.Durable.Tests;
 /// override cannot leak into any other test or back onto disk.
 /// </para>
 /// </remarks>
-public class EscalationRaceTests : IClassFixture<PostgresFixture>
+public abstract class EscalationRaceTests
 {
-    private readonly PostgresFixture _fixture;
-
-    public EscalationRaceTests(PostgresFixture fixture)
-    {
-        _fixture = fixture;
-    }
+    /// <summary>One isolated database on whichever provider the concrete subclass names.</summary>
+    protected abstract IStatechartBackend NewBackend();
 
     // ------------------------------------------------------------------------------------------
     // A scripted IActivityLauncher double, mirroring DispatcherLifecycleTests' ChainingActivityLauncher,
@@ -95,11 +91,11 @@ public class EscalationRaceTests : IClassFixture<PostgresFixture>
     }
 
     private static ServiceProvider BuildHost(
-        string connectionString, string json, IPathBinder binder, bool decisionFirst)
+        IStatechartBackend backend, string json, IPathBinder binder, bool decisionFirst)
     {
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddPostgresPersistence(connectionString, pollInterval: TimeSpan.FromMilliseconds(250));
+        backend.AddPersistence(services, pollInterval: TimeSpan.FromMilliseconds(250));
 
         services.AddSingleton(TestCatalog.Over(json));
         services.AddSingleton(binder);
@@ -127,7 +123,7 @@ public class EscalationRaceTests : IClassFixture<PostgresFixture>
     [InlineData(/* decisionFirst */ false, "build")]
     public async Task Deadline_races_decision_to_a_single_winner(bool decisionFirst, string expectedState)
     {
-        var connectionString = TestDb.NewIsolatedConnectionString(_fixture.ConnectionString);
+        var backend = NewBackend();
 
         var json = File.ReadAllText(Path.Combine("fixtures", "feature.statechart.json"));
         // Short deadline for THIS test only (see class remarks) -- does not touch the shared fixture
@@ -135,14 +131,9 @@ public class EscalationRaceTests : IClassFixture<PostgresFixture>
         json = TestCatalog.WithDeadlineAfter(json, "deploy", "00:00:02");
         var binder = new BinderRegistry().Resolve("jmespath");
 
-        using var provider = BuildHost(connectionString, json, binder, decisionFirst);
+        using var provider = BuildHost(backend, json, binder, decisionFirst);
 
-        using (var schemaScope = provider.CreateScope())
-        {
-            var db = schemaScope.ServiceProvider.GetRequiredService<StatechartDbContext>();
-            await new EfSchemaInitializer<StatechartDbContext>(db, StatechartSchema.ProbeTable)
-                .Initialize(CancellationToken.None);
-        }
+        await backend.InitializeSchema(provider);
 
         var host = provider.GetRequiredService<IWorkflowHost>();
         var registry = provider.GetRequiredService<IWorkflowRegistry>();
@@ -234,4 +225,22 @@ public class EscalationRaceTests : IClassFixture<PostgresFixture>
             host.Stop();
         }
     }
+}
+
+public class PostgresEscalationRaceTests : EscalationRaceTests, IClassFixture<PostgresFixture>
+{
+    private readonly PostgresFixture _fixture;
+
+    public PostgresEscalationRaceTests(PostgresFixture fixture) => _fixture = fixture;
+
+    protected override IStatechartBackend NewBackend() => new PostgresBackend(_fixture);
+}
+
+public class MongoEscalationRaceTests : EscalationRaceTests, IClassFixture<MongoFixture>
+{
+    private readonly MongoFixture _fixture;
+
+    public MongoEscalationRaceTests(MongoFixture fixture) => _fixture = fixture;
+
+    protected override IStatechartBackend NewBackend() => new MongoBackend(_fixture);
 }

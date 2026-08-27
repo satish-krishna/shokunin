@@ -47,7 +47,7 @@ namespace Shokunin.Statecharts.Durable.Tests;
 /// reaches <c>Load</c> at a time (the barrier's second party never arrives). This test forces
 /// contention differently: it dispatches both events concurrently (two un-awaited
 /// <c>dispatcher.Dispatch</c> calls, joined with <c>Task.WhenAll</c>) and lets the REAL distributed
-/// lock (Postgres advisory locks, via <see cref="PostgresLockingRegistration.AddPostgresLocking"/> --
+/// lock (the backend's own distributed-lock registration --
 /// Task 8 of the distributed-lock-adoption plan swapped this substrate in for Redis) do the
 /// serializing -- the lock IS the thing under test, so no artificial rendezvous at <c>Load</c> is
 /// needed.
@@ -62,14 +62,10 @@ namespace Shokunin.Statecharts.Durable.Tests;
 /// internal counters" rule applied to a launch count.
 /// </para>
 /// </remarks>
-public class DoubleLaunchSerializeTests : IClassFixture<PostgresFixture>
+public abstract class DoubleLaunchSerializeTests
 {
-    private readonly PostgresFixture _fixture;
-
-    public DoubleLaunchSerializeTests(PostgresFixture fixture)
-    {
-        _fixture = fixture;
-    }
+    /// <summary>One isolated database on whichever provider the concrete subclass names.</summary>
+    protected abstract IStatechartBackend NewBackend();
 
     public const string LaunchMarkerPrefix = "activity.launched:";
 
@@ -98,11 +94,11 @@ public class DoubleLaunchSerializeTests : IClassFixture<PostgresFixture>
     }
 
     private static ServiceProvider BuildHost(
-        string connectionString, string json, IPathBinder binder)
+        IStatechartBackend backend, string json, IPathBinder binder)
     {
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddPostgresPersistence(connectionString, pollInterval: TimeSpan.FromMilliseconds(250));
+        backend.AddPersistence(services, pollInterval: TimeSpan.FromMilliseconds(250));
 
         services.AddSingleton(TestCatalog.Over(json));
         services.AddSingleton(binder);
@@ -110,10 +106,10 @@ public class DoubleLaunchSerializeTests : IClassFixture<PostgresFixture>
         services.AddSingleton<IActivityLauncher, MarkerActivityLauncher>();
 
         // The real, distributed lock -- this is the lock-behavior test (per Task 3's ruling), not an
-        // incidental dispatcher test, so it uses AddPostgresLocking against the real PostgresFixture
+        // incidental dispatcher test, so it uses the backend's real distributed lock
         // connection directly (Task 8: swapped in for Redis), never the in-process InMemoryEntityLock
         // double.
-        services.AddPostgresLocking(connectionString);
+        backend.AddLocking(services);
         services.AddSingleton<IStatechartDispatcher, StatechartDispatcher>();
 
         // The footgun (Task 4 of the durability plan): every hand-built, DI-dependent step type
@@ -130,19 +126,14 @@ public class DoubleLaunchSerializeTests : IClassFixture<PostgresFixture>
     [Fact]
     public async Task Two_concurrent_events_into_one_entry_launch_the_activity_exactly_once()
     {
-        var connectionString = TestDb.NewIsolatedConnectionString(_fixture.ConnectionString);
+        var backend = NewBackend();
 
         var json = File.ReadAllText(Path.Combine("fixtures", "feature.statechart.json"));
         var binder = new BinderRegistry().Resolve("jmespath");
 
-        using var provider = BuildHost(connectionString, json, binder);
+        using var provider = BuildHost(backend, json, binder);
 
-        using (var schemaScope = provider.CreateScope())
-        {
-            var db = schemaScope.ServiceProvider.GetRequiredService<StatechartDbContext>();
-            await new EfSchemaInitializer<StatechartDbContext>(db, StatechartSchema.ProbeTable)
-                .Initialize(CancellationToken.None);
-        }
+        await backend.InitializeSchema(provider);
 
         var host = provider.GetRequiredService<IWorkflowHost>();
         var registry = provider.GetRequiredService<IWorkflowRegistry>();
@@ -213,4 +204,22 @@ public class DoubleLaunchSerializeTests : IClassFixture<PostgresFixture>
             host.Stop();
         }
     }
+}
+
+public class PostgresDoubleLaunchSerializeTests : DoubleLaunchSerializeTests, IClassFixture<PostgresFixture>
+{
+    private readonly PostgresFixture _fixture;
+
+    public PostgresDoubleLaunchSerializeTests(PostgresFixture fixture) => _fixture = fixture;
+
+    protected override IStatechartBackend NewBackend() => new PostgresBackend(_fixture);
+}
+
+public class MongoDoubleLaunchSerializeTests : DoubleLaunchSerializeTests, IClassFixture<MongoFixture>
+{
+    private readonly MongoFixture _fixture;
+
+    public MongoDoubleLaunchSerializeTests(MongoFixture fixture) => _fixture = fixture;
+
+    protected override IStatechartBackend NewBackend() => new MongoBackend(_fixture);
 }

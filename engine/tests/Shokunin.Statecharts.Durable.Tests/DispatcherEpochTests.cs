@@ -31,14 +31,10 @@ namespace Shokunin.Statecharts.Durable.Tests;
 /// (this task, alongside the escalation-timer plan it anticipates), purely so the same-epoch case
 /// below has an observable state transition to assert on, not just "nothing threw".
 /// </remarks>
-public class DispatcherEpochTests : IClassFixture<PostgresFixture>
+public abstract class DispatcherEpochTests
 {
-    private readonly PostgresFixture _fixture;
-
-    public DispatcherEpochTests(PostgresFixture fixture)
-    {
-        _fixture = fixture;
-    }
+    /// <summary>One isolated database on whichever provider the concrete subclass names.</summary>
+    protected abstract IStatechartBackend NewBackend();
 
     /// <summary>Does nothing. This suite drives exactly one hop per assertion and must not let an
     /// activity chain further transitions on its own (contrast <c>DispatcherLifecycleTests</c>'
@@ -48,11 +44,11 @@ public class DispatcherEpochTests : IClassFixture<PostgresFixture>
         public Task Launch(string activityId, EntityInstance entity) => Task.CompletedTask;
     }
 
-    private static ServiceProvider BuildHost(string connectionString, string json, IPathBinder binder)
+    private static ServiceProvider BuildHost(IStatechartBackend backend, string json, IPathBinder binder)
     {
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddPostgresPersistence(connectionString, pollInterval: TimeSpan.FromMilliseconds(250));
+        backend.AddPersistence(services, pollInterval: TimeSpan.FromMilliseconds(250));
 
         services.AddSingleton(TestCatalog.Over(json));
         services.AddSingleton(binder);
@@ -75,19 +71,14 @@ public class DispatcherEpochTests : IClassFixture<PostgresFixture>
     [Fact]
     public async Task Dispatch_drops_a_stale_epoch_event_and_applies_a_same_epoch_one_on_postgres()
     {
-        var connectionString = TestDb.NewIsolatedConnectionString(_fixture.ConnectionString);
+        var backend = NewBackend();
 
         var json = File.ReadAllText(Path.Combine("fixtures", "feature.statechart.json"));
         var binder = new BinderRegistry().Resolve("jmespath");
 
-        using var provider = BuildHost(connectionString, json, binder);
+        using var provider = BuildHost(backend, json, binder);
 
-        using (var schemaScope = provider.CreateScope())
-        {
-            var db = schemaScope.ServiceProvider.GetRequiredService<StatechartDbContext>();
-            await new EfSchemaInitializer<StatechartDbContext>(db, StatechartSchema.ProbeTable)
-                .Initialize(CancellationToken.None);
-        }
+        await backend.InitializeSchema(provider);
 
         // Seed directly at a non-zero epoch (seq=5) in "deploy" -- standing in for an entity that
         // has already moved several hops past whatever seq an escalation timer was armed against.
@@ -170,4 +161,22 @@ public class DispatcherEpochTests : IClassFixture<PostgresFixture>
             host.Stop();
         }
     }
+}
+
+public class PostgresDispatcherEpochTests : DispatcherEpochTests, IClassFixture<PostgresFixture>
+{
+    private readonly PostgresFixture _fixture;
+
+    public PostgresDispatcherEpochTests(PostgresFixture fixture) => _fixture = fixture;
+
+    protected override IStatechartBackend NewBackend() => new PostgresBackend(_fixture);
+}
+
+public class MongoDispatcherEpochTests : DispatcherEpochTests, IClassFixture<MongoFixture>
+{
+    private readonly MongoFixture _fixture;
+
+    public MongoDispatcherEpochTests(MongoFixture fixture) => _fixture = fixture;
+
+    protected override IStatechartBackend NewBackend() => new MongoBackend(_fixture);
 }

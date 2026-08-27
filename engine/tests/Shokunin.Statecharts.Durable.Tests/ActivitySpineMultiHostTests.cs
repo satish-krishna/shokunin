@@ -42,14 +42,10 @@ namespace Shokunin.Statecharts.Durable.Tests;
 /// completed activity instance -- the first advances the entity, the epoch gate silently drops the
 /// second.
 /// </summary>
-public class ActivitySpineMultiHostTests : IClassFixture<PostgresFixture>
+public abstract class ActivitySpineMultiHostTests
 {
-    private readonly PostgresFixture _fixture;
-
-    public ActivitySpineMultiHostTests(PostgresFixture fixture)
-    {
-        _fixture = fixture;
-    }
+    /// <summary>One isolated database on whichever provider the concrete subclass names.</summary>
+    protected abstract IStatechartBackend NewBackend();
 
     /// <summary>
     /// Mirrors <c>FeatureOnRealActivitiesTests.BuildHost</c> exactly -- the full real stack (loader
@@ -60,12 +56,12 @@ public class ActivitySpineMultiHostTests : IClassFixture<PostgresFixture>
     /// idempotency test.
     /// </summary>
     private static ServiceProvider BuildHost(
-        string connectionString, string json, IPathBinder binder,
+        IStatechartBackend backend, string json, IPathBinder binder,
         IReadOnlyDictionary<string, Type> stepTypes)
     {
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddPostgresPersistence(connectionString, pollInterval: TimeSpan.FromMilliseconds(250));
+        backend.AddPersistence(services, pollInterval: TimeSpan.FromMilliseconds(250));
 
         services.AddSingleton<IBinderRegistry>(new BinderRegistry());
         services.AddSingleton<IStepTypeRegistry>(new StepTypeRegistry(new Dictionary<string, Type>(stepTypes)));
@@ -84,7 +80,7 @@ public class ActivitySpineMultiHostTests : IClassFixture<PostgresFixture>
 
         services.AddSingleton<IActivityLauncher, WorkflowActivityLauncher>();
 
-        services.AddPostgresLocking(connectionString);
+        backend.AddLocking(services);
         services.AddSingleton<IStatechartDispatcher, StatechartDispatcher>();
 
         services.AddSingleton<ActivityOutcomeDispatcher>();
@@ -152,22 +148,17 @@ public class ActivitySpineMultiHostTests : IClassFixture<PostgresFixture>
     {
         // ONE shared database for both hosts -- the whole point is that the per-entity Postgres
         // advisory lock is genuinely cross-host here, not two isolated in-memory locks.
-        var connectionString = TestDb.NewIsolatedConnectionString(_fixture.ConnectionString);
+        var backend = NewBackend();
 
         var json = File.ReadAllText(Path.Combine("fixtures", "feature.statechart.json"));
         var binder = new BinderRegistry().Resolve("jmespath");
         var stepTypes = new Dictionary<string, Type> { ["emit-outcome"] = typeof(EmitOutcomeStep) };
 
-        using var provider1 = BuildHost(connectionString, json, binder, stepTypes);
-        using var provider2 = BuildHost(connectionString, json, binder, stepTypes);
+        using var provider1 = BuildHost(backend, json, binder, stepTypes);
+        using var provider2 = BuildHost(backend, json, binder, stepTypes);
 
         // Schema created ONCE -- both hosts share it (same database, same connection string).
-        using (var schemaScope = provider1.CreateScope())
-        {
-            await new EfSchemaInitializer<StatechartDbContext>(
-                schemaScope.ServiceProvider.GetRequiredService<StatechartDbContext>(), StatechartSchema.ProbeTable)
-                .Initialize(CancellationToken.None);
-        }
+        await backend.InitializeSchema(provider1);
 
         RegisterFeatureWorkflows(provider1);
         RegisterFeatureWorkflows(provider2);
@@ -227,20 +218,15 @@ public class ActivitySpineMultiHostTests : IClassFixture<PostgresFixture>
     [Fact]
     public async Task Double_dispatch_of_the_same_completion_advances_the_entity_exactly_once()
     {
-        var connectionString = TestDb.NewIsolatedConnectionString(_fixture.ConnectionString);
+        var backend = NewBackend();
 
         var json = File.ReadAllText(Path.Combine("fixtures", "feature.statechart.json"));
         var binder = new BinderRegistry().Resolve("jmespath");
         var stepTypes = new Dictionary<string, Type> { ["emit-outcome"] = typeof(EmitOutcomeStep) };
 
-        using var provider = BuildHost(connectionString, json, binder, stepTypes);
+        using var provider = BuildHost(backend, json, binder, stepTypes);
 
-        using (var schemaScope = provider.CreateScope())
-        {
-            await new EfSchemaInitializer<StatechartDbContext>(
-                schemaScope.ServiceProvider.GetRequiredService<StatechartDbContext>(), StatechartSchema.ProbeTable)
-                .Initialize(CancellationToken.None);
-        }
+        await backend.InitializeSchema(provider);
 
         RegisterFeatureWorkflows(provider);
 
@@ -331,4 +317,22 @@ public class ActivitySpineMultiHostTests : IClassFixture<PostgresFixture>
             $"Entity '{id}' never satisfied the predicate within {timeout}. Last observed: " +
             $"State={last?.State}, Seq={last?.Seq}.");
     }
+}
+
+public class PostgresActivitySpineMultiHostTests : ActivitySpineMultiHostTests, IClassFixture<PostgresFixture>
+{
+    private readonly PostgresFixture _fixture;
+
+    public PostgresActivitySpineMultiHostTests(PostgresFixture fixture) => _fixture = fixture;
+
+    protected override IStatechartBackend NewBackend() => new PostgresBackend(_fixture);
+}
+
+public class MongoActivitySpineMultiHostTests : ActivitySpineMultiHostTests, IClassFixture<MongoFixture>
+{
+    private readonly MongoFixture _fixture;
+
+    public MongoActivitySpineMultiHostTests(MongoFixture fixture) => _fixture = fixture;
+
+    protected override IStatechartBackend NewBackend() => new MongoBackend(_fixture);
 }
