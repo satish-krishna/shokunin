@@ -16,6 +16,25 @@ namespace Shokunin.IntegrationTests;
 
 public class BootSmokeTests
 {
+    /// <summary>
+    /// HostComposition.ConfigureServices now throws at startup when Security:Authority is absent
+    /// (this slice's whole point -- a host that cannot name its identity provider must fail loudly
+    /// rather than boot with authentication quietly disabled), so every factory in this file needs
+    /// a value to construct at all. A placeholder is enough: none of these tests send a bearer
+    /// token, so metadata is never actually fetched from this address; a real Keycloak instance
+    /// (see AuthenticationTests, CurrentUserTests) is reserved for tests that exercise
+    /// authentication itself. It MUST be https, though: JwtBearerHandler validates its
+    /// MetadataAddress against RequireHttpsMetadata on every request's InitializeHandlerAsync --
+    /// before UseAuthorization ever runs, so this fires even for an AllowAnonymous route like
+    /// /health/live -- and throws synchronously if the scheme is http. Postgres-backed
+    /// SkeletonAppFactory tests never hit this because WebApplicationFactory<Program> defaults its
+    /// hosting environment to Development, which sets RequireHttpsMetadata false; MongoAppFactory
+    /// builds its own WebApplicationBuilder with no environment override, so it defaults to
+    /// Production and RequireHttpsMetadata true. Reproduced directly: an http placeholder here 500s
+    /// every Mongo-backed test in this file, including the anonymous liveness check.
+    /// </summary>
+    private const string PlaceholderAuthority = "https://localhost/realms/boot-smoke-placeholder";
+
     [Fact]
     public async Task Host_boots_and_answers_liveness()
     {
@@ -32,7 +51,7 @@ public class BootSmokeTests
         // on an already-completed LifeCycleEventPublisher BlockingCollection. One explicit
         // dispose, in `finally`, is both correct and sufficient (mirrors TriageWorkflowTests and
         // InProcessKataLauncherTests, neither of which uses `await using` on this factory type).
-        var factory = new SkeletonAppFactory();
+        var factory = new SkeletonAppFactory { Authority = PlaceholderAuthority };
         await ((Xunit.IAsyncLifetime)factory).InitializeAsync();
         try
         {
@@ -52,7 +71,7 @@ public class BootSmokeTests
     public async Task Host_boots_with_workflows_module_and_starts_the_workflow_host()
     {
         // See the sibling test's remarks on why this is NOT `await using`.
-        var factory = new SkeletonAppFactory();
+        var factory = new SkeletonAppFactory { Authority = PlaceholderAuthority };
         await ((Xunit.IAsyncLifetime)factory).InitializeAsync();
         try
         {
@@ -74,7 +93,7 @@ public class BootSmokeTests
     [Fact]
     public async Task The_host_boots_on_Mongo_and_serves_health()
     {
-        var factory = new MongoAppFactory();
+        var factory = new MongoAppFactory { Authority = PlaceholderAuthority };
         await factory.InitializeAsync();
         try
         {
@@ -93,7 +112,7 @@ public class BootSmokeTests
     [Fact]
     public async Task The_Mongo_host_composes_the_Mongo_stores()
     {
-        var factory = new MongoAppFactory();
+        var factory = new MongoAppFactory { Authority = PlaceholderAuthority };
         await factory.InitializeAsync();
         try
         {
@@ -113,7 +132,7 @@ public class BootSmokeTests
     public async Task The_host_resolves_the_statechart_dispatcher()
     {
         // See the first test's remarks on why this is NOT `await using`.
-        var factory = new SkeletonAppFactory();
+        var factory = new SkeletonAppFactory { Authority = PlaceholderAuthority };
         await ((Xunit.IAsyncLifetime)factory).InitializeAsync();
         try
         {
@@ -132,7 +151,7 @@ public class BootSmokeTests
     [Fact]
     public async Task The_Mongo_host_resolves_the_statechart_dispatcher()
     {
-        var factory = new MongoAppFactory();
+        var factory = new MongoAppFactory { Authority = PlaceholderAuthority };
         await factory.InitializeAsync();
         try
         {

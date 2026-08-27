@@ -45,6 +45,32 @@ public class CurrentUserTests(KeycloakFixture keycloak) : IAsyncLifetime
         body!.Actor.Should().Be("user:pm");
     }
 
+    /// <summary>
+    /// Guards the client-credentials branch specifically: shokunin-svc's service-account user is
+    /// itself named "service-account-shokunin-svc" and carries a preferred_username claim of that
+    /// value (the "profile" scope is a default scope on shokunin-svc too), so a naive
+    /// preferred_username-first check mislabels every service token as that "user" instead of
+    /// "svc:shokunin-svc". Nothing previously asserted Actor for a service principal, which is
+    /// exactly how that mislabeling shipped unnoticed.
+    /// </summary>
+    [Fact]
+    public async Task Actor_is_svc_prefixed_for_a_client_credentials_token()
+    {
+        var client = _factory.CreateClient();
+        var token = await keycloak.ServiceTokenAsync("entities:read");
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+        var request = new HttpRequestMessage(HttpMethod.Post, "/v1/__test/echo")
+        {
+            Content = JsonContent.Create(new { name = "anything" }),
+        };
+
+        var response = await client.SendAsync(request);
+        var body = await response.Content.ReadFromJsonAsync<EchoBody>();
+
+        body!.Actor.Should().Be("svc:shokunin-svc");
+    }
+
     [Fact]
     public async Task Jwt_current_user_is_registered()
     {

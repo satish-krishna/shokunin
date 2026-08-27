@@ -302,7 +302,10 @@ public static class HostComposition
             app.MapScalarApiReference(o => o.WithOpenApiRoutePattern("/swagger/v1/swagger.json"));
         }
 
-        app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = r => r.Tags.Contains("live") });
+        // A liveness probe cannot present a bearer token, so this route opts out of the fallback
+        // policy explicitly -- an availability requirement, not an authorization choice.
+        app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = r => r.Tags.Contains("live") })
+            .AllowAnonymous();
     }
 
     /// <summary>

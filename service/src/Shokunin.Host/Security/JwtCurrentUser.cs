@@ -21,27 +21,41 @@ internal sealed class JwtCurrentUser(IHttpContextAccessor accessor) : ICurrentUs
     public bool IsAuthenticated => Principal?.Identity?.IsAuthenticated == true;
 
     /// <summary>
-    /// "user:{sub}" for a human principal and "svc:{client_id}" for a service one. The kind carries
-    /// no authorization logic -- a service is a principal holding different scopes -- but it is
-    /// what a TransitionRecord's By field records, so the distinction is worth keeping visible.
+    /// "user:{preferred_username}" (or "user:{sub}" as a fallback) for a human principal and
+    /// "svc:{client_id}" for a service one. The kind carries no authorization logic -- a service is
+    /// a principal holding different scopes -- but it is what a TransitionRecord's By field records,
+    /// so the distinction is worth keeping visible.
     /// </summary>
+    /// <remarks>
+    /// The discriminator is the "client_id" claim, not "azp". Keycloak sets "azp" to the requesting
+    /// client on every token regardless of flow (issuedFor runs unconditionally), so its presence
+    /// proves nothing about principal kind -- a real human logging in through shokunin-ui carries an
+    /// azp of "shokunin-ui" just as reliably as a client-credentials call carries "shokunin-svc".
+    /// "client_id" is different: it is emitted only by the "service_account" scope's protocol
+    /// mapper, a default scope on shokunin-svc (the only client-credentials client in this realm)
+    /// and absent from every interactive client's scope set. Verified against a live token dump:
+    /// shokunin-svc's client-credentials token carries both "azp":"shokunin-svc" and
+    /// "client_id":"shokunin-svc"; a shokunin-ui password-grant token carries only "azp":"shokunin-
+    /// ui" and no "client_id" claim at all. "profile" is a default scope on BOTH clients, so
+    /// preferred_username alone cannot be trusted either -- shokunin-svc's service-account user is
+    /// itself named "service-account-shokunin-svc", so checking preferred_username first mislabels
+    /// every service token as that "user".
+    /// </remarks>
     public string? Actor
     {
         get
         {
             if (!IsAuthenticated) return null;
 
-            // A client-credentials token has no distinct end user: its subject IS the service
-            // account, so azp is what names the caller usefully.
-            var clientId = Principal!.FindFirst("azp")?.Value;
-            var subject = Principal.FindFirst("sub")?.Value;
+            if (Principal!.FindFirst("client_id")?.Value is { Length: > 0 } clientId)
+                return $"svc:{clientId}";
 
             if (Principal.FindFirst("preferred_username")?.Value is { Length: > 0 } username)
                 return $"user:{username}";
 
-            return clientId is { Length: > 0 } ? $"svc:{clientId}"
-                 : subject is { Length: > 0 } ? $"user:{subject}"
-                 : null;
+            return Principal.FindFirst("sub")?.Value is { Length: > 0 } subject
+                ? $"user:{subject}"
+                : null;
         }
     }
 
