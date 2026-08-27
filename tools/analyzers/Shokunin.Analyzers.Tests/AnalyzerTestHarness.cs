@@ -24,6 +24,7 @@ internal static class AnalyzerTestHarness
                 public void Delete(string route) { }
                 public void Routes(params string[] routes) { }
                 public void AllowAnonymous() { }
+                public void Policies(params string[] policies) { }
                 public abstract void Configure();
             }
             public abstract class Endpoint<TRequest, TResponse> : BaseEndpoint { }
@@ -72,6 +73,23 @@ internal static class AnalyzerTestHarness
         };
         test.SolutionTransforms.Add((solution, projectId) =>
             solution.GetProject(projectId)!.WithAssemblyName("Shokunin.Host").Solution);
+        await test.RunAsync();
+    }
+
+    /// <summary>Runs EndpointAuthorizationAnalyzer over Stubs + source in an assembly named like a
+    /// real module, and asserts the reported diagnostics match exactly. A separate method rather
+    /// than an overload of Verify: CSharpAnalyzerTest is generic in the analyzer type, so a distinct
+    /// analyzer needs a distinct instantiation.</summary>
+    public static async Task VerifyAuthorization(string source, params DiagnosticResult[] expected)
+    {
+        var test = new CSharpAnalyzerTest<EndpointAuthorizationAnalyzer, DefaultVerifier>
+        {
+            // See Verify above: source precedes stubs so its leading using directives satisfy CS1529.
+            TestCode = source + "\n" + Stubs,
+        };
+        test.ExpectedDiagnostics.AddRange(expected);
+        test.SolutionTransforms.Add((solution, projectId) =>
+            solution.GetProject(projectId)!.WithAssemblyName("Shokunin.Modules.Sample").Solution);
         await test.RunAsync();
     }
 
