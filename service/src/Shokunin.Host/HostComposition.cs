@@ -112,9 +112,15 @@ public static class HostComposition
 
         // The authority is required. A host that cannot name its identity provider must fail at startup
         // rather than boot with authentication quietly disabled -- that failure mode is the whole reason
-        // this slice exists.
-        var authority = builder.Configuration["Security:Authority"]
-            ?? throw new InvalidOperationException("Security:Authority is not configured.");
+        // this slice exists. The check is null-OR-BLANK, not merely null: the deployed appsettings.json
+        // ships this key present but empty on purpose (so a deployment fails on a missing VALUE rather
+        // than a missing SECTION), which means the key is never actually null in that file -- a bare `??`
+        // null-check would never fire against it, and a deployment that forgot to set the real value
+        // would sail straight past this guard.
+        var authorityValue = builder.Configuration["Security:Authority"];
+        var authority = string.IsNullOrWhiteSpace(authorityValue)
+            ? throw new InvalidOperationException("Security:Authority is not configured.")
+            : authorityValue;
 
         builder.Services
             .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)

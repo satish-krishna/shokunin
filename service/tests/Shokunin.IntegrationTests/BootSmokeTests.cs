@@ -167,6 +167,32 @@ public class BootSmokeTests
         }
     }
 
+    [Fact]
+    public async Task An_empty_authority_throws_at_startup_just_like_a_missing_one()
+    {
+        // HostComposition.ConfigureServices guards Security:Authority with `??`, which only ever
+        // catches null -- and the deployed appsettings.json ships the key present but EMPTY
+        // (deliberately, so a deployment fails on a missing VALUE rather than a missing SECTION).
+        // MongoAppFactory sets builder.Configuration["Security:Authority"] directly from this
+        // Authority property, so "" here reproduces exactly what a deployment that never overrides
+        // the shipped empty key looks like -- not the "key absent entirely" case the old `??` guard
+        // already covered.
+        var factory = new MongoAppFactory { Authority = "" };
+        try
+        {
+            var act = async () => await factory.InitializeAsync();
+
+            await act.Should().ThrowAsync<InvalidOperationException>()
+                .WithMessage("*Security:Authority*");
+        }
+        finally
+        {
+            // InitializeAsync starts the ephemeral mongod before HostComposition.ConfigureServices
+            // runs, so it must still be torn down even though the throw means _app never got built.
+            await factory.DisposeAsync();
+        }
+    }
+
     /// <summary>
     /// All three hand-built statechart workflow definitions must be registered on a booted host.
     /// The two escalation definitions are the ones a missing registration hides: EnterStateStep arms
