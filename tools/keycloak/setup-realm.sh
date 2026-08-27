@@ -24,14 +24,17 @@ $KCADM create clients -r "$REALM" \
   -s clientId=shokunin-svc -s publicClient=false -s serviceAccountsEnabled=true \
   -s standardFlowEnabled=false -s secret=shokunin-svc-secret
 
-# A scope tests request explicitly (ServiceTokenAsync("entities:read")). Keycloak rejects a scope
-# name that is not a client scope of the realm with "invalid_scope", so it must exist before any
-# test can ask for it. Optional, not default, since a real caller should ask for it by name too.
-$KCADM create client-scopes -r "$REALM" -s name=entities:read -s protocol=openid-connect
+# Scopes tests request explicitly (ServiceTokenAsync("entities:read"), Scopes.All, ...). Keycloak
+# rejects a scope name that is not a client scope of the realm with "invalid_scope", so each must
+# exist before any test can ask for it. Optional, not default, since a real caller should ask for
+# it by name too. One entry per Shokunin.SharedKernel.Scopes constant.
 SVC_CLIENT_ID=$($KCADM get clients -r "$REALM" -q clientId=shokunin-svc --fields id --format csv --noquotes)
-ENTITIES_READ_SCOPE_ID=$($KCADM get client-scopes -r "$REALM" --fields id,name --format csv --noquotes \
-  | grep ',entities:read$' | cut -d, -f1)
-$KCADM update clients/"$SVC_CLIENT_ID"/optional-client-scopes/"$ENTITIES_READ_SCOPE_ID" -r "$REALM"
+for SCOPE in entities:read definitions:read definitions:publish entities:write commands:submit commands:read; do
+  $KCADM create client-scopes -r "$REALM" -s name="$SCOPE" -s protocol=openid-connect
+  SCOPE_ID=$($KCADM get client-scopes -r "$REALM" --fields id,name --format csv --noquotes \
+    | grep ",$SCOPE\$" | cut -d, -f1)
+  $KCADM update clients/"$SVC_CLIENT_ID"/optional-client-scopes/"$SCOPE_ID" -r "$REALM"
+done
 
 # The realm's declarative user profile rejects a 2-character username with error-invalid-length
 # by default (minimum 3). UserTokenAsync's fixture username is "pm", so the minimum is relaxed to
