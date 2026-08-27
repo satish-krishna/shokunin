@@ -36,17 +36,13 @@ namespace Shokunin.Statecharts.Durable.Tests;
 /// "no polling" cleanliness) -- so this test's precise failure mode, not just pass/fail, is the
 /// point.
 /// </summary>
-public class SyncTransitionRunTests : IClassFixture<PostgresFixture>
+public abstract class SyncTransitionRunTests
 {
-    private readonly PostgresFixture _fixture;
-
-    public SyncTransitionRunTests(PostgresFixture fixture)
-    {
-        _fixture = fixture;
-    }
+    /// <summary>One isolated database on whichever provider the concrete subclass names.</summary>
+    protected abstract IStatechartBackend NewBackend();
 
     // ------------------------------------------------------------------------------------------
-    // Host construction -- mirrors DispatcherLifecycleTests.BuildHost (same AddPostgresPersistence,
+    // Host construction -- mirrors DispatcherLifecycleTests.BuildHost (same persistence registration,
     // same engine singletons, same ApplyTransitionStep/EnterStateStep transient registrations) but
     // WITHOUT the dispatcher/IActivityLauncher wiring: this test drives exactly one transition
     // directly via ISyncWorkflowRunner, and the fixture's "build" state's activity never needs to
@@ -62,11 +58,11 @@ public class SyncTransitionRunTests : IClassFixture<PostgresFixture>
         public Task Launch(string activityId, EntityInstance entity) => Task.CompletedTask;
     }
 
-    private static ServiceProvider BuildHost(string connectionString, string json, IPathBinder binder)
+    private static ServiceProvider BuildHost(IStatechartBackend backend, string json, IPathBinder binder)
     {
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddPostgresPersistence(connectionString, pollInterval: TimeSpan.FromMilliseconds(250));
+        backend.AddPersistence(services, pollInterval: TimeSpan.FromMilliseconds(250));
 
         services.AddSingleton(TestCatalog.Over(json));
         services.AddSingleton(binder);
@@ -85,19 +81,14 @@ public class SyncTransitionRunTests : IClassFixture<PostgresFixture>
     [Fact]
     public async Task RunWorkflowSync_applies_one_transition_to_completion_and_persists_on_postgres()
     {
-        var connectionString = TestDb.NewIsolatedConnectionString(_fixture.ConnectionString);
+        var backend = NewBackend();
 
         var json = File.ReadAllText(Path.Combine("fixtures", "feature.statechart.json"));
         var binder = new BinderRegistry().Resolve("jmespath");
 
-        using var provider = BuildHost(connectionString, json, binder);
+        using var provider = BuildHost(backend, json, binder);
 
-        using (var schemaScope = provider.CreateScope())
-        {
-            var db = schemaScope.ServiceProvider.GetRequiredService<StatechartDbContext>();
-            await new EfSchemaInitializer<StatechartDbContext>(db, StatechartSchema.ProbeTable)
-                .Initialize(CancellationToken.None);
-        }
+        await backend.InitializeSchema(provider);
 
         using (var seedScope = provider.CreateScope())
         {
@@ -156,4 +147,22 @@ public class SyncTransitionRunTests : IClassFixture<PostgresFixture>
             host.Stop();
         }
     }
+}
+
+public class PostgresSyncTransitionRunTests : SyncTransitionRunTests, IClassFixture<PostgresFixture>
+{
+    private readonly PostgresFixture _fixture;
+
+    public PostgresSyncTransitionRunTests(PostgresFixture fixture) => _fixture = fixture;
+
+    protected override IStatechartBackend NewBackend() => new PostgresBackend(_fixture);
+}
+
+public class MongoSyncTransitionRunTests : SyncTransitionRunTests, IClassFixture<MongoFixture>
+{
+    private readonly MongoFixture _fixture;
+
+    public MongoSyncTransitionRunTests(MongoFixture fixture) => _fixture = fixture;
+
+    protected override IStatechartBackend NewBackend() => new MongoBackend(_fixture);
 }

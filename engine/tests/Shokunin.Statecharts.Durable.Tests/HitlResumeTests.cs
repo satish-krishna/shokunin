@@ -29,14 +29,10 @@ namespace Shokunin.Statecharts.Durable.Tests;
 /// durability claim is just "the entity is a Postgres row" plus "a fresh host can dispatch into it",
 /// not anything workflow-core-instance-shaped.
 /// </summary>
-public class HitlResumeTests : IClassFixture<PostgresFixture>
+public abstract class HitlResumeTests
 {
-    private readonly PostgresFixture _fixture;
-
-    public HitlResumeTests(PostgresFixture fixture)
-    {
-        _fixture = fixture;
-    }
+    /// <summary>One isolated database on whichever provider the concrete subclass names.</summary>
+    protected abstract IStatechartBackend NewBackend();
 
     /// <summary>Does nothing. <c>plan</c> has no activity, so <c>Create</c> never launches one; once
     /// the decision event lands the entity moves into <c>build</c>, which DOES declare an activity
@@ -47,11 +43,11 @@ public class HitlResumeTests : IClassFixture<PostgresFixture>
         public Task Launch(string activityId, EntityInstance entity) => Task.CompletedTask;
     }
 
-    private static ServiceProvider BuildHost(string connectionString, string json, IPathBinder binder)
+    private static ServiceProvider BuildHost(IStatechartBackend backend, string json, IPathBinder binder)
     {
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddPostgresPersistence(connectionString, pollInterval: TimeSpan.FromMilliseconds(250));
+        backend.AddPersistence(services, pollInterval: TimeSpan.FromMilliseconds(250));
 
         services.AddSingleton(TestCatalog.Over(json));
         services.AddSingleton(binder);
@@ -74,7 +70,7 @@ public class HitlResumeTests : IClassFixture<PostgresFixture>
     [Fact]
     public async Task Human_gated_entity_parks_on_host1_and_resumes_on_the_decision_event_on_a_fresh_host2()
     {
-        var connectionString = TestDb.NewIsolatedConnectionString(_fixture.ConnectionString);
+        var backend = NewBackend();
 
         var json = File.ReadAllText(Path.Combine("fixtures", "feature.statechart.json"));
         var binder = new BinderRegistry().Resolve("jmespath");
@@ -82,14 +78,9 @@ public class HitlResumeTests : IClassFixture<PostgresFixture>
         // --- host1: create the entity. "plan" has no activity, so Create's single write parks it
         // directly at WaitingOnHuman -- there is no transition workflow in flight to crash or
         // recover, just a durable row. ---
-        var provider1 = BuildHost(connectionString, json, binder);
+        var provider1 = BuildHost(backend, json, binder);
 
-        using (var schemaScope = provider1.CreateScope())
-        {
-            var db = schemaScope.ServiceProvider.GetRequiredService<StatechartDbContext>();
-            await new EfSchemaInitializer<StatechartDbContext>(db, StatechartSchema.ProbeTable)
-                .Initialize(CancellationToken.None);
-        }
+        await backend.InitializeSchema(provider1);
 
         var host1 = provider1.GetRequiredService<IWorkflowHost>();
         var registry1 = provider1.GetRequiredService<IWorkflowRegistry>();
@@ -121,7 +112,7 @@ public class HitlResumeTests : IClassFixture<PostgresFixture>
         // --- host2: a FRESH host/DI-container on the SAME Postgres database. Dispatching the human's
         // decision event starts a brand-new TransitionWorkflow instance -- there was nothing parked
         // to "wake up"; the entity row is all the durability there is. ---
-        using var provider2 = BuildHost(connectionString, json, binder);
+        using var provider2 = BuildHost(backend, json, binder);
 
         var host2 = provider2.GetRequiredService<IWorkflowHost>();
         var registry2 = provider2.GetRequiredService<IWorkflowRegistry>();
@@ -168,4 +159,22 @@ public class HitlResumeTests : IClassFixture<PostgresFixture>
             host2.Stop();
         }
     }
+}
+
+public class PostgresHitlResumeTests : HitlResumeTests, IClassFixture<PostgresFixture>
+{
+    private readonly PostgresFixture _fixture;
+
+    public PostgresHitlResumeTests(PostgresFixture fixture) => _fixture = fixture;
+
+    protected override IStatechartBackend NewBackend() => new PostgresBackend(_fixture);
+}
+
+public class MongoHitlResumeTests : HitlResumeTests, IClassFixture<MongoFixture>
+{
+    private readonly MongoFixture _fixture;
+
+    public MongoHitlResumeTests(MongoFixture fixture) => _fixture = fixture;
+
+    protected override IStatechartBackend NewBackend() => new MongoBackend(_fixture);
 }

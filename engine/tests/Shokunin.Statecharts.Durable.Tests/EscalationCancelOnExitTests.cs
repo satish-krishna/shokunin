@@ -28,14 +28,10 @@ namespace Shokunin.Statecharts.Durable.Tests;
 /// The mechanism is <see cref="EscalationCancellation"/>, proven available by
 /// <c>TerminateByReferenceSpikeTests</c> and wired into <see cref="ApplyTransitionStep"/>.
 /// </summary>
-public class EscalationCancelOnExitTests : IClassFixture<PostgresFixture>
+public abstract class EscalationCancelOnExitTests
 {
-    private readonly PostgresFixture _fixture;
-
-    public EscalationCancelOnExitTests(PostgresFixture fixture)
-    {
-        _fixture = fixture;
-    }
+    /// <summary>One isolated database on whichever provider the concrete subclass names.</summary>
+    protected abstract IStatechartBackend NewBackend();
 
     // Neither fixture's deadline states declare an activity the test itself needs scripted -- "loop"
     // (self-loop fixture) has none at all.
@@ -65,12 +61,12 @@ public class EscalationCancelOnExitTests : IClassFixture<PostgresFixture>
     }
 
     private static ServiceProvider BuildHost(
-        string connectionString, string json, IPathBinder binder,
+        IStatechartBackend backend, string json, IPathBinder binder,
         Func<IServiceProvider, IActivityLauncher> launcherFactory)
     {
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddPostgresPersistence(connectionString, pollInterval: TimeSpan.FromMilliseconds(250));
+        backend.AddPersistence(services, pollInterval: TimeSpan.FromMilliseconds(250));
 
         services.AddSingleton(TestCatalog.Over(json));
         services.AddSingleton(binder);
@@ -93,7 +89,7 @@ public class EscalationCancelOnExitTests : IClassFixture<PostgresFixture>
     [Fact]
     public async Task Decision_before_deadline_terminates_the_leaving_states_armed_timer_and_bridge()
     {
-        var connectionString = TestDb.NewIsolatedConnectionString(_fixture.ConnectionString);
+        var backend = NewBackend();
 
         var json = File.ReadAllText(Path.Combine("fixtures", "feature.statechart.json"));
         // Long enough that the deadline never fires during this test (it proves the DECISION cancels
@@ -109,15 +105,10 @@ public class EscalationCancelOnExitTests : IClassFixture<PostgresFixture>
         var binder = new BinderRegistry().Resolve("jmespath");
 
         using var provider = BuildHost(
-            connectionString, json, binder,
+            backend, json, binder,
             sp => new AutoBuildLauncher(sp.GetRequiredService<IStatechartDispatcher>()));
 
-        using (var schemaScope = provider.CreateScope())
-        {
-            var db = schemaScope.ServiceProvider.GetRequiredService<StatechartDbContext>();
-            await new EfSchemaInitializer<StatechartDbContext>(db, StatechartSchema.ProbeTable)
-                .Initialize(CancellationToken.None);
-        }
+        await backend.InitializeSchema(provider);
 
         var host = provider.GetRequiredService<IWorkflowHost>();
         var registry = provider.GetRequiredService<IWorkflowRegistry>();
@@ -172,19 +163,14 @@ public class EscalationCancelOnExitTests : IClassFixture<PostgresFixture>
     [Fact]
     public async Task Self_loop_re_entry_cancels_only_the_old_arming_not_the_new_one()
     {
-        var connectionString = TestDb.NewIsolatedConnectionString(_fixture.ConnectionString);
+        var backend = NewBackend();
 
         var json = File.ReadAllText(Path.Combine("fixtures", "self-loop-deadline.statechart.json"));
         var binder = new BinderRegistry().Resolve("jmespath");
 
-        using var provider = BuildHost(connectionString, json, binder, _ => new NoopLauncher());
+        using var provider = BuildHost(backend, json, binder, _ => new NoopLauncher());
 
-        using (var schemaScope = provider.CreateScope())
-        {
-            var db = schemaScope.ServiceProvider.GetRequiredService<StatechartDbContext>();
-            await new EfSchemaInitializer<StatechartDbContext>(db, StatechartSchema.ProbeTable)
-                .Initialize(CancellationToken.None);
-        }
+        await backend.InitializeSchema(provider);
 
         var host = provider.GetRequiredService<IWorkflowHost>();
         var registry = provider.GetRequiredService<IWorkflowRegistry>();
@@ -298,4 +284,22 @@ public class EscalationCancelOnExitTests : IClassFixture<PostgresFixture>
         }
         return found;
     }
+}
+
+public class PostgresEscalationCancelOnExitTests : EscalationCancelOnExitTests, IClassFixture<PostgresFixture>
+{
+    private readonly PostgresFixture _fixture;
+
+    public PostgresEscalationCancelOnExitTests(PostgresFixture fixture) => _fixture = fixture;
+
+    protected override IStatechartBackend NewBackend() => new PostgresBackend(_fixture);
+}
+
+public class MongoEscalationCancelOnExitTests : EscalationCancelOnExitTests, IClassFixture<MongoFixture>
+{
+    private readonly MongoFixture _fixture;
+
+    public MongoEscalationCancelOnExitTests(MongoFixture fixture) => _fixture = fixture;
+
+    protected override IStatechartBackend NewBackend() => new MongoBackend(_fixture);
 }

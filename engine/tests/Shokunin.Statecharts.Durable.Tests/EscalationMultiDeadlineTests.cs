@@ -30,14 +30,10 @@ namespace Shokunin.Statecharts.Durable.Tests;
 /// any real lifecycle is the normal case. The fix keys the timer/bridge correlation on
 /// (entityId, armedSeq) so each timer wakes only its own bridge.
 /// </remarks>
-public class EscalationMultiDeadlineTests : IClassFixture<PostgresFixture>
+public abstract class EscalationMultiDeadlineTests
 {
-    private readonly PostgresFixture _fixture;
-
-    public EscalationMultiDeadlineTests(PostgresFixture fixture)
-    {
-        _fixture = fixture;
-    }
+    /// <summary>One isolated database on whichever provider the concrete subclass names.</summary>
+    protected abstract IStatechartBackend NewBackend();
 
     // No state in the two-deadline fixture declares an activity: the walk is driven purely by the
     // two events this test dispatches plus the two escalation timers, so the launcher is never called.
@@ -46,11 +42,11 @@ public class EscalationMultiDeadlineTests : IClassFixture<PostgresFixture>
         public Task Launch(string activityId, EntityInstance entity) => Task.CompletedTask;
     }
 
-    private static ServiceProvider BuildHost(string connectionString, string json, IPathBinder binder)
+    private static ServiceProvider BuildHost(IStatechartBackend backend, string json, IPathBinder binder)
     {
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddPostgresPersistence(connectionString, pollInterval: TimeSpan.FromMilliseconds(250));
+        backend.AddPersistence(services, pollInterval: TimeSpan.FromMilliseconds(250));
 
         services.AddSingleton(TestCatalog.Over(json));
         services.AddSingleton(binder);
@@ -73,19 +69,14 @@ public class EscalationMultiDeadlineTests : IClassFixture<PostgresFixture>
     [Fact]
     public async Task Second_deadline_fires_when_an_entity_passes_through_two_deadline_states()
     {
-        var connectionString = TestDb.NewIsolatedConnectionString(_fixture.ConnectionString);
+        var backend = NewBackend();
 
         var json = File.ReadAllText(Path.Combine("fixtures", "two-deadline.statechart.json"));
         var binder = new BinderRegistry().Resolve("jmespath");
 
-        using var provider = BuildHost(connectionString, json, binder);
+        using var provider = BuildHost(backend, json, binder);
 
-        using (var schemaScope = provider.CreateScope())
-        {
-            var db = schemaScope.ServiceProvider.GetRequiredService<StatechartDbContext>();
-            await new EfSchemaInitializer<StatechartDbContext>(db, StatechartSchema.ProbeTable)
-                .Initialize(CancellationToken.None);
-        }
+        await backend.InitializeSchema(provider);
 
         var host = provider.GetRequiredService<IWorkflowHost>();
         var registry = provider.GetRequiredService<IWorkflowRegistry>();
@@ -149,4 +140,22 @@ public class EscalationMultiDeadlineTests : IClassFixture<PostgresFixture>
         }
         return loaded;
     }
+}
+
+public class PostgresEscalationMultiDeadlineTests : EscalationMultiDeadlineTests, IClassFixture<PostgresFixture>
+{
+    private readonly PostgresFixture _fixture;
+
+    public PostgresEscalationMultiDeadlineTests(PostgresFixture fixture) => _fixture = fixture;
+
+    protected override IStatechartBackend NewBackend() => new PostgresBackend(_fixture);
+}
+
+public class MongoEscalationMultiDeadlineTests : EscalationMultiDeadlineTests, IClassFixture<MongoFixture>
+{
+    private readonly MongoFixture _fixture;
+
+    public MongoEscalationMultiDeadlineTests(MongoFixture fixture) => _fixture = fixture;
+
+    protected override IStatechartBackend NewBackend() => new MongoBackend(_fixture);
 }

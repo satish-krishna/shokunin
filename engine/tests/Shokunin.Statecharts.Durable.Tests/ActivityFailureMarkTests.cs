@@ -28,14 +28,10 @@ namespace Shokunin.Statecharts.Durable.Tests;
 /// unmatched event (anything other than the reserved event) must still hit the pre-existing no-op
 /// unchanged -- <see cref="Normal_unmatched_event_still_no_ops"/> is the regression guard for that.
 /// </summary>
-public class ActivityFailureMarkTests : IClassFixture<PostgresFixture>
+public abstract class ActivityFailureMarkTests
 {
-    private readonly PostgresFixture _fixture;
-
-    public ActivityFailureMarkTests(PostgresFixture fixture)
-    {
-        _fixture = fixture;
-    }
+    /// <summary>One isolated database on whichever provider the concrete subclass names.</summary>
+    protected abstract IStatechartBackend NewBackend();
 
     /// <summary>"build" (the fixture's non-terminal, non-deadline activity state) re-launches on
     /// re-entry even when the transition is the new Failed-mark path (EnterStateStep does not
@@ -61,11 +57,11 @@ public class ActivityFailureMarkTests : IClassFixture<PostgresFixture>
     }
 
     private static ServiceProvider BuildHost(
-        string connectionString, string json, IPathBinder binder, IActivityLauncher launcher)
+        IStatechartBackend backend, string json, IPathBinder binder, IActivityLauncher launcher)
     {
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddPostgresPersistence(connectionString, pollInterval: TimeSpan.FromMilliseconds(250));
+        backend.AddPersistence(services, pollInterval: TimeSpan.FromMilliseconds(250));
 
         services.AddSingleton(TestCatalog.Over(json));
         services.AddSingleton(binder);
@@ -88,19 +84,14 @@ public class ActivityFailureMarkTests : IClassFixture<PostgresFixture>
     private async Task<(ServiceProvider Provider, IWorkflowHost Host, IStatechartDispatcher Dispatcher)> StartHostAsync(
         IActivityLauncher? launcher = null)
     {
-        var connectionString = TestDb.NewIsolatedConnectionString(_fixture.ConnectionString);
+        var backend = NewBackend();
 
         var json = await File.ReadAllTextAsync(Path.Combine("fixtures", "feature.statechart.json"));
         var binder = new BinderRegistry().Resolve("jmespath");
 
-        var provider = BuildHost(connectionString, json, binder, launcher ?? new NoopActivityLauncher());
+        var provider = BuildHost(backend, json, binder, launcher ?? new NoopActivityLauncher());
 
-        using (var schemaScope = provider.CreateScope())
-        {
-            var db = schemaScope.ServiceProvider.GetRequiredService<StatechartDbContext>();
-            await new EfSchemaInitializer<StatechartDbContext>(db, StatechartSchema.ProbeTable)
-                .Initialize(CancellationToken.None);
-        }
+        await backend.InitializeSchema(provider);
 
         var registry = provider.GetRequiredService<IWorkflowRegistry>();
         registry.RegisterWorkflow(TransitionWorkflow.Build());
@@ -236,4 +227,22 @@ public class ActivityFailureMarkTests : IClassFixture<PostgresFixture>
             }
         }
     }
+}
+
+public class PostgresActivityFailureMarkTests : ActivityFailureMarkTests, IClassFixture<PostgresFixture>
+{
+    private readonly PostgresFixture _fixture;
+
+    public PostgresActivityFailureMarkTests(PostgresFixture fixture) => _fixture = fixture;
+
+    protected override IStatechartBackend NewBackend() => new PostgresBackend(_fixture);
+}
+
+public class MongoActivityFailureMarkTests : ActivityFailureMarkTests, IClassFixture<MongoFixture>
+{
+    private readonly MongoFixture _fixture;
+
+    public MongoActivityFailureMarkTests(MongoFixture fixture) => _fixture = fixture;
+
+    protected override IStatechartBackend NewBackend() => new MongoBackend(_fixture);
 }

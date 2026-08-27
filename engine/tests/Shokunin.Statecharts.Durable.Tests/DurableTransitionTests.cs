@@ -51,14 +51,10 @@ namespace Shokunin.Statecharts.Durable.Tests;
 /// get load-time construction validation.
 /// </para>
 /// </remarks>
-public class DurableTransitionTests : IClassFixture<PostgresFixture>
+public abstract class DurableTransitionTests
 {
-    private readonly PostgresFixture _fixture;
-
-    public DurableTransitionTests(PostgresFixture fixture)
-    {
-        _fixture = fixture;
-    }
+    /// <summary>One isolated database on whichever provider the concrete subclass names.</summary>
+    protected abstract IStatechartBackend NewBackend();
 
     // ------------------------------------------------------------------------------------------
     // A tiny loader-built "waitFor" observer, parked on the ScriptedActivityLauncher's published
@@ -90,11 +86,11 @@ public class DurableTransitionTests : IClassFixture<PostgresFixture>
     // hand-built TransitionWorkflow's DI-dependent step types, and IActivityLauncher).
     // ------------------------------------------------------------------------------------------
 
-    private static ServiceProvider BuildHost(string connectionString, string json, IPathBinder binder)
+    private static ServiceProvider BuildHost(IStatechartBackend backend, string json, IPathBinder binder)
     {
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddPostgresPersistence(connectionString, pollInterval: TimeSpan.FromMilliseconds(250));
+        backend.AddPersistence(services, pollInterval: TimeSpan.FromMilliseconds(250));
 
         // Loader plumbing -- only used here for the tiny waitFor observer workflow.
         services.AddSingleton<IBinderRegistry>(new BinderRegistry());
@@ -120,29 +116,24 @@ public class DurableTransitionTests : IClassFixture<PostgresFixture>
         services.AddTransient<EnterStateStep>();
 
         // ValidateScopes: true -- proves IEntityStore is resolved through a fresh scope inside each
-        // step (not captured as a singleton), since EfEntityStore/StatechartDbContext are Scoped.
+        // step (not captured as a singleton), since the entity store is registered Scoped.
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
     }
 
     [Fact]
-    public async Task One_durable_transition_applies_writes_and_launches_the_activity_on_postgres()
+    public async Task One_durable_transition_applies_writes_and_launches_the_activity()
     {
-        var connectionString = TestDb.NewIsolatedConnectionString(_fixture.ConnectionString);
+        var backend = NewBackend();
 
         var json = File.ReadAllText(Path.Combine("fixtures", "feature.statechart.json"));
         var binder = new BinderRegistry().Resolve("jmespath");
 
-        using var provider = BuildHost(connectionString, json, binder);
+        using var provider = BuildHost(backend, json, binder);
 
-        // The StatechartDbContext schema (entities/transition_log) isn't created by
-        // AddPostgresPersistence itself -- run its migrations once against this test's isolated
-        // database, mirroring PostgresEntityStoreTests.
-        using (var schemaScope = provider.CreateScope())
-        {
-            var db = schemaScope.ServiceProvider.GetRequiredService<StatechartDbContext>();
-            await new EfSchemaInitializer<StatechartDbContext>(db, StatechartSchema.ProbeTable)
-                .Initialize(CancellationToken.None);
-        }
+        // The entity/transition-log schema is not created by the persistence registration itself --
+        // it belongs to the assembly that owns the data and is applied through that provider's own
+        // ISchemaInitializer (ADR-0029), never EnsureCreated.
+        await backend.InitializeSchema(provider);
 
         // Seed the entity directly in the store, in the human-gated "plan" state.
         using (var seedScope = provider.CreateScope())
@@ -226,4 +217,26 @@ public class DurableTransitionTests : IClassFixture<PostgresFixture>
             host.Stop();
         }
     }
+}
+
+public class PostgresDurableTransitionTests : DurableTransitionTests, IClassFixture<PostgresFixture>
+{
+    private readonly PostgresFixture _fixture;
+
+    public PostgresDurableTransitionTests(PostgresFixture fixture) => _fixture = fixture;
+
+    protected override IStatechartBackend NewBackend() => new PostgresBackend(_fixture);
+}
+
+/// <summary>
+/// The same durable transition against a real mongod. This is the coverage whose absence let
+/// <c>TransitionWorkflow</c> ship a workflow data type Mongo rejects outright (ADR-0032).
+/// </summary>
+public class MongoDurableTransitionTests : DurableTransitionTests, IClassFixture<MongoFixture>
+{
+    private readonly MongoFixture _fixture;
+
+    public MongoDurableTransitionTests(MongoFixture fixture) => _fixture = fixture;
+
+    protected override IStatechartBackend NewBackend() => new MongoBackend(_fixture);
 }

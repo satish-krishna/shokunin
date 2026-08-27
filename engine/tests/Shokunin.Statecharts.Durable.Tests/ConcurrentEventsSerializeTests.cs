@@ -75,14 +75,10 @@ namespace Shokunin.Statecharts.Durable.Tests;
 /// brief describes, and closer to a real double-submit than dispatching the same event twice.
 /// </para>
 /// </remarks>
-public class ConcurrentEventsSerializeTests : IClassFixture<PostgresFixture>
+public abstract class ConcurrentEventsSerializeTests
 {
-    private readonly PostgresFixture _fixture;
-
-    public ConcurrentEventsSerializeTests(PostgresFixture fixture)
-    {
-        _fixture = fixture;
-    }
+    /// <summary>One isolated database on whichever provider the concrete subclass names.</summary>
+    protected abstract IStatechartBackend NewBackend();
 
     // ------------------------------------------------------------------------------------------
     // The race-forcing test doubles.
@@ -135,7 +131,7 @@ public class ConcurrentEventsSerializeTests : IClassFixture<PostgresFixture>
     /// and then consults the shared <see cref="RacingGate"/> before returning. That order is the whole
     /// point -- see this test class's remarks on why the rendezvous is after the read.
     /// </summary>
-    private sealed class RacingEntityStore(EfEntityStore inner, RacingGate gate) : IEntityStore
+    private sealed class RacingEntityStore(IEntityStore inner, RacingGate gate) : IEntityStore
     {
         public EntityInstance? Load(string id)
         {
@@ -167,11 +163,11 @@ public class ConcurrentEventsSerializeTests : IClassFixture<PostgresFixture>
     // ------------------------------------------------------------------------------------------
 
     private static ServiceProvider BuildHost(
-        string connectionString, string json, IPathBinder binder, RacingGate gate)
+        IStatechartBackend backend, string json, IPathBinder binder, RacingGate gate)
     {
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddPostgresPersistence(connectionString, pollInterval: TimeSpan.FromMilliseconds(250));
+        backend.AddPersistence(services, pollInterval: TimeSpan.FromMilliseconds(250));
 
         services.AddSingleton(TestCatalog.Over(json));
         services.AddSingleton(binder);
@@ -183,38 +179,30 @@ public class ConcurrentEventsSerializeTests : IClassFixture<PostgresFixture>
         services.AddTransient<ApplyTransitionStep>();
         services.AddTransient<EnterStateStep>();
 
-        // Overrides AddPostgresPersistence's own `services.AddScoped<IEntityStore, EfEntityStore>()`
-        // (last registration wins for a single GetRequiredService<IEntityStore>() resolution) with the
-        // race-forcing decorator. Still one EfEntityStore per scope (over that scope's own
-        // StatechartDbContext) underneath -- only Load()'s timing is altered, nothing about how a
-        // write is fenced or committed.
+        // Decorates the entity store the backend's own persistence registration provides,
+        // with the race-forcing decorator, wrapping whatever store the backend registered rather
+        // than constructing a second one beside it -- only Load()'s timing is altered, nothing about
+        // how a write is fenced or committed, and nothing here names a provider.
         services.AddSingleton(gate);
-        services.AddScoped<IEntityStore>(sp => new RacingEntityStore(
-            new EfEntityStore(sp.GetRequiredService<StatechartDbContext>(), new NpgsqlUniqueViolationClassifier()),
-            sp.GetRequiredService<RacingGate>()));
+        services.DecorateEntityStore((inner, sp) => new RacingEntityStore(inner, sp.GetRequiredService<RacingGate>()));
 
         // ValidateScopes: true -- proves IEntityStore is resolved through a fresh scope inside each
-        // step (not captured as a singleton), since EfEntityStore/StatechartDbContext are Scoped.
+        // step (not captured as a singleton), since the entity store is registered Scoped.
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
     }
 
     [Fact]
     public async Task Two_concurrent_valid_events_on_one_entity_serialize_via_the_seq_fence_no_lost_update()
     {
-        var connectionString = TestDb.NewIsolatedConnectionString(_fixture.ConnectionString);
+        var backend = NewBackend();
 
         var json = File.ReadAllText(Path.Combine("fixtures", "feature.statechart.json"));
         var binder = new BinderRegistry().Resolve("jmespath");
 
         var gate = new RacingGate("f1");
-        using var provider = BuildHost(connectionString, json, binder, gate);
+        using var provider = BuildHost(backend, json, binder, gate);
 
-        using (var schemaScope = provider.CreateScope())
-        {
-            var db = schemaScope.ServiceProvider.GetRequiredService<StatechartDbContext>();
-            await new EfSchemaInitializer<StatechartDbContext>(db, StatechartSchema.ProbeTable)
-                .Initialize(CancellationToken.None);
-        }
+        await backend.InitializeSchema(provider);
 
         // Seed directly in "build" (seq=0, riskLevel=high) -- Create() is never gated by RacingGate,
         // only Load() is, so seeding is unaffected by the race machinery.
@@ -309,4 +297,22 @@ public class ConcurrentEventsSerializeTests : IClassFixture<PostgresFixture>
             host.Stop();
         }
     }
+}
+
+public class PostgresConcurrentEventsSerializeTests : ConcurrentEventsSerializeTests, IClassFixture<PostgresFixture>
+{
+    private readonly PostgresFixture _fixture;
+
+    public PostgresConcurrentEventsSerializeTests(PostgresFixture fixture) => _fixture = fixture;
+
+    protected override IStatechartBackend NewBackend() => new PostgresBackend(_fixture);
+}
+
+public class MongoConcurrentEventsSerializeTests : ConcurrentEventsSerializeTests, IClassFixture<MongoFixture>
+{
+    private readonly MongoFixture _fixture;
+
+    public MongoConcurrentEventsSerializeTests(MongoFixture fixture) => _fixture = fixture;
+
+    protected override IStatechartBackend NewBackend() => new MongoBackend(_fixture);
 }
