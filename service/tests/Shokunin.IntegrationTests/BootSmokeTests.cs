@@ -194,6 +194,28 @@ public class BootSmokeTests
         }
     }
 
+    [Fact]
+    public async Task An_empty_audience_throws_at_startup_just_like_a_missing_authority()
+    {
+        // Whole-branch review, Finding 4: Security:Audience used to fall back to "account" when
+        // absent, which is not a safe default -- it is the value every Keycloak client-scope default
+        // hands out on every realm, so the fallback validated nothing. Audience is now required with
+        // the same null-or-whitespace guard as Authority, and MongoAppFactory's default Audience
+        // ("shokunin-api") is overridden here to prove the guard actually fires.
+        var factory = new MongoAppFactory { Authority = PlaceholderAuthority, Audience = "" };
+        try
+        {
+            var act = async () => await factory.InitializeAsync();
+
+            await act.Should().ThrowAsync<InvalidOperationException>()
+                .WithMessage("*Security:Audience*");
+        }
+        finally
+        {
+            await factory.DisposeAsync();
+        }
+    }
+
     /// <summary>
     /// All three hand-built statechart workflow definitions must be registered on a booted host.
     /// The two escalation definitions are the ones a missing registration hides: EnterStateStep arms

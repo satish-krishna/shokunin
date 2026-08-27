@@ -51,12 +51,22 @@ public class SkeletonAppFactory : WebApplicationFactory<Program>, IAsyncLifetime
     /// type's existing remarks.</summary>
     public string? Authority { get; init; }
 
+    /// <summary>Set before InitializeAsync, same channel as <see cref="Authority"/>.
+    /// HostComposition.ConfigureServices now requires Security:Audience unconditionally (whole-branch
+    /// review, Finding 4), so every factory needs a value even when no test in the class ever sends a
+    /// token. Defaults to "shokunin-api", the audience the dev realm's shokunin-api client scope
+    /// stamps onto every token it mints (tools/keycloak/setup-realm.sh) -- callers that authenticate
+    /// against KeycloakFixture need no override; BootSmokeTests, which never presents a token at all,
+    /// keeps the default too, since the value only matters once a token is actually validated.</summary>
+    public string Audience { get; init; } = "shokunin-api";
+
     /// <summary>The single source of truth for every env var this factory sets. Populated once
     /// <c>ConnectionString</c> is known, applied and torn down as one unit.</summary>
     private Dictionary<string, string?> EnvVars => new()
     {
         ["Workflows__ConnectionString"] = ConnectionString,
         ["Security__Authority"] = Authority,
+        ["Security__Audience"] = Audience,
     };
 
     public async Task InitializeAsync()

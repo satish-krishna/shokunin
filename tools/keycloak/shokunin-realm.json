@@ -656,7 +656,7 @@
     "authenticationFlowBindingOverrides" : { },
     "fullScopeAllowed" : true,
     "nodeReRegistrationTimeout" : -1,
-    "defaultClientScopes" : [ "web-origins", "service_account", "acr", "profile", "roles", "basic", "email" ],
+    "defaultClientScopes" : [ "web-origins", "service_account", "acr", "profile", "roles", "basic", "shokunin-api", "email" ],
     "optionalClientScopes" : [ "entities:read", "commands:read", "address", "phone", "definitions:read", "organization", "offline_access", "entities:write", "definitions:publish", "commands:submit", "microprofile-jwt" ]
   }, {
     "id" : "c8db44e6-5d28-4a58-8289-fe5442b72c6d",
@@ -683,7 +683,7 @@
     "authenticationFlowBindingOverrides" : { },
     "fullScopeAllowed" : true,
     "nodeReRegistrationTimeout" : -1,
-    "defaultClientScopes" : [ "web-origins", "acr", "profile", "roles", "basic", "email" ],
+    "defaultClientScopes" : [ "web-origins", "acr", "profile", "roles", "basic", "shokunin-api", "email" ],
     "optionalClientScopes" : [ "entities:read", "commands:read", "address", "phone", "definitions:read", "organization", "offline_access", "entities:write", "definitions:publish", "commands:submit", "microprofile-jwt" ]
   } ],
   "clientScopes" : [ {
@@ -1199,6 +1199,25 @@
       "config" : {
         "id.token.claim" : "true",
         "introspection.token.claim" : "true",
+        "access.token.claim" : "true"
+      }
+    } ]
+  }, {
+    "id" : "8e533cfd-12c9-45ba-8e50-facefcba087a",
+    "name" : "shokunin-api",
+    "protocol" : "openid-connect",
+    "attributes" : {
+      "include.in.token.scope" : "false"
+    },
+    "protocolMappers" : [ {
+      "id" : "68936c21-f3d5-4e18-93d8-56c8a358f5b7",
+      "name" : "shokunin-api-audience",
+      "protocol" : "openid-connect",
+      "protocolMapper" : "oidc-audience-mapper",
+      "consentRequired" : false,
+      "config" : {
+        "id.token.claim" : "false",
+        "included.custom.audience" : "shokunin-api",
         "access.token.claim" : "true"
       }
     } ]

@@ -122,12 +122,24 @@ public static class HostComposition
             ? throw new InvalidOperationException("Security:Authority is not configured.")
             : authorityValue;
 
+        // Audience is required for the same reason authority is: a deployment that never set it must
+        // fail loudly rather than boot with a no-op check. "account" -- the value every client-scope
+        // default handed out on every Keycloak realm -- is not a safe fallback: it appears in the aud
+        // of essentially every token any client of any realm mints, so falling back to it validates
+        // nothing and accepts a token minted for an entirely different client (whole-branch review,
+        // Finding 4). The dev realm now mints a real audience via the shokunin-api client scope
+        // (tools/keycloak/setup-realm.sh); see appsettings.Development.json for the value.
+        var audienceValue = builder.Configuration["Security:Audience"];
+        var audience = string.IsNullOrWhiteSpace(audienceValue)
+            ? throw new InvalidOperationException("Security:Audience is not configured.")
+            : audienceValue;
+
         builder.Services
             .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             .AddJwtBearer(options =>
             {
                 options.Authority = authority;
-                options.Audience = builder.Configuration["Security:Audience"] ?? "account";
+                options.Audience = audience;
                 // Development runs Keycloak over plain HTTP from docker-compose. Production does not.
                 options.RequireHttpsMetadata = !builder.Environment.IsDevelopment();
             });

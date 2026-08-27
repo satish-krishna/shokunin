@@ -37,6 +37,11 @@ public sealed class MongoAppFactory : IAsyncLifetime
     /// variable.</summary>
     public string? Authority { get; init; }
 
+    /// <summary>Set before InitializeAsync, matching SkeletonAppFactory's property of the same name
+    /// and default -- see its remarks for why every factory needs a value now that
+    /// HostComposition.ConfigureServices requires Security:Audience unconditionally.</summary>
+    public string Audience { get; init; } = "shokunin-api";
+
     public async Task InitializeAsync()
     {
         await ((IAsyncLifetime)_mongo).InitializeAsync();
@@ -55,6 +60,7 @@ public sealed class MongoAppFactory : IAsyncLifetime
         builder.Environment.EnvironmentName = Environments.Development;
 
         builder.Configuration["Security:Authority"] = Authority;
+        builder.Configuration["Security:Audience"] = Audience;
 
         // Drops the default Windows EventLog logging provider. Not a workflow-core workaround --
         // ASP.NET Core's own generic host adds it by default on Windows, and it is what turns a

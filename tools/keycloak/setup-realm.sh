@@ -41,6 +41,24 @@ for SCOPE in entities:read definitions:read definitions:publish entities:write c
   $KCADM update clients/"$UI_CLIENT_ID"/optional-client-scopes/"$SCOPE_ID" -r "$REALM"
 done
 
+# The audience claim: a DEFAULT (not optional) client scope on both clients, carrying a hardcoded
+# "oidc-audience-mapper" that stamps aud=shokunin-api onto every access token regardless of which
+# other scopes were requested. Without this, every Keycloak client's tokens carry aud=account (the
+# realm's own built-in "account" client scope), which validates against ANY client's token and so
+# validates nothing -- Security:Audience must be able to name a value that is actually specific to
+# this API, and "account" is not that value (whole-branch review, Finding 4).
+$KCADM create client-scopes -r "$REALM" -s name=shokunin-api -s protocol=openid-connect \
+  -s 'attributes."include.in.token.scope"=false'
+AUD_SCOPE_ID=$($KCADM get client-scopes -r "$REALM" --fields id,name --format csv --noquotes \
+  | grep ",shokunin-api\$" | cut -d, -f1)
+$KCADM create client-scopes/"$AUD_SCOPE_ID"/protocol-mappers/models -r "$REALM" \
+  -s name=shokunin-api-audience -s protocol=openid-connect -s protocolMapper=oidc-audience-mapper \
+  -s 'config."included.custom.audience"=shokunin-api' \
+  -s 'config."id.token.claim"=false' \
+  -s 'config."access.token.claim"=true'
+$KCADM update clients/"$SVC_CLIENT_ID"/default-client-scopes/"$AUD_SCOPE_ID" -r "$REALM"
+$KCADM update clients/"$UI_CLIENT_ID"/default-client-scopes/"$AUD_SCOPE_ID" -r "$REALM"
+
 # The realm's declarative user profile rejects a 2-character username with error-invalid-length
 # by default (minimum 3). UserTokenAsync's fixture username is "pm", so the minimum is relaxed to
 # 1 before the user is created. kcadm has no way to edit one array element of users/profile in
