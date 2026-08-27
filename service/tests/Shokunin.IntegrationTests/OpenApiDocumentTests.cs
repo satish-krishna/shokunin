@@ -6,22 +6,29 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Threading.Tasks;
 using FluentAssertions;
+using Shokunin.SharedKernel;
 using Xunit;
 
 namespace Shokunin.IntegrationTests;
 
-public class OpenApiDocumentTests : IAsyncLifetime
+[Collection(KeycloakCollection.Name)]
+public class OpenApiDocumentTests(KeycloakFixture keycloak) : IAsyncLifetime
 {
-    private readonly SkeletonAppFactory _factory = new();
+    private readonly SkeletonAppFactory _factory = new() { Authority = keycloak.Authority };
+    private HttpClient _client = null!;
 
-    public async Task InitializeAsync() => await ((IAsyncLifetime)_factory).InitializeAsync();
+    public async Task InitializeAsync()
+    {
+        await ((IAsyncLifetime)_factory).InitializeAsync();
+        _client = _factory.CreateAuthenticatedClient(await keycloak.ServiceTokenAsync(Scopes.All));
+    }
 
     public async Task DisposeAsync() => await _factory.DisposeAsync();
 
     [Fact]
     public async Task The_document_is_served_and_lists_the_versioned_instance_route()
     {
-        var client = _factory.CreateClient();
+        var client = _client;
 
         var response = await client.GetAsync("/swagger/v1/swagger.json");
         var body = await response.Content.ReadAsStringAsync();
@@ -55,7 +62,7 @@ public class OpenApiDocumentTests : IAsyncLifetime
     [Fact]
     public async Task Creating_an_entity_returns_the_status_the_document_declares()
     {
-        var client = _factory.CreateClient();
+        var client = _client;
         await StatechartFixtures.PublishFeatureChartAndStubs(client, _factory.Services);
 
         var response = await client.PostAsJsonAsync("/v1/entities", new
@@ -72,7 +79,7 @@ public class OpenApiDocumentTests : IAsyncLifetime
     [Fact]
     public async Task Submitting_a_command_returns_the_status_the_document_declares()
     {
-        var client = _factory.CreateClient();
+        var client = _client;
         await StatechartFixtures.PublishFeatureChartAndStubs(client, _factory.Services);
         await client.PostAsJsonAsync("/v1/entities", new
         {
@@ -92,7 +99,7 @@ public class OpenApiDocumentTests : IAsyncLifetime
     [Fact]
     public async Task Listing_entities_returns_the_status_the_document_declares()
     {
-        var client = _factory.CreateClient();
+        var client = _client;
 
         var response = await client.GetAsync("/v1/entities?limit=1");
 
@@ -103,7 +110,7 @@ public class OpenApiDocumentTests : IAsyncLifetime
     [Fact]
     public async Task Publishing_a_definition_returns_a_status_the_document_declares()
     {
-        var client = _factory.CreateClient();
+        var client = _client;
 
         var response = await client.PostAsJsonAsync("/v1/definitions", new
         {
