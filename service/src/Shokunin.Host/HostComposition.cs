@@ -300,17 +300,32 @@ public static class HostComposition
     {
         app.UseExceptionHandler();
 
+        var endpointAssemblies = app.Services.GetRequiredService<EndpointAssemblies>();
+
+        // Registered BEFORE UseAuthentication/UseAuthorization, deliberately. NSwag's UseOpenApi
+        // (which FastEndpoints.Swagger's UseSwaggerGen wraps) is a raw IApplicationBuilder middleware,
+        // not something routed through UseEndpoints -- so ASP.NET Core's AuthorizationMiddleware sees
+        // no matched Endpoint for it and falls back to the default-deny FallbackPolicy the same way it
+        // does for a request matching NO route at all (see TriageWorkflowTests'
+        // Unversioned_instance_route_is_not_served for that same mechanism). Swagger/Scalar expose only
+        // the API's SHAPE, not the data behind it, and gating them breaks legitimate tooling that has no
+        // reason to hold a bearer token -- this repo's own tools/codegen/dump-spec.ts included, which
+        // boots the host and fetches /swagger/v1/swagger.json unauthenticated. Ordering the middleware
+        // ahead of authentication is what actually exempts it; an endpoint-level AllowAnonymous()
+        // (MapHealthChecks' approach, below) is not available here because UseSwaggerGen returns a
+        // bare IApplicationBuilder, not an IEndpointConventionBuilder.
+        if (endpointAssemblies.Assemblies.Length > 0)
+        {
+            app.UseSwaggerGen();
+            app.MapScalarApiReference(o => o.WithOpenApiRoutePattern("/swagger/v1/swagger.json"));
+        }
+
         app.UseAuthentication();
         app.UseAuthorization();
 
-        var endpointAssemblies = app.Services.GetRequiredService<EndpointAssemblies>();
         if (endpointAssemblies.Assemblies.Length > 0)
         {
             app.UseFastEndpoints(c => c.Errors.UseProblemDetails());
-            // Inside the same guard as UseFastEndpoints: the document is generated from the endpoints, so
-            // with none registered there is nothing to describe and SwaggerDocument was never called.
-            app.UseSwaggerGen();
-            app.MapScalarApiReference(o => o.WithOpenApiRoutePattern("/swagger/v1/swagger.json"));
         }
 
         // A liveness probe cannot present a bearer token, so this route opts out of the fallback
