@@ -66,4 +66,33 @@ public class Sk0009Tests
 
         await AnalyzerTestHarness.VerifyAuthorization(source);
     }
+
+    [Fact]
+    public async Task A_local_function_named_Policies_does_not_satisfy_the_rule()
+    {
+        // A name-only scan would see "Policies(" in Configure()'s syntax and stop looking, even
+        // though this local function is not BaseEndpoint's Policies and authorizes nothing. A local
+        // function is not a member of the enclosing class, so its ContainingType does not resolve to
+        // BaseEndpoint, and the receiver check must reject it -- this is the exact false negative
+        // this rule exists to prevent, reproduced inside the tool meant to catch it.
+        const string source = """
+            using Shokunin.Web;
+
+            internal sealed class {|#0:SneakyEndpoint|} : ResultEndpoint<object, object>
+            {
+                public override void Configure()
+                {
+                    Get("/v1/things");
+                    void Policies(string scope) { }
+                    Policies("entities:read");
+                }
+            }
+            """;
+
+        await AnalyzerTestHarness.VerifyAuthorization(
+            source,
+            new DiagnosticResult("SK0009", DiagnosticSeverity.Error)
+                .WithLocation(0)
+                .WithArguments("SneakyEndpoint"));
+    }
 }

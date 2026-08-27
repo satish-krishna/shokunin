@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Immutable;
 using System.Linq;
+using System.Threading;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -28,10 +29,18 @@ public sealed class EndpointAuthorizationAnalyzer : DiagnosticAnalyzer
     public const string ModuleAssemblyPrefix = "Shokunin.Modules.";
 
     private const string EndpointInterfaceMetadataName = "FastEndpoints.IEndpoint";
+    private const string BaseEndpointMetadataName = "FastEndpoints.BaseEndpoint";
 
-    /// <summary>The two calls that count as an authorization declaration. Matched by name, not by
-    /// receiver: unlike SK0003's route verbs (Get/Post/...), these two names carry no realistic
-    /// collision risk with an unrelated member on the same type.</summary>
+    /// <summary>The two calls that count as an authorization declaration, matched first by name and
+    /// then, once a name matches, by receiver (see IsAuthorizationDeclaration). A name-only match
+    /// would silence the rule on a local function named Policies declared inside Configure() itself,
+    /// or on an unrelated static helper's same-named method -- the same class of false negative that
+    /// SK0003's receiver check exists to close on the other side (there, a false positive; here, a
+    /// false negative on the exact failure mode this rule exists to catch). Note this deliberately
+    /// does NOT attempt to see whether a matched call is reachable: a guarded call such as
+    /// "if (flag) Policies(...)" still satisfies the scan. That is inherent to staying on the
+    /// syntax-and-symbols side of the line ADR-0027 drew, not an oversight -- proving reachability
+    /// is flow analysis.</summary>
     private static readonly ImmutableHashSet<string> AuthorizationDeclarations =
         ImmutableHashSet.Create(StringComparer.Ordinal, "Policies", "AllowAnonymous");
 
@@ -75,11 +84,14 @@ public sealed class EndpointAuthorizationAnalyzer : DiagnosticAnalyzer
             return;
         }
 
+        var baseEndpoint = context.Compilation.GetTypeByMetadataName(BaseEndpointMetadataName);
+
         context.RegisterSymbolAction(
-            symbolContext => InspectType(symbolContext, endpointInterface), SymbolKind.NamedType);
+            symbolContext => InspectType(symbolContext, endpointInterface, baseEndpoint), SymbolKind.NamedType);
     }
 
-    private static void InspectType(SymbolAnalysisContext context, INamedTypeSymbol endpointInterface)
+    private static void InspectType(
+        SymbolAnalysisContext context, INamedTypeSymbol endpointInterface, INamedTypeSymbol? baseEndpoint)
     {
         var type = (INamedTypeSymbol)context.Symbol;
         if (type.TypeKind != TypeKind.Class || type.IsAbstract)
@@ -108,18 +120,98 @@ public sealed class EndpointAuthorizationAnalyzer : DiagnosticAnalyzer
                 continue;
             }
 
-            var declaresAuthorization = configure.DescendantNodes()
-                .OfType<InvocationExpressionSyntax>()
-                .Select(i => i.Expression)
-                .Select(NameOf)
-                .Any(name => name is not null && AuthorizationDeclarations.Contains(name));
-
-            if (!declaresAuthorization)
+            if (!DeclaresAuthorization(context, configure, baseEndpoint))
             {
                 context.ReportDiagnostic(Diagnostic.Create(
                     MissingAuthorization, declaration.Identifier.GetLocation(), type.Name));
             }
         }
+    }
+
+    private static bool DeclaresAuthorization(
+        SymbolAnalysisContext context, MethodDeclarationSyntax configure, INamedTypeSymbol? baseEndpoint)
+    {
+        // Resolved lazily and reused: a semantic model is only needed once a name matches, and most
+        // Configure() bodies contain calls that never do (Get/Post/Description/...).
+        SemanticModel? semanticModel = null;
+
+        foreach (var invocation in configure.DescendantNodes().OfType<InvocationExpressionSyntax>())
+        {
+            var name = NameOf(invocation.Expression);
+            if (name is null || !AuthorizationDeclarations.Contains(name))
+            {
+                continue;
+            }
+
+            // See the comment on InspectDeclaration in EndpointContractAnalyzer for why a symbol
+            // action builds its own semantic model here (RS1030): this rule scans a declaration
+            // reached through DeclaringSyntaxReferences, so there is no cached model handed to it,
+            // and the model is only built once a name has already matched.
+#pragma warning disable RS1030
+            semanticModel ??= context.Compilation.GetSemanticModel(configure.SyntaxTree);
+#pragma warning restore RS1030
+            if (IsAuthorizationDeclaration(semanticModel, invocation, baseEndpoint, context.CancellationToken))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// True when the invocation really is BaseEndpoint's Policies or AllowAnonymous, rather than a
+    /// same-named member of something else. Two false negatives this closes, either of which would
+    /// silence the rule on an endpoint that authorizes nothing: a local function declared inside
+    /// Configure() itself (a local void Policies(string s) { } defined and then called) -- rejected
+    /// explicitly by the MethodKind.LocalFunction check below, because a local function's
+    /// ContainingType resolves to whatever type lexically encloses it (the endpoint class, which of
+    /// course derives from BaseEndpoint), not to a real member of BaseEndpoint's hierarchy; and an
+    /// unrelated static helper (SomeHelper.Policies("x")), whose ContainingType is that helper, not
+    /// BaseEndpoint, and is rejected by the walk itself.
+    ///
+    /// Modeled directly on EndpointContractAnalyzer.IsRouteDeclaration, including its fail-open
+    /// stance when BaseEndpoint cannot be resolved at all: the check has nothing to check against,
+    /// so the name-only match stands rather than the rule going silent everywhere for a reason
+    /// nobody can see.
+    /// </summary>
+    private static bool IsAuthorizationDeclaration(
+        SemanticModel semanticModel,
+        InvocationExpressionSyntax invocation,
+        INamedTypeSymbol? baseEndpoint,
+        CancellationToken cancellationToken)
+    {
+        if (baseEndpoint is null)
+        {
+            return true;
+        }
+
+        var info = semanticModel.GetSymbolInfo(invocation, cancellationToken);
+        var symbol = info.Symbol ?? info.CandidateSymbols.FirstOrDefault();
+        if (symbol is null)
+        {
+            return false;
+        }
+
+        // A local function's ContainingType resolves to the type that lexically encloses it -- here,
+        // the endpoint class itself, which of course derives from BaseEndpoint -- so the walk below
+        // would otherwise treat a local function named Policies as BaseEndpoint's Policies. A local
+        // function is never a member BaseEndpoint declares, regardless of what type encloses it, so
+        // this is rejected before the walk rather than by it.
+        if (symbol is IMethodSymbol { MethodKind: MethodKind.LocalFunction })
+        {
+            return false;
+        }
+
+        for (var current = symbol.ContainingType; current is not null; current = current.BaseType)
+        {
+            if (SymbolEqualityComparer.Default.Equals(current.OriginalDefinition, baseEndpoint))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static string? NameOf(ExpressionSyntax expression) => expression switch
