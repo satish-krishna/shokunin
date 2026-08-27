@@ -13,6 +13,7 @@ using Shokunin.IntegrationTests.Fakes;
 using Shokunin.Modules.Workflows.Domain;
 using Shokunin.Modules.Workflows.Infrastructure.Kata;
 using Shokunin.Modules.Workflows.Persistence.Postgres;
+using Shokunin.SharedKernel;
 using WorkflowCore.Interface;
 using Xunit;
 
@@ -28,7 +29,8 @@ namespace Shokunin.IntegrationTests;
 /// "high" case additionally asserts the OTHER branch's decision never landed -- the
 /// double-routing regression guard, mirroring <c>LoaderBranchingTests</c>.
 /// </summary>
-public class TriageWorkflowTests
+[Collection(KeycloakCollection.Name)]
+public class TriageWorkflowTests(KeycloakFixture keycloak)
 {
     private sealed record StatusResponse(string Status);
 
@@ -67,14 +69,17 @@ public class TriageWorkflowTests
     [InlineData("low", "would-remediate")]
     public async Task Triage_branches_on_severity_and_records_the_decision(string severity, string expectedDecision)
     {
-        var factory = new TriageAppFactory { Severity = severity, RecommendedAction = "check-logs" };
+        var factory = new TriageAppFactory
+        {
+            Severity = severity, RecommendedAction = "check-logs", Authority = keycloak.Authority,
+        };
         await ((IAsyncLifetime)factory).InitializeAsync();
         try
         {
-            // CreateClient() triggers Program.Main's host build, which is what actually resolves
-            // IWorkflowHost (and every other DI registration) -- must happen before Services is used,
-            // per SkeletonAppFactory's own remarks on env-var timing.
-            var client = factory.CreateClient();
+            // CreateAuthenticatedClient() triggers Program.Main's host build, which is what actually
+            // resolves IWorkflowHost (and every other DI registration) -- must happen before Services
+            // is used, per SkeletonAppFactory's own remarks on env-var timing.
+            var client = factory.CreateAuthenticatedClient(await keycloak.ServiceTokenAsync(Scopes.All));
             var host = factory.Services.GetRequiredService<IWorkflowHost>();
 
             var seed = new JObject
@@ -142,15 +147,20 @@ public class TriageWorkflowTests
     }
 
     /// <summary>Proves the version segment is real routing, not an additive alias: the
-    /// pre-Task-4 unversioned path must no longer resolve to anything.</summary>
+    /// pre-Task-4 unversioned path must no longer resolve to anything. Needs a real token, not just
+    /// an authenticated-but-scopeless one: an unmatched route falls under the same default-deny
+    /// fallback policy as a matched one (ASP.NET Core's routing gives an unauthenticated caller no
+    /// signal distinguishing "wrong route" from "no token" -- both answer 401), so proving the ROUTE
+    /// itself is gone, rather than merely proving the caller is unauthenticated, needs a caller who
+    /// would otherwise be let all the way through.</summary>
     [Fact]
     public async Task Unversioned_instance_route_is_not_served()
     {
-        var factory = new SkeletonAppFactory();
+        var factory = new SkeletonAppFactory { Authority = keycloak.Authority };
         await ((IAsyncLifetime)factory).InitializeAsync();
         try
         {
-            var client = factory.CreateClient();
+            var client = factory.CreateAuthenticatedClient(await keycloak.ServiceTokenAsync(Scopes.All));
 
             var response = await client.GetAsync("/instances/does-not-matter");
 
