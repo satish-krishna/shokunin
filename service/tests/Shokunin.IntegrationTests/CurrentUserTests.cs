@@ -26,9 +26,9 @@ public class CurrentUserTests(KeycloakFixture keycloak) : IAsyncLifetime
     public async Task Actor_is_derived_from_the_validated_token_not_a_header()
     {
         var client = _factory.CreateClient();
-        // shokunin-ui (the password-grant client backing UserTokenAsync) has no optional client
-        // scopes registered beyond the OIDC defaults, so no scope is requested here -- only
-        // authentication is under test, not authorization.
+        // shokunin-ui (the password-grant client backing UserTokenAsync) has all six Shokunin
+        // scopes registered as optional client scopes (setup-realm.sh), but none is requested here
+        // -- only authentication is under test, not authorization.
         var token = await keycloak.UserTokenAsync();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
 

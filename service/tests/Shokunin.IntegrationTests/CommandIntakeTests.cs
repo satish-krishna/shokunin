@@ -347,11 +347,11 @@ public class MongoCommandIntakeTests(KeycloakFixture keycloak) : CommandIntakeTe
 }
 
 /// <summary>
-/// The positive half of command intake's actor attribution, over a factory carrying a real user
-/// token -- CommandIntakeTests itself runs with no token throughout, which is why
-/// A_forged_actor_in_the_body_never_reaches_the_transition cannot, by itself, distinguish "attribution
-/// works and the body was ignored" from "attribution is broken and Actor is always null". This class is
-/// what actually proves ICurrentUser.Actor reaches TransitionRecord.By.
+/// The positive half of command intake's actor attribution, over a factory carrying a real USER
+/// token -- CommandIntakeTests' own NewHost carries a real SERVICE-credentials token throughout, so
+/// A_forged_actor_in_the_body_never_reaches_the_transition proves attribution for the service
+/// principal already, but never exercises a human user token. This class is what proves
+/// ICurrentUser.Actor reaches TransitionRecord.By for the USER principal.
 /// </summary>
 /// <remarks>
 /// Mutation-checked per the review that requested it: with CommandSubmitter.DispatchAndResolve's

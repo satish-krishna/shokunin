@@ -170,9 +170,10 @@ public class BootSmokeTests
     [Fact]
     public async Task An_empty_authority_throws_at_startup_just_like_a_missing_one()
     {
-        // HostComposition.ConfigureServices guards Security:Authority with `??`, which only ever
-        // catches null -- and the deployed appsettings.json ships the key present but EMPTY
+        // HostComposition.ConfigureServices used to guard Security:Authority with `??`, which only
+        // ever caught null -- and the deployed appsettings.json ships the key present but EMPTY
         // (deliberately, so a deployment fails on a missing VALUE rather than a missing SECTION).
+        // The guard is now string.IsNullOrWhiteSpace, which this fact proves directly.
         // MongoAppFactory sets builder.Configuration["Security:Authority"] directly from this
         // Authority property, so "" here reproduces exactly what a deployment that never overrides
         // the shipped empty key looks like -- not the "key absent entirely" case the old `??` guard
