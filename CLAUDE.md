@@ -39,7 +39,8 @@ Every key the system actually reads. Tests inject these as environment variables
 |---|---|---|
 | `Workflows:ConnectionString` | `Program.cs`, eagerly, pre-`Build()` | Required. The host throws without it, so a spec dump or codegen run needs `docker compose up -d` first. |
 | `Workflows:DatabaseName` | `Program.cs`, eagerly, pre-`Build()`, passed into `PersistenceSelection` | Mongo path only; unused on Postgres, whose connection string already names the database. `HostComposition.AddPersistence` throws if the Mongo provider is selected and this key is absent. The deployed default selects Postgres, so this key is unset in `appsettings.Development.json` today (ADR-0032). |
-| `Security:AllowActorHeader` | `Program.cs`, eagerly, pre-`Build()` | Defaults false. True ONLY in `appsettings.Development.json`. When false `HeaderCurrentUser` is absent from the container entirely, which is the point — see ADR-0027. Delete this key with the auth slice. |
+| `Security:Authority` | `HostComposition.ConfigureServices` | Required. The Keycloak realm URL, e.g. `http://localhost:8080/realms/shokunin`. The host throws at startup without it, deliberately: booting with authentication quietly disabled is the failure this slice exists to prevent. |
+| `Security:Audience` | `HostComposition.ConfigureServices` | Defaults to `account`, which is Keycloak's default audience for realm clients. |
 | `Kata:BinaryPath` | `InProcessKataLauncher`, lazily | Absent in normal runs. Tests point it at a fixture; `fake-kata.cmd` on Windows, `fake-kata.sh` on Linux. |
 | `SHOKUNIN_TEST_TIMEOUT_SCALE` | `TestTimeouts`, once | Environment variable, not config. Default `1.0`, `3` on CI. See the timeout bullet below. |
 
