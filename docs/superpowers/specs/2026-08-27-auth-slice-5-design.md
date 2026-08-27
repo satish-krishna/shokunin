@@ -18,7 +18,9 @@ The ROADMAP also carries one specific defect deferred into this slice: command i
 
 **Callers are of two kinds and they differ.** Humans acting through an interactive surface, and services acting for automation, with different capabilities. `ICurrentUser.Actor` already documents this shape — its examples are `"user:pm"` and `"svc:kata-runner"`.
 
-**Authentication is OIDC bearer validation against an external identity provider.** Shokunin validates tokens and never issues them or stores credentials. Users arrive with authorization-code tokens, services with client-credentials tokens, so there is one validation path and one token shape. Key rotation and revocation are the provider's concern.
+**Authentication is OIDC bearer validation against Keycloak.** Shokunin validates tokens and never issues them or stores credentials. Users arrive with authorization-code tokens, services with client-credentials tokens, so there is one validation path and one token shape. Key rotation and revocation are the provider's concern.
+
+**The tenant is a Keycloak Organization**, in one realm, surfaced as the `organization` claim. One realm means one issuer and therefore one configured authority, which is what keeps the single-validation-path property above true. A realm per tenant was rejected for exactly that reason: it would require multi-issuer validation with dynamic authority resolution, trading real complexity for isolation the application layer already provides.
 
 **The isolation boundary is the tenant.** Entities, commands, transition records and definitions all belong to an organisation, and every read filters on the caller's tenant.
 
@@ -56,7 +58,7 @@ The rule's honest limit, recorded rather than glossed: it can check that a decla
 
 ## Tenancy
 
-`TenantId` is added to the entity, command, transition-record and definition row shapes on both providers.
+`TenantId` is added to the entity, command, transition-record and definition row shapes on both providers. Its value comes from the token's `organization` claim, and a validated token without one is rejected: a request that cannot name its tenant must fail loudly rather than fall back to a default, because the fallback is the bug.
 
 **Enforcement lives inside the scoped persistence adapters.** Each adapter takes a scoped `ITenantContext` and applies its tenant to every read and write internally, so there is no unfiltered method for a call site to reach. The context is the single place a tenant enters the data path, and it is populated differently depending on where the work came from -- from the validated token on a request, and from the work itself on a background path, as described below. That indirection is the point: the adapter never asks *how* the tenant was established, so one enforcement path serves both. This is deliberately not EF's global query filters: those exist only on the Postgres side, have no Mongo counterpart, and `IgnoreQueryFilters()` is a dial. A guarantee on one provider and a convention on the other is the asymmetry that let ADR-0032's defect live for the engine's whole life.
 
@@ -71,6 +73,18 @@ Command id uniqueness becomes `(tenant, commandId)` rather than global.
 That closes both halves of the recorded defect: a guessed id belonging to another tenant is not found rather than disclosed, and a squatted id can only conflict within the tenant that squatted it.
 
 **What it does not close, stated plainly:** within a tenant, one caller can still read another caller's command by id. Under tenant-only isolation that is a deliberate position rather than an oversight. Closing it would need per-principal ownership, which was considered and deferred — see "Deliberately excluded".
+
+## Local development
+
+`docker-compose.yml` runs Keycloak 26.4 alongside the existing dev Postgres, in dev mode with an embedded database, importing its realm from `tools/keycloak/` on every start. Realm state deliberately does not survive a `docker compose down -v`, which is why the realm is a file rather than console configuration.
+
+Three facts here were established by running it rather than assumed, because each was a plausible thing to get wrong:
+
+- The feature flag is `KC_FEATURES: organization`, **singular**. `organizations` is rejected and the container exits with code 2.
+- Keycloak 26 renamed the bootstrap admin variables to `KC_BOOTSTRAP_ADMIN_USERNAME` / `KC_BOOTSTRAP_ADMIN_PASSWORD`.
+- `--import-realm` against an empty directory is fine; it logs the import and carries on.
+
+The realm export itself lands with the implementation rather than this design, since it needs a client per principal kind, an organization, and the protocol mapper that puts `organization` on the token -- all of which are worth writing against a running instance rather than from memory.
 
 ## Migration
 
@@ -88,6 +102,8 @@ The Mongo uniqueness change deserves particular care: `MongoEntityStore.Create`'
 - **The command leak is closed**: the same command id under two tenants does not conflict, and neither discloses the other.
 - **Background paths stay tenant-correct**: an activity sweep and an escalation timeout act on the right entity's tenant with no ambient principal present. This is the property an ambient-only design would have broken, so it is asserted rather than assumed.
 - **SK0009 fires** on an endpoint declaring no authorization, watched failing before the rule is trusted, in the existing `Shokunin.Analyzers.Tests` shape.
+- **Tokens come from a real Keycloak** via Testcontainers, not a self-signed test key. That proves the parts a hand-minted token would paper over: the actual claim names, the space-delimited `scope` format, the `organization` claim's shape, and issuer and signing-key discovery.
+- **The Keycloak container is scoped to the test assembly, not to a class.** Measured boot to OIDC-discovery-ready is roughly 27 seconds; `Shokunin.IntegrationTests` already runs 5m46s on a 2-core runner, so a per-class fixture in the `PostgresFixture` mould would multiply that cost by the number of classes. This is the one place this slice's testing deliberately departs from the repository's existing per-class fixture pattern, and the reason is arithmetic rather than taste.
 - The OpenAPI dump and TypeScript client regenerate; CI's `codegen-drift` job fails the PR otherwise.
 
 ## Deliberately excluded
@@ -100,6 +116,6 @@ The Mongo uniqueness change deserves particular care: `MongoEntityStore.Create`'
 
 ## Open questions
 
-- Which claim carries the tenant? It is provider-specific, and the answer should be configuration rather than a hardcoded claim name — but a default and a fail-fast on its absence need choosing.
-- Do integration tests validate against a real issuer or a test signing key? A test key keeps the suite hermetic; a real issuer proves the integration. The existing fixtures argue for hermetic.
 - Should `TenantId` be a typed value rather than a string, given `ResourceId.Validate` already exists for entity, command and definition ids?
+- Does the `organization` claim name stay hardcoded or become configuration? Hardcoding matches the decision to commit to Keycloak; configuring it hedges against an IdP change that is not currently planned. Committing, with the claim name in one named constant, is the current position.
+- Adding a Keycloak container to CI lengthens the integration job. If that proves painful, the fallback is a hermetic signing key for the bulk of the suite plus one real-Keycloak smoke test — deliberately recorded as a retreat position rather than adopted up front.
