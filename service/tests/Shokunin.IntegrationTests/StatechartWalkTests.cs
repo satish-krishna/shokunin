@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Newtonsoft.Json.Linq;
+using Shokunin.SharedKernel;
 using Shokunin.Statecharts.Durable;
 using Shokunin.Statecharts.Runtime;
 using Shokunin.TestSupport;
@@ -299,32 +300,34 @@ internal sealed class EmitOutcomeStubStep : StepBody
     }
 }
 
-public class PostgresStatechartWalkTests : StatechartWalkTests, IAsyncLifetime
+[Collection(KeycloakCollection.Name)]
+public class PostgresStatechartWalkTests(KeycloakFixture keycloak) : StatechartWalkTests, IAsyncLifetime
 {
-    private readonly SkeletonAppFactory _factory = new();
+    private readonly SkeletonAppFactory _factory = new() { Authority = keycloak.Authority };
 
     public Task InitializeAsync() => ((IAsyncLifetime)_factory).InitializeAsync();
 
     public Task DisposeAsync() => ((IAsyncLifetime)_factory).DisposeAsync();
 
-    protected override Task<(HttpClient, IServiceProvider)> NewHost()
+    protected override async Task<(HttpClient, IServiceProvider)> NewHost()
     {
-        var client = _factory.CreateClient();
-        return Task.FromResult((client, _factory.Services));
+        var client = _factory.CreateAuthenticatedClient(await keycloak.ServiceTokenAsync(Scopes.All));
+        return (client, _factory.Services);
     }
 }
 
-public class MongoStatechartWalkTests : StatechartWalkTests, IAsyncLifetime
+[Collection(KeycloakCollection.Name)]
+public class MongoStatechartWalkTests(KeycloakFixture keycloak) : StatechartWalkTests, IAsyncLifetime
 {
-    private readonly MongoAppFactory _factory = new();
+    private readonly MongoAppFactory _factory = new() { Authority = keycloak.Authority };
 
     public Task InitializeAsync() => _factory.InitializeAsync();
 
     public Task DisposeAsync() => _factory.DisposeAsync();
 
-    protected override Task<(HttpClient, IServiceProvider)> NewHost()
+    protected override async Task<(HttpClient, IServiceProvider)> NewHost()
     {
-        var client = _factory.CreateClient();
-        return Task.FromResult((client, _factory.Services));
+        var client = _factory.CreateAuthenticatedClient(await keycloak.ServiceTokenAsync(Scopes.All));
+        return (client, _factory.Services);
     }
 }
