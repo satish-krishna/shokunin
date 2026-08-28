@@ -44,10 +44,41 @@ public static class PostgresLockingRegistration
         // lock whose handle is still undisposed, silently. LockKeepaliveTests reads the holding
         // backend's pg_stat_activity.state_change to prove the traffic actually happens; with this
         // argument removed it is frozen to the microsecond.
+        // Workflow-core's host lock keeps multiplexing ON. Its traffic is exactly what multiplexing
+        // is designed for: zero-timeout try/release cycles at poll rate, one per instance per poll,
+        // each held for microseconds. Sharing one connection across those is the optimization the
+        // library exists to provide, and this provider serves that workload only.
         services.AddSingleton<IDistributedLockProvider>(
             _ => new PostgresDistributedSynchronizationProvider(
                 connectionString, options => options.KeepaliveCadence(KeepaliveCadence)));
-        services.AddSingleton<IEntityLock, DistributedLockEntityLock>();
+
+        // The statechart per-entity lock gets its OWN provider with multiplexing OFF, so it never
+        // shares a Postgres session with the churn above. This is issue #26's fix and it is a
+        // correctness requirement, not a tuning choice.
+        //
+        // A Postgres advisory lock is SESSION-scoped: it dies with the connection that took it, and
+        // nothing in Postgres expires it. The entity lock is held for the whole of a
+        // RunWorkflowSync -- both steps, the activity launch, any escalation arming -- while
+        // workflow-core hammers the same provider at poll rate. Sharing a connection between those
+        // two lifetimes means anything that resets or recycles it takes the long-held lock down with
+        // it, silently, while its handle is still open. Issue #26's instrumented CI failure showed
+        // exactly that: "advisory locks: NONE; probe: ACQUIRABLE (nothing holds it)" while a
+        // transition sat parked inside EnterStateStep, which is inside the lock -- so a second
+        // dispatch acquired it legitimately and advanced an entity the first was still working on.
+        //
+        // The cost is a dedicated connection per HELD entity lock, which is one per concurrent
+        // dispatch. That is the price of the guarantee; the seq fence protects the write, but the
+        // side-effecting half of ADR-0014's split step sits outside it by design.
+        //
+        // EntityLockConnectionIsolationTests asserts the structural property (the two locks occupy
+        // different Postgres backends) rather than the symptom, because the symptom is a race that
+        // reproduced roughly one CI run in four.
+        services.AddSingleton<IEntityLock>(_ => new DistributedLockEntityLock(
+            new PostgresDistributedSynchronizationProvider(connectionString, options =>
+            {
+                options.KeepaliveCadence(KeepaliveCadence);
+                options.UseMultiplexing(false);
+            })));
         services.AddSingleton<WorkflowCore.Interface.IDistributedLockProvider>(
             sp => new WorkflowCoreDistributedLockProvider(sp.GetRequiredService<Medallion.Threading.IDistributedLockProvider>()));
         return services;
