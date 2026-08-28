@@ -6,17 +6,90 @@ on:
   pull_request:
 
 jobs:
+  # Decides whether this change touches anything the build, tests or generated client can see.
+  #
+  # Why a job rather than `paths-ignore` on the trigger above: `build-test` and `codegen-drift` are
+  # REQUIRED status checks in this repository's ruleset. A workflow that never runs never reports
+  # them, so a docs-only pull request would sit on "Expected -- Waiting for status to be reported"
+  # and could never merge. The heavy jobs therefore always RUN and always REPORT; what this output
+  # gates is their expensive steps, not the jobs themselves.
+  #
+  # The ignore list is an ignore list and not an allow list on purpose. The two mistakes are not
+  # equal: running the suite on a docs change wastes two minutes, while skipping it on a code change
+  # ships something untested. Anything not explicitly listed here counts as code -- including
+  # `.github/**`, so a change to this very file still tests itself.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: filter
+        env:
+          # The same base/head pair `commit-lint` already uses below.
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+
+          # Push to main is never filtered. It runs post-merge as the safety net, and its
+          # before/after pair has edge cases (a zero SHA on first push) that are not worth
+          # carrying for the sake of skipping a suite nobody is waiting on.
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "not a pull request; treating as code"
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # Fail safe: if the changed set cannot be determined, assume code. An empty diff here is
+          # far more likely to mean "the refs were wrong" than "this pull request changes nothing",
+          # and guessing wrong in the other direction ships untested code.
+          if ! changed=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA"); then
+            echo "could not diff $BASE_SHA..$HEAD_SHA; treating as code"
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [ -z "$changed" ]; then
+            echo "empty changed set; treating as code"
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          echo "changed files:"
+          echo "$changed"
+
+          # Everything that survives both filters is code. `|| true` because grep exits 1 on no
+          # match, which under `set -e` would abort the step on a genuinely docs-only change.
+          code=$(echo "$changed" | grep -vE '^(docs/|\.claude/)' | grep -vE '\.md$' || true)
+
+          if [ -n "$code" ]; then
+            echo "code changes detected:"
+            echo "$code"
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "docs-only change; the heavy steps below will be skipped"
+            echo "code=false" >> "$GITHUB_OUTPUT"
+          fi
+
   build-test:
+    needs: changes
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        if: needs.changes.outputs.code == 'true'
       - uses: actions/setup-dotnet@v4
+        if: needs.changes.outputs.code == 'true'
         with:
           # global.json pins 10.0.102; setup-dotnet honors it, and this is the roll-forward window.
           dotnet-version: '10.0.x'
       - run: dotnet restore Shokunin.sln
+        if: needs.changes.outputs.code == 'true'
       # The build runs the Roslyn analyzers, so SK0001-SK0003 are enforced here for free.
       - run: dotnet build Shokunin.sln --no-restore --configuration Release -maxcpucount:1
+        if: needs.changes.outputs.code == 'true'
       # -maxcpucount:1 is load-bearing, not tidiness. Without it `dotnet test` on the solution
       # launches one vstest invocation per test project via MSBuild's own parallelism, and the
       # engine's Mongo-backed tests contend with the service's Testcontainers-backed integration
@@ -27,6 +100,7 @@ jobs:
       # stops blocking unrelated merges. A quarantined test that no job runs is a deleted test with
       # extra steps, and this repository does not get to pretend otherwise.
       - run: dotnet test Shokunin.sln --no-build --configuration Release -maxcpucount:1 --filter "Stability!=Flaky"
+        if: needs.changes.outputs.code == 'true'
         env:
           # This 2-core runner is materially slower than the workstation the completion-wait
           # deadlines in Shokunin.Statecharts.Durable.Tests were tuned on (see issue #23). Scaling
@@ -39,24 +113,34 @@ jobs:
     # a known intermittent needs a sample size, and a red run here is data for its issue rather than
     # a reason to stop. Promote a test out of quarantine by deleting its Stability=Flaky trait once
     # its issue is closed; if this job goes reliably green over many runs, that is the signal.
+    needs: changes
     runs-on: ubuntu-latest
     continue-on-error: true
     steps:
       - uses: actions/checkout@v4
+        if: needs.changes.outputs.code == 'true'
       - uses: actions/setup-dotnet@v4
+        if: needs.changes.outputs.code == 'true'
         with:
           dotnet-version: '10.0.x'
       - run: dotnet restore Shokunin.sln
+        if: needs.changes.outputs.code == 'true'
       - run: dotnet build Shokunin.sln --no-restore --configuration Release -maxcpucount:1
+        if: needs.changes.outputs.code == 'true'
       - run: dotnet test Shokunin.sln --no-build --configuration Release -maxcpucount:1 --filter "Stability=Flaky"
+        if: needs.changes.outputs.code == 'true'
         env:
           SHOKUNIN_TEST_TIMEOUT_SCALE: '3'
 
   codegen-drift:
+    needs: changes
     runs-on: ubuntu-latest
     services:
       # The spec dump boots the real host, and Program.cs cannot start without a database. See
       # tools/codegen/dump-spec.ts for why this is preferred over an export-and-exit code path.
+      #
+      # This container starts regardless of the filter below -- `services` has no `if`. It costs a
+      # few seconds on a docs-only run and is not worth restructuring the job to avoid.
       postgres:
         image: postgres:16-alpine
         env:
@@ -72,16 +156,24 @@ jobs:
           --health-retries 5
     steps:
       - uses: actions/checkout@v4
+        if: needs.changes.outputs.code == 'true'
       - uses: actions/setup-dotnet@v4
+        if: needs.changes.outputs.code == 'true'
         with:
           dotnet-version: '10.0.x'
       - uses: oven-sh/setup-bun@v2
+        if: needs.changes.outputs.code == 'true'
       - run: bun install --frozen-lockfile
+        if: needs.changes.outputs.code == 'true'
       - run: bun run codegen
+        if: needs.changes.outputs.code == 'true'
       # Regenerate from the running app and fail on any difference, so the wire contract cannot
       # drift from the API without the merge going red.
       - run: git diff --exit-code tools/codegen/openapi.json clients/typescript
+        if: needs.changes.outputs.code == 'true'
 
+  # Deliberately NOT filtered. It lints commit MESSAGES, which a docs-only pull request has exactly
+  # as much as a code one, and it is cheap.
   commit-lint:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
