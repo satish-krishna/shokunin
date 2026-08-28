@@ -18,4 +18,6 @@ Foundation proven across four spikes (see the workflow-lock-spike and workflow-b
 
 Tests do not need step 1 — the integration suite stands up its own ephemeral Testcontainers Postgres and Keycloak per run, via `Workflows__ConnectionString` and `Security__*` env vars that override `appsettings.Development.json`. Build/test with `dotnet test Shokunin.sln -maxcpucount:1` — the flag is required, not optional (see `CLAUDE.md`).
 
+Commits follow Conventional Commits and are linted by CI on every pull request. Enable the same check locally, once per clone, with `git config core.hooksPath .githooks` — it runs `commitlint` on the message you are writing and catches the common one, a body line over 100 characters.
+
 Set `SHOKUNIN_TEST_TIMEOUT_SCALE=3` to reproduce a CI-only timeout locally. CI runs with that value because `Shokunin.Statecharts.Durable.Tests`' completion deadlines were tuned on a workstation and a 2-core runner is slower; the variable widens those waits and nothing else. See the timeout bullet in `CLAUDE.md` before changing any deadline in that project.

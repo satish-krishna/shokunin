@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Runs the SAME commitlint that CI's commit-lint job runs, against the message being written.
+#
+# This is fast feedback, not enforcement. CI is the gate: commit-lint runs on every pull request
+# and is not filtered by the `changes` job, so a bad message fails the build whether or not this
+# hook exists or was bypassed with --no-verify. What the hook buys is finding out now rather than
+# after a push, a CI round trip, an amend and a force-push.
+#
+# It shells out to commitlint rather than reimplementing a rule or two, so the hook and the gate
+# cannot disagree. commitlint.config.js is the single source of truth for both.
+#
+# Enable it once per clone:
+#   git config core.hooksPath .githooks
+#
+# The most common failure this catches is body-max-line-length. Note that the repository's
+# "one line per paragraph" markdown rule does NOT apply to commit messages -- commitlint caps body
+# lines at 100 characters, so a commit body wraps like ordinary prose.
+set -euo pipefail
+
+if ! command -v bunx >/dev/null 2>&1; then
+  echo "commit-msg: bun not found, skipping commitlint. CI will still check this message." >&2
+  exit 0
+fi
+
+exec bunx --bun commitlint --edit "$1"
