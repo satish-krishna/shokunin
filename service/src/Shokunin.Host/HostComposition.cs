@@ -1,9 +1,13 @@
 using System.Reflection;
+using System.Text.Json;
 using FastEndpoints;
 using FastEndpoints.Swagger;
 using Medallion.Threading.Postgres;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Hosting;
 using Scalar.AspNetCore;
 using Shokunin.Host.Security;
 using Shokunin.Locking.Mongo;
@@ -77,29 +81,93 @@ public static class HostComposition
                 o.DisableAutoDiscovery = true;
                 o.Assemblies = endpointAssemblies;
             })
-            .SwaggerDocument(o => o.DocumentSettings = s =>
+            .SwaggerDocument(o =>
             {
-                s.Title = "Shokunin API";
-                s.Version = "v1";
+                o.DocumentSettings = s =>
+                {
+                    s.Title = "Shokunin API";
+                    s.Version = "v1";
+                };
+
+                // Belt-and-suspenders, not the actual fix for the ordering hazard this document
+                // generator has (see ConfigurePipeline's remarks on why UseFastEndpoints() must run
+                // before UseSwaggerGen()): decompiled (FastEndpoints.Swagger.Extensions.SwaggerDocument),
+                // this action's JsonSerializerOptions starts as a COPY of the global, mutable
+                // Config.SerOpts.Options -- populated by UseFastEndpoints()'s ConfigureSerializerOnce --
+                // and only feeds NJsonSchema's response/request BODY schema generation. It does NOT
+                // reach FastEndpoints.Swagger's separate static SelectedJsonNamingPolicy field (captured
+                // from Config.SerOpts.Options one line before this delegate runs, at the call site), which
+                // is what governs QUERY-PARAMETER and header naming (OperationProcessor.
+                // ApplyPropNamingPolicy) -- so this line alone cannot substitute for the correct
+                // UseFastEndpoints-before-UseSwaggerGen call order; it only pins the half of the output
+                // this settings object actually controls, explicitly, rather than leaving it to inherit
+                // whatever Config.SerOpts.Options happens to be.
+                o.SerializerSettings = opts => opts.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
             });
         }
 
         // The caller reaches a module as an ambient abstraction, never as HttpContext (ADR-0027).
-        // Scoped, because the header implementation reads the current request.
+        // Scoped, because JwtCurrentUser reads the current request's validated principal.
         builder.Services.AddHttpContextAccessor();
 
-        var allowActorHeader = builder.Configuration.GetValue<bool>("Security:AllowActorHeader");
-        if (allowActorHeader)
+        // The authority is required. A host that cannot name its identity provider must fail at startup
+        // rather than boot with authentication quietly disabled -- that failure mode is the whole reason
+        // this slice exists. The check is null-OR-BLANK, not merely null: the deployed appsettings.json
+        // ships this key present but empty on purpose (so a deployment fails on a missing VALUE rather
+        // than a missing SECTION), which means the key is never actually null in that file -- a bare `??`
+        // null-check would never fire against it, and a deployment that forgot to set the real value
+        // would sail straight past this guard.
+        var authorityValue = builder.Configuration["Security:Authority"];
+        var authority = string.IsNullOrWhiteSpace(authorityValue)
+            ? throw new InvalidOperationException("Security:Authority is not configured.")
+            : authorityValue;
+
+        // Audience is required for the same reason authority is: a deployment that never set it must
+        // fail loudly rather than boot with a no-op check. "account" -- the value every client-scope
+        // default handed out on every Keycloak realm -- is not a safe fallback: it appears in the aud
+        // of essentially every token any client of any realm mints, so falling back to it validates
+        // nothing and accepts a token minted for an entirely different client (whole-branch review,
+        // Finding 4). The dev realm now mints a real audience via the shokunin-api client scope
+        // (tools/keycloak/setup-realm.sh); see appsettings.Development.json for the value.
+        var audienceValue = builder.Configuration["Security:Audience"];
+        var audience = string.IsNullOrWhiteSpace(audienceValue)
+            ? throw new InvalidOperationException("Security:Audience is not configured.")
+            : audienceValue;
+
+        builder.Services
+            .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+            .AddJwtBearer(options =>
+            {
+                options.Authority = authority;
+                options.Audience = audience;
+                // Development runs Keycloak over plain HTTP from docker-compose. Production does not.
+                options.RequireHttpsMetadata = !builder.Environment.IsDevelopment();
+            });
+
+        // Default deny: a request without a valid token never reaches an endpoint. An endpoint opts out
+        // explicitly with AllowAnonymous, which SK0009 (Task 4) makes a visible, deliberate act.
+        // One named policy per scope, so an endpoint's Policies(Shokunin.SharedKernel.Scopes.X) and a token's scope string
+        // are the same constant and cannot drift apart.
+        builder.Services.AddAuthorization(options =>
         {
-            // Development only. Registering the implementation conditionally, rather than having one
-            // implementation branch on the flag, means the header-reading code is not in the container at
-            // all in a deployed host.
-            builder.Services.AddScoped<ICurrentUser, HeaderCurrentUser>();
-        }
-        else
-        {
-            builder.Services.AddScoped<ICurrentUser, AnonymousCurrentUser>();
-        }
+            // Not a plain RequireAuthenticatedUser(): the fallback policy also has to let an
+            // unauthenticated caller reach Swagger/Scalar. See AuthenticatedOrApiDocsRequirement and
+            // ConfigurePipeline's remarks for why that carve-out lives in the POLICY rather than in
+            // middleware ordering.
+            options.FallbackPolicy = new AuthorizationPolicyBuilder()
+                .AddRequirements(new AuthenticatedOrApiDocsRequirement())
+                .Build();
+
+            foreach (var scope in Scopes.All)
+            {
+                options.AddPolicy(scope, policy => policy.Requirements.Add(new ScopeRequirement(scope)));
+            }
+        });
+
+        builder.Services.AddSingleton<IAuthorizationHandler, ScopeHandler>();
+        builder.Services.AddSingleton<IAuthorizationHandler, AuthenticatedOrApiDocsHandler>();
+
+        builder.Services.AddScoped<ICurrentUser, JwtCurrentUser>();
 
         AddStatechartRuntime(builder.Services);
 
@@ -270,21 +338,67 @@ public static class HostComposition
         }
     }
 
+    /// <summary>
+    /// Swagger's raw document/UI middleware (registered by <c>UseSwaggerGen</c>) and Scalar's UI both
+    /// live under these two path prefixes. Used by <see cref="AuthenticatedOrApiDocsHandler"/> to scope
+    /// the default-deny fallback policy away from them -- see <see cref="ConfigurePipeline"/>'s remarks
+    /// on why a path-scoped middleware branch (<c>app.UseWhen</c>) does not work here.
+    /// </summary>
+    internal static bool IsApiDocsPath(PathString path) =>
+        path.StartsWithSegments("/swagger") || path.StartsWithSegments("/scalar");
+
     public static void ConfigurePipeline(WebApplication app)
     {
         app.UseExceptionHandler();
+
+        // UseFastEndpoints MUST run after UseAuthentication/UseAuthorization (so FastEndpoints' own
+        // routes stay behind default-deny) and BEFORE UseSwaggerGen (see ConfigureServices'
+        // SwaggerDocument remarks on why: the FIRST call to UseFastEndpoints is what populates
+        // FastEndpoints' process-wide camelCase naming policy, and FastEndpoints.Swagger's document
+        // generator captures that policy synchronously, as a side effect of UseSwaggerGen() being
+        // called, not lazily per-request). That fixes both ends this method used to fight over: this
+        // is the SAME statement order as before Task 3 touched this file.
+        //
+        // Swagger/Scalar are exempted from the ASP.NET Core AuthorizationMiddleware.
+        // FallbackPolicy the same way it applies to a request matching NO endpoint at all (see
+        // TriageWorkflowTests' Unversioned_instance_route_is_not_served for that same mechanism) --
+        // NSwag's document/UI middleware (UseSwaggerGen -> NSwagApplicationBuilderExtensions.UseOpenApi/
+        // UseSwaggerUi) is raw IApplicationBuilder middleware, never routed through UseEndpoints, so it
+        // always falls into that "no endpoint matched" case. Swagger/Scalar expose only the API's SHAPE,
+        // not the data behind it, and gating them breaks legitimate tooling that has no reason to hold a
+        // bearer token -- this repo's own tools/codegen/dump-spec.ts included, which boots the host and
+        // fetches /swagger/v1/swagger.json unauthenticated.
+        //
+        // The exemption is NOT a path-scoped app.UseWhen(...) branch around Authentication/
+        // Authorization -- that was tried twice and reverted both times: reproduced directly (fresh
+        // process, fresh build, verified no stale listener on the port), a request to
+        // /swagger/v1/swagger.json still 401'd, and NEITHER app.UseWhen's own predicate NOR a raw
+        // app.Use(...) middleware placed as the literal first statement of this method ever printed a
+        // debug line for that specific request, while the exact same debug lines printed correctly for
+        // every other path (including /health/live) in the same running process. Something upstream of
+        // this method's own built pipeline is short-circuiting that one path before ANY of this method's
+        // middleware runs, for a reason not chased down further; it is a real, open question about this
+        // specific FastEndpoints/NSwag/ASP.NET Core combination, not something this fix depends on
+        // answering. The FallbackPolicy itself is what actually exempts the doc instead (see
+        // AuthenticatedOrApiDocsRequirement, registered in ConfigureServices): UseAuthentication/
+        // UseAuthorization keep running, completely unconditionally, for every request -- the same as
+        // before Task 3 -- and the policy explicitly succeeds for an unauthenticated caller ONLY when
+        // IsApiDocsPath matches the request path.
+        app.UseAuthentication();
+        app.UseAuthorization();
 
         var endpointAssemblies = app.Services.GetRequiredService<EndpointAssemblies>();
         if (endpointAssemblies.Assemblies.Length > 0)
         {
             app.UseFastEndpoints(c => c.Errors.UseProblemDetails());
-            // Inside the same guard as UseFastEndpoints: the document is generated from the endpoints, so
-            // with none registered there is nothing to describe and SwaggerDocument was never called.
             app.UseSwaggerGen();
             app.MapScalarApiReference(o => o.WithOpenApiRoutePattern("/swagger/v1/swagger.json"));
         }
 
-        app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = r => r.Tags.Contains("live") });
+        // A liveness probe cannot present a bearer token, so this route opts out of the fallback
+        // policy explicitly -- an availability requirement, not an authorization choice.
+        app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = r => r.Tags.Contains("live") })
+            .AllowAnonymous();
     }
 
     /// <summary>

@@ -13,6 +13,7 @@ using Newtonsoft.Json.Linq;
 using Shokunin.Modules.Workflows.Domain;
 using Shokunin.Modules.Workflows.Infrastructure.Kata;
 using Shokunin.Modules.Workflows.Persistence.Postgres;
+using Shokunin.SharedKernel;
 using Shokunin.Workflows.Binding;
 using Shokunin.Workflows.ErrorHandling;
 using Shokunin.Workflows.Loading;
@@ -56,7 +57,8 @@ namespace Shokunin.IntegrationTests;
 /// That is the thesis proof for slice 1 (see ADR-0014): a JSON-authored workflow launching a REAL kata, reading its
 /// structured verdict, and branching on it, durably, without blocking a thread for the run.
 /// </summary>
-public class InProcessKataLauncherTests
+[Collection(KeycloakCollection.Name)]
+public class InProcessKataLauncherTests(KeycloakFixture keycloak)
 {
     private sealed record StatusResponse(string Status);
 
@@ -84,11 +86,11 @@ public class InProcessKataLauncherTests
         // env-var timing.
         Environment.SetEnvironmentVariable("Kata__BinaryPath", FakeKataBinaryPath);
 
-        var factory = new SkeletonAppFactory();
+        var factory = new SkeletonAppFactory { Authority = keycloak.Authority };
         await ((IAsyncLifetime)factory).InitializeAsync();
         try
         {
-            var client = factory.CreateClient();
+            var client = factory.CreateAuthenticatedClient(await keycloak.ServiceTokenAsync(Scopes.All));
             var host = factory.Services.GetRequiredService<IWorkflowHost>();
 
             var seed = new JObject

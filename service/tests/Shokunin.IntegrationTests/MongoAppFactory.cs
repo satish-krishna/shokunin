@@ -1,9 +1,11 @@
 using System;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Shokunin.Host;
 using Xunit;
@@ -29,11 +31,16 @@ public sealed class MongoAppFactory : IAsyncLifetime
     public IServiceProvider Services =>
         _app?.Services ?? throw new InvalidOperationException("CreateClient() must be called first.");
 
-    /// <summary>Set before InitializeAsync to boot the host with the development actor header
-    /// enabled, matching SkeletonAppFactory's property of the same name. This factory has no
-    /// process-global env-var constraint (see this type's remarks), so it is set directly on the
-    /// builder's own Configuration rather than through an environment variable.</summary>
-    public bool AllowActorHeader { get; init; }
+    /// <summary>Set before InitializeAsync, matching SkeletonAppFactory's property of the same
+    /// name. This factory has no process-global env-var constraint (see this type's remarks), so
+    /// it is set directly on the builder's own Configuration rather than through an environment
+    /// variable.</summary>
+    public string? Authority { get; init; }
+
+    /// <summary>Set before InitializeAsync, matching SkeletonAppFactory's property of the same name
+    /// and default -- see its remarks for why every factory needs a value now that
+    /// HostComposition.ConfigureServices requires Security:Audience unconditionally.</summary>
+    public string Audience { get; init; } = "shokunin-api";
 
     public async Task InitializeAsync()
     {
@@ -42,10 +49,18 @@ public sealed class MongoAppFactory : IAsyncLifetime
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
 
-        if (AllowActorHeader)
-        {
-            builder.Configuration["Security:AllowActorHeader"] = "true";
-        }
+        // Defaults to Production otherwise (WebApplicationBuilder, unlike WebApplicationFactory<T>,
+        // has no built-in "test host defaults to Development" behavior), and HostComposition ties
+        // JwtBearerOptions.RequireHttpsMetadata to Environment.IsDevelopment(). Left at Production,
+        // JwtBearerPostConfigureOptions throws synchronously the moment a request is authenticated
+        // against KeycloakFixture's plain-http Authority ("MetadataAddress or Authority must use
+        // HTTPS"), which reads as an entity/definition 500 rather than the auth misconfiguration it
+        // actually is. SkeletonAppFactory never hits this because WebApplicationFactory<Program>
+        // already defaults its hosting environment to Development.
+        builder.Environment.EnvironmentName = Environments.Development;
+
+        builder.Configuration["Security:Authority"] = Authority;
+        builder.Configuration["Security:Audience"] = Audience;
 
         // Drops the default Windows EventLog logging provider. Not a workflow-core workaround --
         // ASP.NET Core's own generic host adds it by default on Windows, and it is what turns a
@@ -76,6 +91,15 @@ public sealed class MongoAppFactory : IAsyncLifetime
     public HttpClient CreateClient() =>
         (_app ?? throw new InvalidOperationException("InitializeAsync() must be called first."))
             .GetTestClient();
+
+    /// <summary>A client carrying a token with every scope. Tests that are not ABOUT authorization
+    /// should not have to think about scopes, but they must still authenticate.</summary>
+    public HttpClient CreateAuthenticatedClient(string token)
+    {
+        var client = CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return client;
+    }
 
     public async Task DisposeAsync()
     {

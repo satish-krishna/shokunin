@@ -1,7 +1,9 @@
 using System.Net;
+using System.Net.Http;
 using System.Net.Http.Json;
 using System.Threading.Tasks;
 using FluentAssertions;
+using Shokunin.SharedKernel;
 using Xunit;
 
 namespace Shokunin.IntegrationTests;
@@ -11,8 +13,20 @@ namespace Shokunin.IntegrationTests;
 /// surfacing as a 500 on Postgres and a clean 201 on Mongo — a divergence in BEHAVIOR, not merely in
 /// error mapping — and a '/' in an id broke the /v1/definitions/{id} route.
 /// </summary>
-public class DefinitionIdGuardTests(SkeletonAppFactory factory) : IClassFixture<SkeletonAppFactory>
+[Collection(KeycloakCollection.Name)]
+public class DefinitionIdGuardTests(KeycloakFixture keycloak) : IAsyncLifetime
 {
+    private readonly SkeletonAppFactory _factory = new() { Authority = keycloak.Authority };
+    private HttpClient _client = null!;
+
+    public async Task InitializeAsync()
+    {
+        await ((IAsyncLifetime)_factory).InitializeAsync();
+        _client = _factory.CreateAuthenticatedClient(await keycloak.ServiceTokenAsync(Scopes.All));
+    }
+
+    public Task DisposeAsync() => ((IAsyncLifetime)_factory).DisposeAsync();
+
     private const string Statechart = """
         {"version":1,"entityType":"ticket","initial":"open","states":{"open":{"on":{}}}}
         """;
@@ -20,7 +34,7 @@ public class DefinitionIdGuardTests(SkeletonAppFactory factory) : IClassFixture<
     [Fact]
     public async Task An_over_long_id_is_rejected_at_publish()
     {
-        var response = await factory.CreateClient().PostAsJsonAsync(
+        var response = await _client.PostAsJsonAsync(
             "/v1/definitions",
             new { id = new string('x', 300), kind = "Statechart", text = Statechart });
 
@@ -33,7 +47,7 @@ public class DefinitionIdGuardTests(SkeletonAppFactory factory) : IClassFixture<
     [Fact]
     public async Task An_id_containing_a_slash_is_rejected_at_publish()
     {
-        var response = await factory.CreateClient().PostAsJsonAsync(
+        var response = await _client.PostAsJsonAsync(
             "/v1/definitions",
             new { id = "some/id", kind = "Statechart", text = Statechart });
 
@@ -44,7 +58,7 @@ public class DefinitionIdGuardTests(SkeletonAppFactory factory) : IClassFixture<
     public async Task An_over_long_id_on_a_read_route_is_a_bad_request_not_a_not_found()
     {
         // An id that cannot legally exist is a malformed request, not a missing resource.
-        var response = await factory.CreateClient().GetAsync($"/v1/definitions/{new string('x', 300)}");
+        var response = await _client.GetAsync($"/v1/definitions/{new string('x', 300)}");
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }

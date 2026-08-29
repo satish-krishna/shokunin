@@ -13,3 +13,4 @@ SK0005 | Architecture | Error | Architecture ruleset is empty or missing; SK0004
 SK0006 | Architecture | Error | Architecture ruleset line is malformed, see LayerDependencyAnalyzer
 SK0007 | Persistence | Error | Identity must be minted by the domain, not assigned by the store, see DomainMintedIdentityAnalyzer
 SK0008 | Architecture | Error | Cross-module reference bypasses the Contracts assembly, see CrossModuleReferenceAnalyzer
+SK0009 | Transport | Error | Endpoint declares no authorization, see EndpointAuthorizationAnalyzer

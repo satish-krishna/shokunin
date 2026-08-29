@@ -15,5 +15,28 @@ services:
     volumes:
       - shokunin-postgres-data:/var/lib/postgresql/data
 
+  # Dev/local Keycloak, the identity provider Slice 5 validates tokens against. Dev mode only: it
+  # runs on Keycloak's embedded database, so realm state does not survive a `docker compose down -v`
+  # -- which is why the realm is imported from a file on every start rather than configured by hand
+  # in the console. Not used by the test suite: the integration tests stand up their own Keycloak
+  # via Testcontainers, so the suite stays hermetic and does not depend on this container running.
+  #
+  # Organizations is enabled explicitly. It is what carries the tenant claim (see the Slice 5
+  # design), and leaving it to the image's defaults would make tenancy silently unavailable on a
+  # version where the feature is not on by default.
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.4
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      # Singular. `organizations` is rejected and the container exits with code 2.
+      KC_FEATURES: organization
+      KC_HEALTH_ENABLED: "true"
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./tools/keycloak:/opt/keycloak/data/import:ro
+
 volumes:
   shokunin-postgres-data:

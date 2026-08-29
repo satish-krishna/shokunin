@@ -202,7 +202,49 @@ public class StaleEnterStateReadTests : IClassFixture<PostgresFixture>
     /// it -- so the gate parked somewhere other than dispatch 1's EnterStateStep, and the parked
     /// stack says where.
     /// </remarks>
-    private static async Task<string> LockDiagnosis(string connectionString, StaleReadGate gate, EntityInstance observed)
+    /// <summary>
+    /// Which backends hold a granted advisory lock RIGHT NOW, with each one's connection state.
+    /// </summary>
+    /// <remarks>
+    /// Taken twice: once the moment the gate parks (before the second dispatch exists) and again at
+    /// the assertion. That pair is what the single end-of-scenario snapshot could never separate.
+    /// "NONE at the assertion" is equally consistent with the lock having been acquired and then
+    /// LOST, and with its never having been held across EnterStateStep at all -- opposite defects
+    /// with opposite fixes. Comparing the two snapshots decides it: a pid present at park and absent
+    /// at the assertion is a lost lock, and the same pid still listed in pg_stat_activity tells us
+    /// whether the SESSION died or merely released.
+    /// </remarks>
+    private static async Task<string> AdvisorySnapshot(string connectionString)
+    {
+        try
+        {
+            await using var conn = new Npgsql.NpgsqlConnection(connectionString);
+            await conn.OpenAsync();
+            await using var cmd = new Npgsql.NpgsqlCommand(
+                """
+                SELECT l.pid, l.objid::bigint, l.granted, a.state, a.application_name
+                FROM pg_locks l LEFT JOIN pg_stat_activity a ON a.pid = l.pid
+                WHERE l.locktype = 'advisory' ORDER BY l.pid
+                """, conn);
+            await using var reader = await cmd.ExecuteReaderAsync();
+            var rows = new System.Collections.Generic.List<string>();
+            while (await reader.ReadAsync())
+            {
+                var state = reader.IsDBNull(3) ? "no-backend" : reader.GetString(3);
+                var app = reader.IsDBNull(4) ? "?" : reader.GetString(4);
+                rows.Add($"(pid={reader.GetInt32(0)} objid={reader.GetInt64(1)} granted={reader.GetBoolean(2)} state={state} app={app})");
+            }
+
+            return rows.Count == 0 ? "NONE" : string.Join(" ", rows);
+        }
+        catch (Exception ex)
+        {
+            return $"query failed: {ex.Message}";
+        }
+    }
+
+    private static async Task<string> LockDiagnosis(
+        string connectionString, StaleReadGate gate, EntityInstance observed, string advisoryAtPark)
     {
         var advisory = "unavailable";
         try
@@ -247,7 +289,8 @@ public class StaleEnterStateReadTests : IClassFixture<PostgresFixture>
                 .Take(6));
 
         return $"issue #26 diagnosis -- entity: state={observed.State} seq={observed.Seq}; "
-             + $"advisory locks: {advisory}; probe: {acquirable}; "
+             + $"advisory locks AT PARK (before dispatch 2 existed): {advisoryAtPark}; "
+             + $"advisory locks NOW: {advisory}; probe: {acquirable}; "
              + $"gate: {gate.Count} loads seen for this entity, parked frames: {parked}";
     }
 
@@ -466,6 +509,15 @@ public class StaleEnterStateReadTests : IClassFixture<PostgresFixture>
 
             await gate.WaitUntilBlocked();
 
+            // Issue #26's missing measurement, taken BEFORE dispatch 2 exists so nothing else can
+            // be holding the key: dispatch 1 is parked inside EnterStateStep, which is inside the
+            // lock, so exactly one granted advisory row must be here. If this reads NONE, the lock
+            // was never held across the split step and the failure is a scoping defect; if it names
+            // a pid that is gone by the assertion below, the lock was genuinely LOST. The end-of-
+            // scenario snapshot alone cannot tell those apart, which is why the earlier CI evidence
+            // narrowed the field but never closed it.
+            var advisoryAtPark = await AdvisorySnapshot(connectionString);
+
             // Dispatch 2 (build.succeeded), fired concurrently while dispatch 1 still holds the
             // lock: it cannot even acquire the lock yet, let alone run its own ApplyTransitionStep.
             var d2 = dispatcher.Dispatch("f1", new StateEvent("build.succeeded", By: "user:b"));
@@ -486,7 +538,7 @@ public class StaleEnterStateReadTests : IClassFixture<PostgresFixture>
                 // different Load than intended, and with dispatch 1 having exited early. Each of
                 // those leaves a different fingerprint, so capture all three HERE, where the
                 // failure is, rather than inferring later from a message that dropped them.
-                var diagnosis = await LockDiagnosis(connectionString, gate, stillParked!);
+                var diagnosis = await LockDiagnosis(connectionString, gate, stillParked!, advisoryAtPark);
                 stillParked!.State.Should().Be("build", "{0}", diagnosis);
                 stillParked.Seq.Should().Be(1, "{0}", diagnosis);
                 store.Log("f1").Should().NotContain(r => r.Event == "build.succeeded", "{0}", diagnosis);

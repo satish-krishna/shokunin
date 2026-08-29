@@ -23,7 +23,7 @@ internal sealed class ListDefinitionsEndpoint(IDefinitionStore store)
     public override void Configure()
     {
         Get("/v1/definitions");
-        AllowAnonymous();
+        Policies(Shokunin.SharedKernel.Scopes.DefinitionsRead);
     }
 
     public override async Task HandleAsync(ListDefinitionsRequest req, CancellationToken ct)

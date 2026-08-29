@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -44,19 +46,27 @@ public class SkeletonAppFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
     public string ConnectionString => _postgres.ConnectionString;
 
-    /// <summary>Set before InitializeAsync to boot the host with the development actor header
-    /// enabled. Process-global like every other setting here, so the same one-live-factory rule
-    /// applies (see this type's remarks).</summary>
-    public bool AllowActorHeader { get; init; }
+    /// <summary>Set before InitializeAsync. Injected as an environment variable, not through
+    /// ConfigureAppConfiguration, because Program.cs reads configuration before Build() -- see this
+    /// type's existing remarks.</summary>
+    public string? Authority { get; init; }
+
+    /// <summary>Set before InitializeAsync, same channel as <see cref="Authority"/>.
+    /// HostComposition.ConfigureServices now requires Security:Audience unconditionally (whole-branch
+    /// review, Finding 4), so every factory needs a value even when no test in the class ever sends a
+    /// token. Defaults to "shokunin-api", the audience the dev realm's shokunin-api client scope
+    /// stamps onto every token it mints (tools/keycloak/setup-realm.sh) -- callers that authenticate
+    /// against KeycloakFixture need no override; BootSmokeTests, which never presents a token at all,
+    /// keeps the default too, since the value only matters once a token is actually validated.</summary>
+    public string Audience { get; init; } = "shokunin-api";
 
     /// <summary>The single source of truth for every env var this factory sets. Populated once
-    /// <c>ConnectionString</c> is known, applied and torn down as one unit. <c>AllowActorHeader</c>
-    /// is set explicitly to "false" rather than omitted when off: these are process-global, so a
-    /// previous test's "true" would otherwise leak into the next factory.</summary>
+    /// <c>ConnectionString</c> is known, applied and torn down as one unit.</summary>
     private Dictionary<string, string?> EnvVars => new()
     {
         ["Workflows__ConnectionString"] = ConnectionString,
-        ["Security__AllowActorHeader"] = AllowActorHeader ? "true" : "false",
+        ["Security__Authority"] = Authority,
+        ["Security__Audience"] = Audience,
     };
 
     public async Task InitializeAsync()
@@ -85,6 +95,15 @@ public class SkeletonAppFactory : WebApplicationFactory<Program>, IAsyncLifetime
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.ConfigureLogging(logging => logging.ClearProviders().AddConsole().AddDebug());
+    }
+
+    /// <summary>A client carrying a token with every scope. Tests that are not ABOUT authorization
+    /// should not have to think about scopes, but they must still authenticate.</summary>
+    public HttpClient CreateAuthenticatedClient(string token)
+    {
+        var client = CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return client;
     }
 
     async Task IAsyncLifetime.DisposeAsync()

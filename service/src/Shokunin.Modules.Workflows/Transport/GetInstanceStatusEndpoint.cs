@@ -32,7 +32,7 @@ internal sealed class GetInstanceStatusEndpoint(IPersistenceProvider persistence
     public override void Configure()
     {
         Get("/v1/instances/{id}");
-        AllowAnonymous();
+        Policies(Shokunin.SharedKernel.Scopes.EntitiesRead);
     }
 
     public override async Task HandleAsync(GetInstanceRequest req, CancellationToken ct)
