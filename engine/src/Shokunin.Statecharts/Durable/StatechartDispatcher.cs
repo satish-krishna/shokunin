@@ -194,10 +194,18 @@ public sealed class StatechartDispatcher : IStatechartDispatcher
         }
         catch (Exception ex)
         {
-            // RunWorkflowSync itself threw (e.g. a sync-run timeout) -- a real failure the caller must
-            // see, so mark the span and rethrow. A step's OWN exception does NOT land here: the steps
-            // are ErrorBehavior=Terminate, so a thrown step terminates the instance and this call
-            // RETURNS a Terminated instance instead of throwing (handled just below).
+            // RunWorkflowSync itself threw -- a real failure the caller must see, so mark the span and
+            // rethrow. A step's OWN exception does NOT land here: the steps are ErrorBehavior=Terminate,
+            // so a thrown step terminates the instance and this call RETURNS a Terminated instance
+            // instead of throwing (handled just below).
+            //
+            // A sync-run TIMEOUT does not land here either, contrary to what this comment used to
+            // claim. workflow-core 3.14.0's SyncWorkflowRunner turns the timeOut into a cancellation
+            // token and simply exits its loop when the token trips, returning a still-Runnable
+            // instance without throwing. That case is caught by the status check below instead.
+            // The realistic arrivals here are a WorkflowNotRegisteredException, or the runner's own
+            // bare InvalidOperationException when it cannot take workflow-core's host lock on the new
+            // instance id.
             activity?.SetTag(StatechartDiagnostics.Tags.Outcome, StatechartDiagnostics.Outcomes.Error);
             activity?.SetStatus(ActivityStatusCode.Error, ex.Message);
             _logger.LogError(ex, "Transition run for event {EventType} on entity {EntityId} threw.", evt.Type, entityId);
@@ -219,10 +227,47 @@ public sealed class StatechartDispatcher : IStatechartDispatcher
             return DispatchOutcome.Error;
         }
 
+        // A run that comes back anything other than Complete did not finish, and must never be
+        // reported through the instance data as though it had.
+        //
+        // Read from workflow-core 3.14.0's source, not inferred (src/WorkflowCore/Services/
+        // SyncWorkflowRunner.cs at tag v3.14.0). The timeOut overload is nothing but
+        // `new CancellationTokenSource(timeOut).Token`, and the runner's loop is
+        // `while ((wf.Status == WorkflowStatus.Runnable) && !token.IsCancellationRequested)`. When
+        // the deadline passes, the loop condition simply goes false and the method RETURNS the
+        // instance -- still Runnable. It does not throw, which is what the catch above was written
+        // believing, and that belief is why this check was missing.
+        //
+        // It matters because of ADR-0014's split step. WorkflowExecutor.Execute snapshots the
+        // pointers active when it is entered, so ApplyTransitionStep runs in one iteration and
+        // EnterStateStep in the next, with the token evaluated in the gap. A deadline landing there
+        // returns an instance whose DATA says "Transitioned" -- ApplyTransitionStep really did commit
+        // its seq-fenced write and stamp its verdict -- while EnterStateStep never ran at all. The
+        // outcome read below would relay that verdict verbatim and tell the caller the event was
+        // fully handled.
+        //
+        // What this check does NOT fix, stated rather than glossed: RunWorkflowSync still queues the
+        // instance (QueueWork(id, QueueType.Index)) on its way out, and the instance is persisted
+        // Runnable, so the background host can resume the remaining pointer AFTER this method returns
+        // and its `await using` has released the per-entity lock. That residual is issue #35, and
+        // SyncRunTimeoutTests pins it as characterization rather than leaving it undocumented.
+        if (instance.Status != WorkflowStatus.Complete)
+        {
+            activity?.SetTag(StatechartDiagnostics.Tags.Outcome, StatechartDiagnostics.Outcomes.Error);
+            activity?.SetStatus(ActivityStatusCode.Error, $"transition did not complete (status {instance.Status})");
+            _logger.LogError(
+                "Transition for event {EventType} on entity {EntityId} returned status {Status} rather than "
+                + "Complete, so the run did not finish. The entity may have been advanced by an earlier step "
+                + "while a later one never ran, and the instance can still be resumed by the host outside the "
+                + "per-entity lock (issue #35).",
+                evt.Type, entityId, instance.Status);
+            return DispatchOutcome.Error;
+        }
+
         // The step's own verdict, read back off the instance data the sync runner returned -- the same
         // channel PostWriteSeq uses. A null here means ApplyTransitionStep never reached any of its
-        // exits, which the Terminated check above should already have caught; Error is the honest
-        // answer rather than a cheerful default.
+        // exits, which the checks above should already have caught; Error is the honest answer rather
+        // than a cheerful default.
         return StateEventInput.From((JObject)instance.Data).Outcome ?? DispatchOutcome.Error;
     }
 }
