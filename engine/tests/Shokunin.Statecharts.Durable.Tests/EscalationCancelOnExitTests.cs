@@ -86,7 +86,22 @@ public abstract class EscalationCancelOnExitTests
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
     }
 
+    // Quarantined by GitHub issue #45: the bridge is intermittently not findable by reference when
+    // this test looks for it, roughly one local run in three, failing in under half a second. The
+    // blocking CI job excludes this trait and the non-blocking flaky-quarantine job runs it, so the
+    // sample keeps growing without a known intermittent gating unrelated work. Delete this trait
+    // when #45 closes.
+    //
+    // The trait sits on the SHARED base method, so it quarantines the Mongo derivation as well as
+    // the Postgres one that was observed failing. That coverage cost is deliberate and unavoidable
+    // without restructuring the contract-test shape -- recorded here so the next reader does not
+    // mistake it for an oversight.
+    //
+    // Do NOT "fix" this by adding a poll before the assertion until the cause is known. The leading
+    // hypothesis is a read-visibility race, but it is equally consistent with the arming genuinely
+    // not happening, and a wait would turn the second case permanently green.
     [Fact]
+    [Trait("Stability", "Flaky")]
     public async Task Decision_before_deadline_terminates_the_leaving_states_armed_timer_and_bridge()
     {
         var backend = NewBackend();

@@ -435,7 +435,21 @@ public abstract class DefinitionStoreContractTests
     /// actually-published row rather than constructed, and paired with an id that sorts after every real
     /// id so it matches no row by coincidence.
     /// </summary>
+    // Quarantined by GitHub issue #44: intermittently returns an empty page where one row is
+    // expected, seen once in three CI runs on the Mongo derivation, failing in 30ms -- an assertion
+    // rather than a deadline. The blocking CI job excludes this trait and the non-blocking
+    // flaky-quarantine job runs it, so the sample keeps growing without a known intermittent gating
+    // unrelated work. Delete this trait when #44 closes.
+    //
+    // The trait sits on the SHARED base method, so it quarantines the Postgres derivation too. That
+    // coverage cost is deliberate; the trait cannot target one derivation without restructuring the
+    // contract-test shape.
+    //
+    // Worth ruling out before anything else: this walks a keyset cursor whose tiebreak is `id`, and
+    // an empty page where a row was expected is the shape a provider sort disagreement produces.
+    // See CLAUDE.md on why definitions.id is declared COLLATE "C".
     [Fact]
+    [Trait("Stability", "Flaky")]
     public async Task A_cursor_naming_an_absent_row_still_advances()
     {
         var store = NewStore();
