@@ -180,17 +180,33 @@ public sealed class StatechartDispatcher : IStatechartDispatcher
 
         var input = StateEventInput.Seed(entityId, evt.Type, evt.Payload, evt.By);
 
-        // Run the transition SYNCHRONOUSLY to completion under the lock, persistSate:true so the
-        // split-step instance is still persisted per pointer and ADR-0022 crash recovery is
-        // preserved. The transition does not park (EnterStateStep launches the activity/timer via
-        // StartWorkflow and returns), so it runs start-to-finish here; the child activity/timer/
-        // bridge workflows go on the background host queue and run off this stack.
+        // Run the transition SYNCHRONOUSLY to completion under the lock, persistSate:FALSE (ADR-0035).
+        //
+        // Nothing about a transition is written to workflow-core's instance store. That is a
+        // correctness decision before it is a performance one: with no persisted instance there is no
+        // QueueWork, so a half-run transition cannot be resumed by the background host after this
+        // method returns and the `await using` above has released the per-entity lock. Issue #35's
+        // residual stops being a race to reason about and becomes structurally impossible.
+        //
+        // What replaces the crash-recovery guarantee this used to buy is the entity itself:
+        // ApplyTransitionStep writes an incomplete-transition mark inside its own seq-fenced write and
+        // EnterStateStep clears it, so a transition that does not finish -- for ANY reason, including
+        // a host that dies mid-flight with nothing alive to report it -- leaves a queryable mark on
+        // the entity rather than a resumable instance. See ADR-0035 for why that trade was made: the
+        // recovery being given up missed the window between the entity write committing and
+        // PersistWorkflow running, and could double-launch through ADR-0022 carry-forward (a)'s
+        // still-open idempotency half where it did fire.
+        //
+        // The transition does not park (EnterStateStep launches the activity/timer via StartWorkflow
+        // and returns), so it runs start-to-finish here; the child activity/timer/bridge workflows go
+        // on the background host queue and run off this stack. Those children are UNAFFECTED by this
+        // flag -- they are started through IWorkflowHost.StartWorkflow and are persisted as before.
         WorkflowInstance instance;
         try
         {
             instance = await _syncRunner.RunWorkflowSync(
                 TransitionWorkflow.Id, 1, input, reference: null,
-                timeOut: TimeSpan.FromSeconds(30), persistSate: true).ConfigureAwait(false);
+                timeOut: TimeSpan.FromSeconds(30), persistSate: false).ConfigureAwait(false);
         }
         catch (Exception ex)
         {

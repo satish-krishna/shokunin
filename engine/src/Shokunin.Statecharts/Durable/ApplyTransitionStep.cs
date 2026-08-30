@@ -146,6 +146,18 @@ public sealed class ApplyTransitionStep : StepBodyAsync
             PseudoKey.New(), input.EntityId, preWriteSeq, from, input.Type, transition.When, transition.To,
             input.By, _clock());
 
+        // ADR-0035's incomplete-transition mark, written INSIDE the same commit as the state advance
+        // and therefore free. The placement is the entire point: a policy of "record the failure when
+        // it happens" cannot fire on a crash, because nothing is alive to write the record. A mark
+        // written BEFORE the side-effecting half is present precisely when nobody was there to report
+        // anything, so a host that dies before EnterStateStep leaves an entity that says so.
+        //
+        // The value is the POST-write seq (preWriteSeq + 1), matching what the store will advance to
+        // and what EnterStateStep receives as PostWriteSeq -- so the clear can be conditional on the
+        // exact transition that set it.
+        entity.PendingEnterSeq = preWriteSeq + 1;
+        entity.PendingEnterSince = _clock();
+
         // ONE atomic commit: the seq-fenced entity write AND its transition-log append together --
         // a crash between them (the original two-call Save()+AppendLog() defect) is now structurally
         // impossible (Task 8, ADR-0015/ADR-0018).

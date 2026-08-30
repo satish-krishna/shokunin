@@ -26,8 +26,18 @@ namespace Shokunin.Statecharts.Durable.Tests;
 /// (a future task; not this project's concern here): does
 /// <see cref="ISyncWorkflowRunner.RunWorkflowSync{TData}"/> with <c>persistSate: true</c> actually
 /// run one <see cref="TransitionWorkflow"/> instance to completion ON THE CALLING THREAD, and does
-/// that run PERSIST (so a crash right after the call returns is recoverable by the background host,
-/// exactly like every other pointer this engine writes)? No existing code path in this repo runs a
+/// that run PERSIST?
+/// </para>
+/// <para>
+/// <b>This pins workflow-core's MECHANIC, not the dispatcher's behavior, and since ADR-0035 those are
+/// different.</b> The call below passes <c>persistSate: true</c> explicitly; <c>Dispatch</c> passes
+/// <c>false</c> and persists nothing. Read this fact as "the runner persists when asked to", never as
+/// "a transition is recoverable" -- ADR-0035 removed that guarantee deliberately and replaced it with
+/// an incomplete-transition mark on the entity, pinned by <c>TransitionCrashRecoveryTests</c>. The
+/// original wording here claimed a crash after the call is recoverable by the background host, which
+/// is no longer true of any transition this system actually runs.
+/// </para>
+/// <para> No existing code path in this repo runs a
 /// transition synchronously -- <see cref="DispatcherLifecycleTests"/> et al. all go through
 /// fire-and-forget <c>IWorkflowHost.StartWorkflow</c> plus a polling loop. If this mechanic does not
 /// compose (does not resolve, hangs, or returns without a persisted pointer), that is the wall: the

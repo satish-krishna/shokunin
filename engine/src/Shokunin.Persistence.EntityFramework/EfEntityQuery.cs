@@ -83,6 +83,8 @@ public sealed class EfEntityQuery(StatechartDbContext db) : IEntityQuery
         Data = r.Data,
         Seq = r.Seq,
         ClosedAt = r.ClosedAt,
+        PendingEnterSeq = r.PendingEnterSeq,
+        PendingEnterSince = r.PendingEnterSince,
         CreatedUtc = r.CreatedUtc
     };
 }

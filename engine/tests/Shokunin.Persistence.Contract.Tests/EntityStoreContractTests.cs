@@ -251,4 +251,57 @@ public abstract class EntityStoreContractTests
         // has nothing to do with the behavior under test.
         s.Load("e1")!.CreatedUtc.Should().BeCloseTo(created, TimeSpan.FromSeconds(1));
     }
+
+    /// <summary>
+    /// ADR-0035's incomplete-transition mark: it round-trips, it clears only for the seq that set it,
+    /// and clearing it does NOT advance the entity's own seq.
+    /// </summary>
+    /// <remarks>
+    /// The non-advance is the fact worth the most here. Every other write path on this port advances
+    /// seq, and clearing through one of those would make the entity look as though it transitioned
+    /// again -- feeding a bogus seq to the epoch gate and gating out the escalation timer
+    /// EnterStateStep arms with this very value. A provider that implemented the clear as a
+    /// read-modify-Save would pass a "the mark is gone" assertion and fail this one.
+    /// </remarks>
+    [Fact]
+    public void The_pending_enter_mark_round_trips_and_clears_conditionally_without_advancing_seq()
+    {
+        var s = NewStore();
+        s.Create(new EntityInstance
+        {
+            Id = "e1",
+            EntityType = "f",
+            DefinitionId = "test-def",
+            DefinitionVersion = 1,
+            State = "a",
+            Data = new JObject(),
+            Seq = 0,
+            CreatedUtc = DateTime.UtcNow,
+            PendingEnterSeq = 7,
+            PendingEnterSince = new DateTimeOffset(2026, 3, 4, 5, 6, 7, TimeSpan.Zero),
+        });
+
+        var stored = s.Load("e1")!;
+        stored.PendingEnterSeq.Should().Be(7, "the mark must survive the round trip or it records nothing");
+        stored.PendingEnterSince.Should().NotBeNull();
+
+        // A clear naming a DIFFERENT transition must not touch this one's mark, which is what makes
+        // the clear safe against a transition that overtook it.
+        s.ClearPendingEnter("e1", 6);
+        s.Load("e1")!.PendingEnterSeq.Should().Be(7, "a clear for another seq must be a no-op");
+
+        var seqBefore = s.Load("e1")!.Seq;
+
+        s.ClearPendingEnter("e1", 7);
+
+        var after = s.Load("e1")!;
+        after.PendingEnterSeq.Should().BeNull();
+        after.PendingEnterSince.Should().BeNull("both members are set and cleared together, never independently");
+        after.Seq.Should().Be(seqBefore, "clearing the mark must NOT advance seq -- see IEntityStore.ClearPendingEnter");
+
+        // Safe to call twice: an operator retry, or a re-run of an idempotent EnterStateStep, must not
+        // throw or mutate anything.
+        s.ClearPendingEnter("e1", 7);
+        s.Load("e1")!.Seq.Should().Be(seqBefore);
+    }
 }

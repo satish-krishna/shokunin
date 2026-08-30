@@ -51,6 +51,12 @@ namespace Shokunin.Persistence.Postgres.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<long?>("PendingEnterSeq")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTimeOffset?>("PendingEnterSince")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<long>("Seq")
                         .HasColumnType("bigint");
 

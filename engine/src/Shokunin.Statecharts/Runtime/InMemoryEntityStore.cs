@@ -44,6 +44,16 @@ public sealed class InMemoryEntityStore : IEntityStore
         _entities[entity.Id] = toStore;
     }
 
+    /// <summary>Conditional and non-seq-advancing, mirroring the real stores' single UPDATE. See
+    /// <see cref="IEntityStore.ClearPendingEnter"/> for why the non-advance is load-bearing.</summary>
+    public void ClearPendingEnter(string id, long seq)
+    {
+        if (!_entities.TryGetValue(id, out var stored)) return;
+        if (stored.PendingEnterSeq != seq) return;
+        stored.PendingEnterSeq = null;
+        stored.PendingEnterSince = null;
+    }
+
     public void AppendLog(TransitionRecord record) => _log.Add(record);
 
     public void SaveWithLog(EntityInstance entity, TransitionRecord record)
@@ -73,6 +83,7 @@ public sealed class InMemoryEntityStore : IEntityStore
         DefinitionId = e.DefinitionId, DefinitionVersion = e.DefinitionVersion,
         State = e.State, Status = e.Status,
         Data = (Newtonsoft.Json.Linq.JObject)e.Data.DeepClone(), Seq = e.Seq, ClosedAt = e.ClosedAt,
-        CreatedUtc = e.CreatedUtc
+        CreatedUtc = e.CreatedUtc,
+        PendingEnterSeq = e.PendingEnterSeq, PendingEnterSince = e.PendingEnterSince,
     };
 }

@@ -110,6 +110,8 @@ public sealed class MongoEntityQuery(IMongoDatabase database) : IEntityQuery
         Data = d.Data,
         Seq = d.Seq,
         ClosedAt = d.ClosedAt,
+        PendingEnterSeq = d.PendingEnterSeq,
+        PendingEnterSince = d.PendingEnterSince,
         CreatedUtc = d.CreatedUtc
     };
 }

@@ -53,4 +53,36 @@ public sealed class EntityInstance
     public JObject Data { get; set; } = new();
     public long Seq { get; set; }
     public DateTimeOffset? ClosedAt { get; set; }
+
+    /// <summary>
+    /// The <c>seq</c> of a transition whose state advance committed but whose entry (activity launch
+    /// and escalation arming) has not been confirmed. Null means no transition is outstanding
+    /// (ADR-0035).
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Written by <c>ApplyTransitionStep</c> inside the same seq-fenced write that advances the state,
+    /// and cleared by <c>EnterStateStep</c> via <see cref="IEntityStore.ClearPendingEnter"/> once the
+    /// entry succeeded. The placement is the point: a policy of recording the failure when it happens
+    /// cannot fire on a crash, because nothing is alive to write the record. A mark written BEFORE the
+    /// side-effecting half is present precisely when nobody was there to report anything.
+    /// </para>
+    /// <para>
+    /// A seq rather than a boolean so it names WHICH transition is outstanding, which is what makes the
+    /// clear conditional and therefore safe against a transition that overtook it.
+    /// </para>
+    /// </remarks>
+    public long? PendingEnterSeq { get; set; }
+
+    /// <summary>
+    /// When <see cref="PendingEnterSeq"/> was written. Set and cleared with it, never independently.
+    /// </summary>
+    /// <remarks>
+    /// The mark is legitimately present on a HEALTHY in-flight transition, for the window between the
+    /// state advance and the entry. Without this timestamp an operator query would report every
+    /// in-flight transition as broken -- useless in exact proportion to how busy the system is. The
+    /// query is `PendingEnterSeq IS NOT NULL AND PendingEnterSince &lt; now - threshold`, and both
+    /// members living on the row is what keeps that an indexed scan rather than a join (ADR-0035).
+    /// </remarks>
+    public DateTimeOffset? PendingEnterSince { get; set; }
 }

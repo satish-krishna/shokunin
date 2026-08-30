@@ -134,6 +134,17 @@ public sealed class EnterStateStep : StepBodyAsync
             }
         }
 
+        // The entry succeeded, so the transition is complete: clear ADR-0035's mark. Reached only
+        // after the launch and any arming have both returned -- a throw from either propagates above
+        // (the step is ErrorBehavior=Terminate) and leaves the mark set, which is exactly what an
+        // operator needs to see.
+        //
+        // Conditional on the seq this step was handed, and deliberately non-seq-advancing. Clearing
+        // through Save would advance seq a second time for one transition and gate out the escalation
+        // timer armed a few lines above, which carries this very value as its armedSeq -- see
+        // IEntityStore.ClearPendingEnter.
+        store.ClearPendingEnter(input.EntityId, input.PostWriteSeq!.Value);
+
         return ExecutionResult.Next();
     }
 }

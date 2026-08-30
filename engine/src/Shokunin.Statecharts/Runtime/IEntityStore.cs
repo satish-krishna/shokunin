@@ -21,5 +21,28 @@ public interface IEntityStore
     /// </summary>
     void SaveWithLog(EntityInstance entity, TransitionRecord record);
 
+    /// <summary>
+    /// Clears <see cref="EntityInstance.PendingEnterSeq"/> and <see cref="EntityInstance.PendingEnterSince"/>
+    /// if and only if the stored mark equals <paramref name="seq"/>, and does NOT advance the entity's
+    /// <c>seq</c>. A no-op when the mark is absent or belongs to a different transition (ADR-0035).
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>The non-advance is a correctness requirement, not an optimization</b>, which is why this is a
+    /// method on the port rather than a <see cref="Save"/> with two fields nulled. Every other write
+    /// path here advances <c>seq</c> — <see cref="Save"/> and <see cref="SaveWithLog"/> both do, on
+    /// every provider. Clearing the mark through one of those would advance <c>seq</c> a SECOND time
+    /// for a single transition, which makes the entity look as though it transitioned again, feeds a
+    /// bogus <c>seq</c> to the epoch gate on every later event, and invalidates the escalation timer
+    /// that <c>EnterStateStep</c> just armed — that timer carries <c>armedSeq = postWriteSeq</c> and
+    /// would be gated out as stale the instant it fired.
+    /// </para>
+    /// <para>
+    /// Conditional on <paramref name="seq"/> rather than unconditional so that a clear cannot erase a
+    /// mark belonging to a transition that overtook this one, and so that calling it twice is safe.
+    /// </para>
+    /// </remarks>
+    void ClearPendingEnter(string id, long seq);
+
     IReadOnlyList<TransitionRecord> Log(string id);
 }

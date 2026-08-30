@@ -69,4 +69,9 @@ public sealed class EntityDocument
 
     [BsonElement("closedAt")]
     public DateTimeOffset? ClosedAt { get; set; }
+
+    /// <summary>ADR-0035's incomplete-transition mark. Set with the state advance, cleared by
+    /// ClearPendingEnter without advancing Seq.</summary>
+    public long? PendingEnterSeq { get; set; }
+    public DateTimeOffset? PendingEnterSince { get; set; }
 }

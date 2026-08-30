@@ -71,7 +71,7 @@ namespace Shokunin.Statecharts.Durable.Tests;
 /// and runs the transition SYNCHRONOUSLY to completion on the calling thread via
 /// <c>ISyncWorkflowRunner.RunWorkflowSync(persistSate: true)</c> (Plan 3 Tasks 2-4). This gate
 /// re-proves the SAME crash-recovery guarantee through that new path:
-/// <see cref="Dispatch_driven_transition_recovers_without_double_apply_or_dropped_activity_after_a_host_restart_mid_transition"/>
+/// <see cref="Dispatch_driven_transition_that_crashes_mid_transition_leaves_an_uncleared_mark_and_is_not_resumed"/>
 /// drives the crash-forcing transition through <c>dispatcher.Dispatch</c> (called un-awaited, since
 /// it now blocks the calling thread) instead of <c>host.StartWorkflow</c>, using the exact same
 /// <see cref="BlockingActivityLauncher"/>/abandon-host1/fresh-host2 technique documented above. host1
@@ -332,7 +332,7 @@ public abstract class TransitionCrashRecoveryTests
     /// <see cref="InMemoryEntityLock"/> rather than the real Redis lock.
     /// </summary>
     [Fact]
-    public async Task Dispatch_driven_transition_recovers_without_double_apply_or_dropped_activity_after_a_host_restart_mid_transition()
+    public async Task Dispatch_driven_transition_that_crashes_mid_transition_leaves_an_uncleared_mark_and_is_not_resumed()
     {
         var backend = NewBackend();
 
@@ -403,9 +403,28 @@ public abstract class TransitionCrashRecoveryTests
                 r.From == "plan" && r.Event == "prd.approved" && r.To == "build" && r.By == "user:pm");
         }
 
-        // --- host2: a FRESH host/DI-container on the SAME Postgres database. NO dispatcher, NO lock
-        // registered at all -- recovery here is purely workflow-core's own poll loop resuming the
-        // stalled EnterState pointer, never a second Dispatch call. ---
+        // --- The ADR-0035 assertion, and the reason this test still exists. The transition did NOT
+        // finish: ApplyTransitionStep committed the state advance, EnterStateStep never returned. No
+        // dispatcher was alive to report that, and under the old design nothing on the entity said so
+        // either -- the entity simply read as a completed transition that had silently lost its
+        // activity. The mark is what makes that state visible without anyone being alive to write it. ---
+        {
+            var standaloneStore = backend.OpenStandaloneStore();
+            var marked = standaloneStore.Load("f1")!;
+
+            marked.PendingEnterSeq.Should().Be(
+                1,
+                "ApplyTransitionStep wrote the mark inside the same seq-fenced commit as the state "
+                + "advance, and EnterStateStep never reached the clear -- so the entity itself records "
+                + "that this transition did not finish");
+            marked.PendingEnterSince.Should().NotBeNull(
+                "the timestamp is what lets an operator query filter out healthy in-flight transitions");
+        }
+
+        // --- host2: a FRESH host/DI-container on the SAME database, exactly as before. Under
+        // ADR-0035 it must NOT resume anything: Dispatch ran with persistSate:false, so there is no
+        // persisted instance for a poll loop to find. That is the trade this ADR makes deliberately --
+        // no stale resumption outside the per-entity lock, at the cost of no self-healing. ---
         using var provider2 = BuildHost(
             backend, json, binder, s => s.AddSingleton<IActivityLauncher, ScriptedActivityLauncher>());
 
@@ -422,30 +441,29 @@ public abstract class TransitionCrashRecoveryTests
         host2.Start();
         try
         {
-            // Park the observer FIRST, before host2's poll loop has any chance to resume the stalled
-            // instance and publish.
             var observerId = await host2.StartWorkflow("activity-launch-observer", new JObject());
 
-            // The activity is launched exactly once on recovery -- observed via the scripted
-            // launcher's published outcome landing on the parked observer, not an internal counter.
-            var observed = await Poll.UntilComplete(persistence2, observerId, TestTimeouts.ToFinish(TimeSpan.FromSeconds(20)));
-            observed.Status.Should().Be(WorkflowStatus.Complete);
-            ((JObject)observed.Data)["observed"]!["activityId"]!.Value<string>().Should().Be("build-wf");
+            // A NEGATIVE assertion, so this window is deliberately NOT scaled by
+            // SHOKUNIN_TEST_TIMEOUT_SCALE. Widening it would not make the test more reliable on a slow
+            // runner; it would change what the test proves. See TestTimeouts' remarks.
+            await Task.Delay(TimeSpan.FromSeconds(3));
 
-            // The entity is in the target state EXACTLY ONCE: seq advanced by exactly one hop, ONE
-            // log entry for the hop -- no double-apply from ApplyTransitionStep re-running under the
-            // NEW dispatcher path, no lost log entry.
+            var observer = await persistence2.GetWorkflowInstance(observerId);
+            observer.Status.Should().NotBe(
+                WorkflowStatus.Complete,
+                "no activity may be launched on recovery: the transition ran with persistSate:false, "
+                + "so no instance was persisted and nothing exists for the poll loop to resume");
+
+            // And nothing re-applied the transition either -- the entity is exactly where the crash
+            // left it, seq advanced by exactly one hop with one log entry, mark still set.
             using var pollScope = provider2.CreateScope();
             var store = pollScope.ServiceProvider.GetRequiredService<IEntityStore>();
-            var loaded = store.Load("f1");
-            var log = store.Log("f1");
+            var loaded = store.Load("f1")!;
 
-            loaded.Should().NotBeNull();
-            loaded!.State.Should().Be("build");
-            loaded.Status.Should().Be(EntityStatus.InProgress);
-            loaded.Seq.Should().Be(1);
-
-            log.Should().ContainSingle(r =>
+            loaded.State.Should().Be("build");
+            loaded.Seq.Should().Be(1, "nothing may re-apply the transition");
+            loaded.PendingEnterSeq.Should().Be(1, "and nothing clears the mark except a completed entry");
+            store.Log("f1").Should().ContainSingle(r =>
                 r.From == "plan" && r.Event == "prd.approved" && r.To == "build" && r.By == "user:pm");
         }
         finally
