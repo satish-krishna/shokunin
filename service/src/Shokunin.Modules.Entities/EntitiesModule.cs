@@ -32,8 +32,8 @@ namespace Shokunin.Modules.Entities;
 /// module, Shokunin.Modules.Workflows, because all three hang off workflow-core's own host start and
 /// stop, which that module's IHostedService owns. So a host composed without the Workflows module
 /// registers the statechart services and never starts them: no transition workflow in the registry, no
-/// activity outcome routed back, no sweep. Recorded in ROADMAP.md as a structural wrinkle for a later
-/// slice; see HostComposition.AddStatechartRuntime for the same note at the registration site.
+/// activity outcome routed back, no sweep. Tracked as GitHub issue #54; see
+/// HostComposition.AddStatechartRuntime for the same note at the registration site.
 /// </para>
 /// </remarks>
 internal sealed class EntitiesModule : IModule

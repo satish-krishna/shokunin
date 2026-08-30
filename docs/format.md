@@ -1,6 +1,6 @@
 # Shokunin Workflow Definition Format (v1)
 
-The v1 JSON workflow-definition format for `Shokunin.Workflows` and how the custom loader maps it to a workflow-core `WorkflowDefinition`. The load-bearing decisions behind it are in `docs/adr/`; the forward plan (control structures, saga blocks, and the rest) is in `ROADMAP.md`.
+The v1 JSON workflow-definition format for `Shokunin.Workflows` and how the custom loader maps it to a workflow-core `WorkflowDefinition`. The load-bearing decisions behind it are in `docs/adr/`, and the facts any design must satisfy are in `docs/system-constraints.md`.
 
 ## 1. Goal
 
@@ -10,11 +10,11 @@ A schema-driven JSON workflow format on unmodified workflow-core 3.14.0, with a 
 
 In v1: the JSON format (workflow envelope + leaf steps + branching + error-handling behaviors), the loader mapping to `WorkflowDefinition` with delegate Inputs and native `Outcomes` routing, load-time validation, and a runtime unmatched-outcome policy. The consuming project overrode `System.Linq.Dynamic.Core` to 1.6.0 to kill CVE-2024-51417 while `WorkflowCore.DSL` was still in the solution — see ADR-0004; both the DSL package and that override have since been removed.
 
-Out of v1 (committed follow-ons, tracked in `ROADMAP.md`): multi-step saga/compensation blocks. The control structures (`If`/`While`/`ForEach`/`Parallel`) and the timer primitives (`delay`/`recur`/`schedule`) once deferred here have since landed on the loader, and `WorkflowCore.DSL` has been deleted from the solution entirely — one expression model, no DSL. Event-triggered workflows, lifecycle expansion, and YAML are also out.
+Out of v1: multi-step saga/compensation blocks. The control structures (`If`/`While`/`ForEach`/`Parallel`) and the timer primitives (`delay`/`recur`/`schedule`) once deferred here have since landed on the loader, and `WorkflowCore.DSL` has been deleted from the solution entirely — one expression model, no DSL. Event-triggered workflows, lifecycle expansion, and YAML are also out.
 
 ## 3. Coexistence (removed)
 
-This section described the v1-era coexist-separate bridge — a given workflow authored in *either* the schema-binding format *or* the `WorkflowCore.DSL` format, never mixed, both registered with the same `IWorkflowHost`. It no longer applies: `WorkflowCore.DSL` has been deleted, so the custom loader is now the only path from a JSON workflow definition to a `WorkflowDefinition` (see §2 and `ROADMAP.md`).
+This section described the v1-era coexist-separate bridge — a given workflow authored in *either* the schema-binding format *or* the `WorkflowCore.DSL` format, never mixed, both registered with the same `IWorkflowHost`. It no longer applies: `WorkflowCore.DSL` has been deleted, so the custom loader is now the only path from a JSON workflow definition to a `WorkflowDefinition` (see §2).
 
 ## 4. The v1 format
 
@@ -79,7 +79,7 @@ At load, the loader fails with a diagnostic (naming the workflow/step) when:
 - any `next`/`outcomes`/`default`/`compensateWith` target names a step id that does not exist;
 - **branch exhaustiveness:** when a branching step's `outcomeFrom` targets a string-serialized enum in its output schema, every `outcomes` key must be a valid enum value and every enum value must be handled (or a `default` present) — `switch`-style exhaustiveness without routing in code, the payoff of step-owned schemas.
 
-Path-vs-schema compatibility is only partial in v1: `outputPath` syntax is validated, but full `inputPath`-vs-schema compatibility is a committed follow-on (no tractable path-into-schema API yet — see `ROADMAP.md`).
+Path-vs-schema compatibility is only partial in v1: `outputPath` syntax is validated, but full `inputPath`-vs-schema compatibility is not implemented: there is no tractable path-into-schema API yet.
 
 ## 7. Runtime policy — unmatched outcome
 

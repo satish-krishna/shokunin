@@ -171,5 +171,4 @@ The realm also carries an organization named `acme`. Nothing consumes it yet —
 - `docs/adr/0021-persistence-provider-adapters-one-store.md` and `docs/adr/0032-statechart-runtime-hosting.md` — why the provider is a composition-root choice with no runtime switch.
 - `docs/adr/0029-provider-owned-schema.md` — `ISchemaInitializer`, and why `EnsureCreated()` is gone.
 - `docs/adr/0027-request-pipeline.md` — the endpoint contract, and `SK0009`'s default-deny rule.
-- `docs/superpowers/specs/2026-08-27-auth-slice-5-design.md` — the authentication and tenancy design these containers serve.
 - `NOTES.md` — the host wiring contract.

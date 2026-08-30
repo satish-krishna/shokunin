@@ -66,11 +66,11 @@ Bodies are **leaf-only and side-effect-only in v1**: no `outputPath` (the loader
 
 ## DSL removal
 
-`WorkflowCore.DSL` has been removed from the solution entirely — no package reference, no coexisting bridge, and the 1.6.0 `System.Linq.Dynamic.Core` override it required is gone too. The custom loader now covers leaf routing, branching, error handling, `foreach`, `if`, `while`, `parallel`, and the timer primitives (`delay`/`recur`/`schedule`) — see above and `ROADMAP.md` for what shipped and when.
+`WorkflowCore.DSL` has been removed from the solution entirely — no package reference, no coexisting bridge, and the 1.6.0 `System.Linq.Dynamic.Core` override it required is gone too. The custom loader now covers leaf routing, branching, error handling, `foreach`, `if`, `while`, `parallel`, and the timer primitives (`delay`/`recur`/`schedule`) — see above.
 
 ## Committed follow-ons (not in v1)
 
-- ~~**Remaining control structures** (`if` / `while` / `parallel`)~~ — done: reimplemented on the JSONPath/JMESPath binding model, and `WorkflowCore.DSL` is now deleted from the solution (one expression model, no dynamic-LINQ binder to drag back in). See `ROADMAP.md`.
+- ~~**Remaining control structures** (`if` / `while` / `parallel`)~~ — done: reimplemented on the JSONPath/JMESPath binding model, and `WorkflowCore.DSL` is now deleted from the solution (one expression model, no dynamic-LINQ binder to drag back in).
 - **Saga / compensation blocks** (multi-step) — v1 supports a single `compensateWith` step only.
 - **Full path-vs-schema compatibility** — v1 validates `outputPath` syntax only and does not validate `inputPath` at all (no tractable path-into-schema API yet); the check is partial and documented as such.
 - **Numeric-enum routing** — v1 requires string-serialized routing enums (`StringEnumConverter`) and rejects numeric-serialized routing enums at load; reconciling numeric enums is deferred.

@@ -204,8 +204,8 @@ public static class HostComposition
     /// Workflows module gets every service below registered and none of them started. No transition
     /// workflow is registered, no activity outcome is routed back, no sweep runs -- a fully wired,
     /// fully inert statechart runtime. Resolving that (an IHostedService owned alongside these
-    /// registrations, ordered after workflow-core's host start) is recorded in ROADMAP.md as a known
-    /// structural wrinkle for a later slice, not fixed here.
+    /// registrations, ordered after workflow-core's host start) is tracked as GitHub issue #54, not fixed
+    /// here.
     /// </para>
     /// <para>
     /// ApplyTransitionStep and EnterStateStep are registered explicitly and deliberately.
