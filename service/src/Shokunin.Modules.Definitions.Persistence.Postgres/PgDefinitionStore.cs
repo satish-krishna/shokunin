@@ -118,7 +118,7 @@ public sealed class PgDefinitionStore(DefinitionsDbContext db, ILogger<PgDefinit
 
         // Latest version per id, computed in the database. DISTINCT ON has no LINQ shape on EF Core 8,
         // but a group-max join does translate -- to ONE statement with the GROUP BY, the ordering and
-        // the limit all pushed down (see docs/superpowers/plans/reports/2026-08-25-ef8-group-max-probe.md
+        // the limit all pushed down (measured against EF Core 8 during the query-surface slice
         // for the generated SQL). Raw SQL was the alternative and was rejected: it is invisible to
         // EfModelDriftGate and to every compile-time check in this repository.
         //

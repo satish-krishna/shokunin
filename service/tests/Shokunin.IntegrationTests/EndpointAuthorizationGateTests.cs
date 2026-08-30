@@ -11,7 +11,7 @@ using Xunit;
 namespace Shokunin.IntegrationTests;
 
 /// <summary>
-/// The spec's second gate (docs/superpowers/specs/2026-08-27-auth-slice-5-design.md): "every endpoint
+/// The spec's second gate (ADR-0027 and the SK0009 analyzer.md): "every endpoint
 /// requires authorization, asserted by a test that enumerates registered endpoints, independent of
 /// the analyzer -- a rule and a test that agree are worth more than either alone, and the test catches
 /// an analyzer that is wrong rather than merely absent." SK0009 (EndpointAuthorizationAnalyzer) proves

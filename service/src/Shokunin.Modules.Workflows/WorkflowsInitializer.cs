@@ -79,7 +79,7 @@ internal sealed class WorkflowsInitializer(
         // service registered and none of them started -- no transition workflow in the registry, no
         // activity outcome routed back, no sweep. Registered and fully inert. Moving these three acts
         // to an IHostedService owned alongside the registrations, ordered after workflow-core's host
-        // start, is recorded in ROADMAP.md as a known structural wrinkle for a later slice.
+        // start, is tracked as GitHub issue #54.
         //
         // Hand-built, so they get none of the loader's ValidateStepConstructible protection: an
         // unregistered DI-dependent step here stalls the instance forever instead of throwing.

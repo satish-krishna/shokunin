@@ -62,7 +62,7 @@ public class OpenApiDocumentTests(KeycloakFixture keycloak) : IAsyncLifetime
     /// else in the suite proved this: codegen-drift catches a CHANGE to the committed openapi.json, but
     /// not an initial mismatch between what Configure() declares and what SendResultAsync actually
     /// sends -- which is how CreateEntityEndpoint shipped documented as 200 while returning 201, still
-    /// live in the committed client until this fact caught it (see ROADMAP's Slice 3 write-up).
+    /// live in the committed client until this fact caught it.
     /// </summary>
     private static async Task<HashSet<string>> DeclaredSuccessStatuses(
         HttpClient client, string path, string method)

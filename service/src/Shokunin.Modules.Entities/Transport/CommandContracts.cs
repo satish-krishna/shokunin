@@ -53,7 +53,7 @@ public sealed class CommandResponse
     };
 
     /// <summary>
-    /// The wire vocabulary is snake_case and frozen (ROADMAP, Slice 3): pending, applied,
+    /// The wire vocabulary is snake_case and frozen: pending, applied,
     /// dropped_unhandled, dropped_stale, error -- five values, even though CommandStatus itself has
     /// six members. InFlight maps to "pending": it means a caller has claimed exclusive ownership of
     /// dispatching this command, which is an internal arbitration detail (see
