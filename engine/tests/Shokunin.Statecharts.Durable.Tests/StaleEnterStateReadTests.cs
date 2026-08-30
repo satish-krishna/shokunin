@@ -308,6 +308,7 @@ public class StaleEnterStateReadTests : IClassFixture<PostgresFixture>
         public void Save(EntityInstance entity) => inner.Save(entity);
         public void AppendLog(TransitionRecord record) => inner.AppendLog(record);
         public void SaveWithLog(EntityInstance entity, TransitionRecord record) => inner.SaveWithLog(entity, record);
+        public void ClearPendingEnter(string id, long seq) => inner.ClearPendingEnter(id, seq);
         public System.Collections.Generic.IReadOnlyList<TransitionRecord> Log(string id) => inner.Log(id);
     }
 

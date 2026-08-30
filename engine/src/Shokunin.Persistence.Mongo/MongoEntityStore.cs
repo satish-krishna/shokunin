@@ -76,6 +76,26 @@ public sealed class MongoEntityStore : IEntityStore
         }
     }
 
+    /// <summary>
+    /// ONE conditional update that deliberately leaves Seq untouched -- see
+    /// <see cref="IEntityStore.ClearPendingEnter"/> for why advancing it here would invalidate the
+    /// escalation timer the caller just armed. The filter carries the seq predicate on the MARK (not
+    /// on the entity's own Seq), so a mark belonging to a transition that overtook this one is left
+    /// alone and a second call matches nothing.
+    /// </summary>
+    public void ClearPendingEnter(string id, long seq)
+    {
+        var filter = Builders<EntityDocument>.Filter.And(
+            Builders<EntityDocument>.Filter.Eq(e => e.EntityId, id),
+            Builders<EntityDocument>.Filter.Eq(e => e.PendingEnterSeq, seq));
+
+        var update = Builders<EntityDocument>.Update
+            .Set(e => e.PendingEnterSeq, null)
+            .Set(e => e.PendingEnterSince, null);
+
+        _entities.UpdateOne(filter, update);
+    }
+
     public void AppendLog(TransitionRecord record) => _log.InsertOne(ToDocument(record));
 
     /// <summary>
@@ -150,6 +170,8 @@ public sealed class MongoEntityStore : IEntityStore
         Data = e.Data,
         Seq = seq,
         ClosedAt = e.ClosedAt,
+        PendingEnterSeq = e.PendingEnterSeq,
+        PendingEnterSince = e.PendingEnterSince,
         CreatedUtc = e.CreatedUtc
     };
 
@@ -164,6 +186,8 @@ public sealed class MongoEntityStore : IEntityStore
         Data = d.Data,
         Seq = d.Seq,
         ClosedAt = d.ClosedAt,
+        PendingEnterSeq = d.PendingEnterSeq,
+        PendingEnterSince = d.PendingEnterSince,
         CreatedUtc = d.CreatedUtc
     };
 

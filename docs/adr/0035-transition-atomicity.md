@@ -46,6 +46,20 @@ The mark is on the entity because the entity is the only thing that outlives the
 
 It also makes the failure queryable. An entity whose transition mark is uncleared is found by an ordinary entity query — no reconciler comparing two stores, no scan of workflow instances. That query is the operator surface the manual-retry policy needs, and without it the policy is an intention rather than a mechanism.
 
+### The mark is a seq and a timestamp, and clearing it needs a port method that does not advance seq
+
+The mark is two members on the entity: `PendingEnterSeq` (the `seq` the incomplete transition produced) and `PendingEnterSince` (when it was written). Both are set together by `ApplyTransitionStep` and cleared together by `EnterStateStep`.
+
+**A seq rather than a boolean**, because it names *which* transition is incomplete. That is what lets the clear be conditional — `EnterStateStep` clears only the mark it is responsible for, so a clear cannot erase a mark belonging to a transition that overtook it.
+
+**A timestamp, because the mark is legitimately set on a healthy in-flight transition.** Between `ApplyTransitionStep`'s write and `EnterStateStep`'s clear the mark is present and nothing is wrong. Without an age filter every operator query would report every in-flight transition as broken, which makes the surface useless exactly in proportion to how busy the system is. The query is `PendingEnterSeq IS NOT NULL AND PendingEnterSince < now - threshold`, and both members are on the row so it is an indexed scan rather than a join.
+
+**Clearing needs a new port method**, `IEntityStore.ClearPendingEnter(id, seq)`, and this is the part the first draft of this ADR missed. Every existing write path advances `seq` — `Save` and `SaveWithLog` both issue `SetProperty(e => e.Seq, entity.Seq + 1)` on every provider. Clearing the mark through either would advance `seq` a second time for one transition, which makes the entity look as though it transitioned again, feeds a bogus `seq` to the epoch gate on every later event, and — worst — **invalidates the escalation timer that same step just armed**, since that timer carries `armedSeq = postWriteSeq` and would be gated out as stale the moment it fired.
+
+So the non-advance is a correctness requirement, not an optimization, and it is stated explicitly in the port rather than left as a property some implementation might quietly not have. The method is conditional on the seq it is given and is a no-op when the mark does not match, which is what makes it safe to call twice.
+
+**Rejected: an append-only completion record in the transition log.** `AppendLog` already exists and already does not advance `seq`, so this needs no port change and no migration — genuinely cheaper today. Rejected because it makes the permanent thing expensive: "which transitions are incomplete" becomes an anti-join over a table that only grows, and an anti-join cannot be age-filtered cheaply, so the in-flight false positives above have no good answer. It also encodes a correctness invariant as an *absence* in a log rather than a fact on the row.
+
 ### `EnterStateStep` must be idempotent, and that is now a requirement rather than a carry-forward
 
 Clearing the mark is a second write, so there is a window where the activity has launched and the mark is still set. An operator retry in that window relaunches. The design therefore depends on `EnterStateStep` being idempotent — ADR-0022 carry-forward (a)'s still-open idempotency half.
@@ -66,7 +80,9 @@ The split stops being a recovery mechanism. `EnterStateStep` remains a separate 
 
 **Issue #35 closes structurally** rather than by careful handling. Issue #26 is **not** claimed to be closed by this: its observed failure is a lock disappearing two seconds into a thirty-second deadline, which this decision does not explain. The at-park instrumentation added for it stays.
 
-**Three implementation slices follow, in order:** `persistSate: false` with the dispatcher terminating any run that does not complete; the entity-side transition mark with the operator query that reads it; and `EnterStateStep` idempotency. The first is not safe to ship before the third, because it removes the recovery that currently papers over a re-launch — so the slices land together or the mark is not honored by a retry surface until idempotency exists.
+**Three implementation slices follow:** `persistSate: false` with the dispatcher rejecting any run that does not complete; the entity-side transition mark; and then the operator query plus `EnterStateStep` idempotency.
+
+**The ordering constraint is the opposite of what it first appears, and implementation corrected an earlier draft of this paragraph.** It is tempting to say the first slice must wait for idempotency, on the grounds that it removes a recovery that papers over a re-launch. That reasoning is backwards. Today, `persistSate: true` means recovery re-runs `EnterStateStep` and can double-launch through carry-forward (a)'s still-open idempotency half — the hazard is live right now. Turning persistence off means nothing re-runs that step at all: there is no automatic recovery, and no retry surface yet exists to invoke one. So the first two slices strictly REDUCE the idempotency exposure and are safe to ship on their own. Idempotency becomes a hard prerequisite for the operator retry surface, because that surface is the first thing that will ever re-run `EnterStateStep` deliberately — and it must not ship before idempotency does.
 
 ## Alternatives considered
 

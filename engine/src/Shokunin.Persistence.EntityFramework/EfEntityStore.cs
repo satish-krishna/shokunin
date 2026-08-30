@@ -82,7 +82,9 @@ public sealed class EfEntityStore(StatechartDbContext db, IUniqueViolationClassi
                 .SetProperty(e => e.Status, entity.Status)
                 .SetProperty(e => e.Data, entity.Data)
                 .SetProperty(e => e.Seq, entity.Seq + 1)
-                .SetProperty(e => e.ClosedAt, entity.ClosedAt));
+                .SetProperty(e => e.ClosedAt, entity.ClosedAt)
+                .SetProperty(e => e.PendingEnterSeq, entity.PendingEnterSeq)
+                .SetProperty(e => e.PendingEnterSince, entity.PendingEnterSince));
 
         if (rows == 0)
         {
@@ -99,6 +101,21 @@ public sealed class EfEntityStore(StatechartDbContext db, IUniqueViolationClassi
         throw new ConcurrencyException(exists
             ? $"Stale write to '{id}': expected seq {expectedSeq}, but the stored seq has moved on."
             : $"Entity '{id}' does not exist.");
+    }
+
+    /// <summary>
+    /// ONE conditional UPDATE that deliberately does NOT touch Seq -- see
+    /// <see cref="IEntityStore.ClearPendingEnter"/> for why advancing it here would invalidate the
+    /// escalation timer the caller just armed. The WHERE clause carries the seq predicate, so a mark
+    /// belonging to a transition that overtook this one is left alone and a second call is a no-op.
+    /// </summary>
+    public void ClearPendingEnter(string id, long seq)
+    {
+        db.Entities
+            .Where(e => e.Id == id && e.PendingEnterSeq == seq)
+            .ExecuteUpdate(s => s
+                .SetProperty(e => e.PendingEnterSeq, (long?)null)
+                .SetProperty(e => e.PendingEnterSince, (DateTimeOffset?)null));
     }
 
     public void AppendLog(TransitionRecord record)
@@ -145,7 +162,9 @@ public sealed class EfEntityStore(StatechartDbContext db, IUniqueViolationClassi
                 .SetProperty(e => e.Status, entity.Status)
                 .SetProperty(e => e.Data, entity.Data)
                 .SetProperty(e => e.Seq, entity.Seq + 1)
-                .SetProperty(e => e.ClosedAt, entity.ClosedAt));
+                .SetProperty(e => e.ClosedAt, entity.ClosedAt)
+                .SetProperty(e => e.PendingEnterSeq, entity.PendingEnterSeq)
+                .SetProperty(e => e.PendingEnterSince, entity.PendingEnterSince));
 
         if (rows == 0)
         {
@@ -181,6 +200,8 @@ public sealed class EfEntityStore(StatechartDbContext db, IUniqueViolationClassi
         Data = r.Data,
         Seq = r.Seq,
         ClosedAt = r.ClosedAt,
+        PendingEnterSeq = r.PendingEnterSeq,
+        PendingEnterSince = r.PendingEnterSince,
         CreatedUtc = r.CreatedUtc
     };
 
@@ -195,6 +216,8 @@ public sealed class EfEntityStore(StatechartDbContext db, IUniqueViolationClassi
         Data = e.Data,
         Seq = e.Seq,
         ClosedAt = e.ClosedAt,
+        PendingEnterSeq = e.PendingEnterSeq,
+        PendingEnterSince = e.PendingEnterSince,
         CreatedUtc = e.CreatedUtc
     };
 }
