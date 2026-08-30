@@ -191,7 +191,22 @@ public abstract class ConcurrentEventsSerializeTests
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
     }
 
+    // Quarantined by GitHub issue #50: the two-party barrier intermittently fails to rendezvous on
+    // CI, so only one instance reaches Load and no race is forced. Seen on both providers. The
+    // blocking CI job excludes this trait and the non-blocking flaky-quarantine job runs it, so the
+    // sample keeps growing without a known intermittent gating unrelated work. Delete this trait
+    // when #50 closes.
+    //
+    // The failing assertion is the test's own GUARD, not the property under test -- it is correctly
+    // refusing to report a pass it did not earn. Do NOT "fix" this by widening the barrier timeout
+    // until the cause is known: that would turn a guard which currently refuses a fake pass into one
+    // that silently allows it, which is the exact failure mode this suite is written against.
+    //
+    // Cost of the quarantine, stated squarely: this fact is the direct proof of the seq-fence
+    // no-lost-update property, so while it is quarantined nothing in the blocking job proves that
+    // fence serializes two concurrent valid events.
     [Fact]
+    [Trait("Stability", "Flaky")]
     public async Task Two_concurrent_valid_events_on_one_entity_serialize_via_the_seq_fence_no_lost_update()
     {
         var backend = NewBackend();
