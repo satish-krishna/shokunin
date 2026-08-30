@@ -180,7 +180,23 @@ public abstract class TransitionCrashRecoveryTests
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
     }
 
+    // Quarantined by GitHub issue #52: host2's recovery intermittently has not finished when the wait
+    // expires -- the parked observer is still Runnable rather than Complete. Seen twice on the Mongo
+    // derivation, including on a branch containing no engine changes at all, so it is not ADR-0035's
+    // persistSate:false work. The blocking CI job excludes this trait and the non-blocking
+    // flaky-quarantine job runs it. Delete this trait when #52 closes.
+    //
+    // Do NOT simply raise the wait. Recovery here is a long chain -- host2 boots, its poll loop finds
+    // the stalled instance, re-runs EnterStateStep, the scripted launcher publishes, and a separate
+    // observer workflow completes -- so a too-small deadline is a plausible cause, but so is a
+    // recovery path that genuinely stalls. Measure how long a PASSING run takes before touching the
+    // number, or a broken recovery gets a green light.
+    //
+    // Cost of the quarantine: this is the direct proof that workflow-core recovers a stalled
+    // split-step instance without double-applying or dropping the activity. Nothing in the blocking
+    // job proves that while this is out.
     [Fact]
+    [Trait("Stability", "Flaky")]
     public async Task Transition_recovers_without_double_apply_or_dropped_activity_after_a_host_restart_mid_transition()
     {
         var backend = NewBackend();
