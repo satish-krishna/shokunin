@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "layout": "single-repo",
+  "systems": {
+    "shokunin": {
+      "apps": {
+        "engine": "engine",
+        "service": "service",
+        "tools": "tools"
+      }
+    }
+  }
+}
