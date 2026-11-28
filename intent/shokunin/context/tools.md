@@ -2,7 +2,7 @@
 {
   "repo": "tools",
   "system": "shokunin",
-  "source_commit": "67eadc62c01d329f59b7a9996890a5392669adf0",
+  "source_commit": "87aed51effc068474fe5c93b3887835648f46eb7",
   "built": "2026-11-28",
   "built_by": "SatishKrishna Pilla"
 }
