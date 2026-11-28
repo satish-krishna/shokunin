@@ -1,6 +1,7 @@
 {
   "version": 1,
   "layout": "single-repo",
+  "build": { "testTimeoutSeconds": 900 },
   "systems": {
     "shokunin": {
       "apps": {
