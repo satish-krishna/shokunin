@@ -44,19 +44,49 @@ public abstract class EscalationCancelOnExitTests
     // so the walk reaches "deploy" without the test scripting every intermediate hop. deploy-wf's own
     // launch is left alone -- the TEST dispatches deploy.succeeded itself, on its own schedule, to
     // play the "decision wins" side of the race deliberately, the same way EscalationRaceTests does.
+    //
+    // BuildDispatch completes with the build.succeeded dispatch's outcome (or its exception). That
+    // dispatch is the one that ENTERS deploy, and it only reports Transitioned once its sync run is
+    // Complete -- i.e. once EnterStateStep, and therefore the arming, has finished. It is the
+    // test's synchronization point for the arming, not the entity's state.
+    //
+    // deploy-wf's launch holds for 500ms. It runs inside EnterStateStep after the entity commit
+    // and before the arming, so it deliberately widens the window between "entity reads deploy" and
+    // "pair is armed" that this test used to race into (#45). Per TestTimeouts.cs this is a window
+    // widener inside the scenario, not a completion wait: it does NOT scale, and it must stay far
+    // below the dispatcher's fixed 30s sync-run timeout or the run would come back Runnable and the
+    // dispatch would report Error instead of exercising the window.
     private sealed class AutoBuildLauncher : IActivityLauncher
     {
         private readonly IStatechartDispatcher _dispatcher;
+        private readonly TaskCompletionSource<DispatchOutcome> _buildDispatch =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public AutoBuildLauncher(IStatechartDispatcher dispatcher) => _dispatcher = dispatcher;
 
-        public Task Launch(string activityId, EntityInstance entity)
+        public Task<DispatchOutcome> BuildDispatch => _buildDispatch.Task;
+
+        public async Task Launch(string activityId, EntityInstance entity)
         {
             if (activityId == "build-wf")
             {
-                _ = Task.Run(() => _dispatcher.Dispatch(entity.Id, new StateEvent("build.succeeded")));
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        _buildDispatch.TrySetResult(
+                            await _dispatcher.Dispatch(entity.Id, new StateEvent("build.succeeded")));
+                    }
+                    catch (Exception ex)
+                    {
+                        _buildDispatch.TrySetException(ex);
+                    }
+                });
             }
-            return Task.CompletedTask;
+            else if (activityId == "deploy-wf")
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(500));
+            }
         }
     }
 
@@ -86,22 +116,14 @@ public abstract class EscalationCancelOnExitTests
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
     }
 
-    // Quarantined by GitHub issue #45: the bridge is intermittently not findable by reference when
-    // this test looks for it, roughly one local run in three, failing in under half a second. The
-    // blocking CI job excludes this trait and the non-blocking flaky-quarantine job runs it, so the
-    // sample keeps growing without a known intermittent gating unrelated work. Delete this trait
-    // when #45 closes.
-    //
-    // The trait sits on the SHARED base method, so it quarantines the Mongo derivation as well as
-    // the Postgres one that was observed failing. That coverage cost is deliberate and unavoidable
-    // without restructuring the contract-test shape -- recorded here so the next reader does not
-    // mistake it for an oversight.
-    //
-    // Do NOT "fix" this by adding a poll before the assertion until the cause is known. The leading
-    // hypothesis is a read-visibility race, but it is equally consistent with the arming genuinely
-    // not happening, and a wait would turn the second case permanently green.
+    // Issue #45 (once quarantined as an intermittent): the transition that enters deploy commits the
+    // entity's state in one workflow-core iteration (ApplyTransitionStep) and arms the pair in the
+    // next (EnterStateStep), so the entity reading "deploy" does not mean the arming has finished.
+    // The test waits for the dispatch that entered deploy to report Transitioned, which is only true
+    // once EnterStateStep completed, and then looks the bridge and timer up exactly once. No poll:
+    // after a completed dispatch the pair must already exist, so a single lookup keeps "armed
+    // late" and "never armed" both failing here instead of being waited past.
     [Fact]
-    [Trait("Stability", "Flaky")]
     public async Task Decision_before_deadline_terminates_the_leaving_states_armed_timer_and_bridge()
     {
         var backend = NewBackend();
@@ -119,9 +141,11 @@ public abstract class EscalationCancelOnExitTests
             json, "deploy", TestTimeouts.ToFinish(TimeSpan.FromSeconds(20)).ToString("c"));
         var binder = new BinderRegistry().Resolve("jmespath");
 
+        // Captured from the factory so the test holds the very instance the host resolves.
+        AutoBuildLauncher? launcher = null;
         using var provider = BuildHost(
             backend, json, binder,
-            sp => new AutoBuildLauncher(sp.GetRequiredService<IStatechartDispatcher>()));
+            sp => launcher = new AutoBuildLauncher(sp.GetRequiredService<IStatechartDispatcher>()));
 
         await backend.InitializeSchema(provider);
 
@@ -144,6 +168,15 @@ public abstract class EscalationCancelOnExitTests
             var deployed = await PollUntilState(provider, "f1", "deploy", TestTimeouts.ToFinish(TimeSpan.FromSeconds(10)));
             deployed.Should().NotBeNull();
             var correlationKey = EscalationTimerWorkflow.CorrelationKey("f1", deployed!.Seq);
+
+            // The entity reading "deploy" only proves ApplyTransitionStep committed; the arming
+            // happens in the NEXT workflow-core iteration. Wait for the dispatch that entered deploy
+            // to finish instead. The bound is a completion wait, so it scales (TestTimeouts.ToFinish).
+            launcher.Should().NotBeNull("the host must have resolved the AutoBuildLauncher by now");
+            var buildOutcome = await launcher!.BuildDispatch.WaitAsync(TestTimeouts.ToFinish(TimeSpan.FromSeconds(10)));
+            buildOutcome.Should().Be(
+                DispatchOutcome.Transitioned,
+                "the build.succeeded dispatch that entered deploy must finish its sync run, arming included");
 
             // RED-first evidence: the pair really is armed and parked right after entry.
             (await FindByReference(host, EscalationBridgeWorkflow.Id, correlationKey))

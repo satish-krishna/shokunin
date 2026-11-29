@@ -94,12 +94,12 @@ jobs:
       # launches one vstest invocation per test project via MSBuild's own parallelism, and the
       # engine's Mongo-backed tests contend with the service's Testcontainers-backed integration
       # tests. Reproduced as 1 failure in 18 solution-wide runs. See CLAUDE.md.
-      # The filter excludes tests traited Stability=Flaky. Today that is six test CASES from four
-      # declarations across three open issues: #26 (both StaleEnterStateReadTests cases -- the
+      # The filter excludes tests traited Stability=Flaky. Today that is four test CASES from three
+      # declarations across two open issues: #26 (both StaleEnterStateReadTests cases -- the
       # control test and, since it is a real race rather than an unreliable test, the
-      # per-entity-lock regression test itself), #44 (the definition cursor) and #45 (the escalation
-      # bridge arming). #44 and #45 are traited on a SHARED contract-test base, so each quarantines
-      # its Postgres AND Mongo derivation even though only one provider was observed failing. They are NOT skipped:
+      # per-entity-lock regression test itself) and #44 (the definition cursor). #44 is traited on a
+      # SHARED contract-test base, so it quarantines its Postgres AND Mongo derivation even though
+      # only one provider was observed failing. They are NOT skipped:
       # the flaky-quarantine job below runs exactly that set, so the evidence keeps accruing while a
       # known intermittent stops blocking unrelated merges. A quarantined test that no job runs is a
       # deleted test with extra steps, and this repository does not get to pretend otherwise.
