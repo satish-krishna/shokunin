@@ -3,9 +3,9 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Converters;
-using Newtonsoft.Json.Linq;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Text.Json.Nodes;
 using Shokunin.Workflows.Binding;
 using Shokunin.Workflows.ErrorHandling;
 using Shokunin.Workflows.Loading;
@@ -41,7 +41,7 @@ public class ValidationTests : IClassFixture<MongoFixture>
 
     public record DecisionInput(string OrderId);
 
-    [JsonConverter(typeof(StringEnumConverter))]
+    
     public enum Decision
     {
         Approve,
@@ -59,23 +59,33 @@ public class ValidationTests : IClassFixture<MongoFixture>
         }
     }
 
-    // A second TOutput whose routing enum is NOT attributed -- Newtonsoft's default serializer emits
-    // it numerically (mirrors StepSchemaTests' NumericDecisionStep). Proves the "false" branch
-    // (reject a numeric-serialized routing enum) actually fires from the loader, not just from
-    // StepSchema in isolation.
-    public enum UnattributedDecision
+    // A second TOutput whose routing enum is explicitly overridden to numeric serialization via a
+    // property-level converter (mirrors StepSchemaTests' NumericDecisionStep). Proves the "false"
+    // branch (reject a numeric-serialized routing enum) actually fires from the loader, not just
+    // from StepSchema in isolation.
+    private sealed class NumericEnumConverter : JsonConverter<ExplicitNumericDecision>
+    {
+        public override ExplicitNumericDecision Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+            (ExplicitNumericDecision)reader.GetInt32();
+
+        public override void Write(Utf8JsonWriter writer, ExplicitNumericDecision value, JsonSerializerOptions options) =>
+            writer.WriteNumberValue((int)value);
+    }
+
+    public enum ExplicitNumericDecision
     {
         Approve,
         Reject,
     }
 
-    public record NumericDecisionOutput(UnattributedDecision Decision);
+    public record NumericDecisionOutput(
+        [property: JsonConverter(typeof(NumericEnumConverter))] ExplicitNumericDecision Decision);
 
     public class NumericDecideStep : SchemaStep<DecisionInput, NumericDecisionOutput>
     {
         protected override Task<NumericDecisionOutput> Execute(DecisionInput input, IStepExecutionContext ctx)
         {
-            return Task.FromResult(new NumericDecisionOutput(UnattributedDecision.Approve));
+            return Task.FromResult(new NumericDecisionOutput(ExplicitNumericDecision.Approve));
         }
     }
 
@@ -273,8 +283,8 @@ public class ValidationTests : IClassFixture<MongoFixture>
             {
               "id": "a",
               "stepType": "decide",
-              "outcomes": { "Approve": "b", "NotAValidDecision": "c" },
-              "outcomeFrom": "$.Decision"
+              "outcomes": { "approve": "b", "NotAValidDecision": "c" },
+              "outcomeFrom": "$.decision"
             },
             { "id": "b", "stepType": "mark" },
             { "id": "c", "stepType": "mark" }
@@ -301,8 +311,8 @@ public class ValidationTests : IClassFixture<MongoFixture>
             {
               "id": "a",
               "stepType": "decide",
-              "outcomes": { "Approve": "b" },
-              "outcomeFrom": "$.Decision"
+              "outcomes": { "approve": "b" },
+              "outcomeFrom": "$.decision"
             },
             { "id": "b", "stepType": "mark" }
           ]
@@ -314,7 +324,7 @@ public class ValidationTests : IClassFixture<MongoFixture>
         var act = () => loader.Load(json);
 
         act.Should().Throw<InvalidOperationException>()
-            .WithMessage("*step 'a'*'Reject'*no 'default'*");
+            .WithMessage("*step 'a'*'reject'*no 'default'*");
     }
 
     [Fact]
@@ -328,8 +338,8 @@ public class ValidationTests : IClassFixture<MongoFixture>
             {
               "id": "a",
               "stepType": "numeric-decide",
-              "outcomes": { "Approve": "b", "Reject": "c" },
-              "outcomeFrom": "$.Decision"
+              "outcomes": { "approve": "b", "reject": "c" },
+              "outcomeFrom": "$.decision"
             },
             { "id": "b", "stepType": "mark" },
             { "id": "c", "stepType": "mark" }
@@ -347,7 +357,7 @@ public class ValidationTests : IClassFixture<MongoFixture>
         var act = () => loader.Load(json);
 
         act.Should().Throw<InvalidOperationException>()
-            .WithMessage("*step 'a'*string-serialized*StringEnumConverter*");
+            .WithMessage("*step 'a'*string-serialized*JsonStringEnumConverter*");
     }
 
     [Fact]
@@ -361,8 +371,8 @@ public class ValidationTests : IClassFixture<MongoFixture>
             {
               "id": "a",
               "stepType": "decide",
-              "outcomes": { "Approve": "b", "Reject": "c" },
-              "outcomeFrom": "$.Decision"
+              "outcomes": { "approve": "b", "reject": "c" },
+              "outcomeFrom": "$.decision"
             },
             { "id": "b", "stepType": "mark" },
             { "id": "c", "stepType": "mark" }
@@ -388,8 +398,8 @@ public class ValidationTests : IClassFixture<MongoFixture>
             {
               "id": "a",
               "stepType": "decide",
-              "outcomes": { "Approve": "b" },
-              "outcomeFrom": "$.Decision",
+              "outcomes": { "approve": "b" },
+              "outcomeFrom": "$.decision",
               "default": "c"
             },
             { "id": "b", "stepType": "mark" },
@@ -488,7 +498,7 @@ public class ValidationTests : IClassFixture<MongoFixture>
           "inputPath": "$.seed",
           "outputPath": "$.decision",
           "outcomes": { "approve": "ship" },
-          "outcomeFrom": "$.decision.Choice"
+          "outcomeFrom": "$.decision.choice"
         },
         { "id": "ship", "stepType": "mark", "outputPath": "$.shipped" }
       ]
@@ -540,7 +550,7 @@ public class ValidationTests : IClassFixture<MongoFixture>
         host.Start();
         try
         {
-            var seed = new JObject { ["seed"] = new JObject { ["Seed"] = "unexpected-value" } };
+            var seed = new JsonObject { ["seed"] = new JsonObject { ["seed"] = "unexpected-value" } };
             var workflowId = await host.StartWorkflow("validation-runtime-unmatched-outcome", seed);
 
             // Bounded poll to the FIRST terminal status observed.
@@ -582,7 +592,7 @@ public class ValidationTests : IClassFixture<MongoFixture>
 
             // The "ship" branch must NOT have run -- the unmatched value must not have been silently
             // treated as a match for the single explicit "approve" outcome.
-            var data = recheck.Data as JObject;
+            var data = recheck.Data as JsonObject;
             data?["shipped"].Should().BeNull("the unmatched value must not silently route to any explicit outcome");
         }
         finally
@@ -612,7 +622,7 @@ public class ValidationTests : IClassFixture<MongoFixture>
           "inputPath": "seed",
           "outputPath": "$.decision",
           "outcomes": { "approve": "ship" },
-          "outcomeFrom": "decision.Choice"
+          "outcomeFrom": "decision.choice"
         },
         { "id": "ship", "stepType": "mark", "outputPath": "$.shipped" }
       ]
@@ -622,7 +632,7 @@ public class ValidationTests : IClassFixture<MongoFixture>
     /// <summary>
     /// Same proof as <see cref="Unmatched_outcome_with_no_default_ends_the_instance_terminated_not_stalled"/>,
     /// but for a <c>jmespath</c> workflow whose <c>outcomeFrom</c> is a bare dotted path
-    /// ("decision.Choice", no leading "$."). Before the fix this workflow could not even LOAD
+    /// ("decision.choice", no leading "$."). Before the fix this workflow could not even LOAD
     /// (MissingDollarPrefix); after the fix it loads, and this test confirms the safety net the
     /// fix's whole justification rests on is still intact: an outcome value matching no explicit
     /// key, with no 'default', still fails the instance TERMINATED rather than silently stalling
@@ -659,7 +669,7 @@ public class ValidationTests : IClassFixture<MongoFixture>
         host.Start();
         try
         {
-            var seed = new JObject { ["seed"] = new JObject { ["Seed"] = "unexpected-value" } };
+            var seed = new JsonObject { ["seed"] = new JsonObject { ["seed"] = "unexpected-value" } };
             var workflowId = await host.StartWorkflow("validation-runtime-unmatched-outcome-jmespath", seed);
 
             var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(15);
@@ -690,7 +700,7 @@ public class ValidationTests : IClassFixture<MongoFixture>
             recheck.Status.Should().Be(WorkflowStatus.Terminated);
             capturedMessages.Should().HaveCount(1, "the guard step must fail the instance once, not retry or loop");
 
-            var data = recheck.Data as JObject;
+            var data = recheck.Data as JsonObject;
             data?["shipped"].Should().BeNull("the unmatched value must not silently route to any explicit outcome");
         }
         finally

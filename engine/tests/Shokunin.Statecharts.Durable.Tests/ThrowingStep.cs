@@ -1,6 +1,6 @@
 using System;
 using System.Threading.Tasks;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Shokunin.Workflows.Steps;
 using WorkflowCore.Interface;
 
@@ -13,8 +13,8 @@ namespace Shokunin.Statecharts.Durable.Tests;
 /// forever (ADR-0009). Mirrors <c>Shokunin.Workflows.Tests.ErrorHandlingTests.AlwaysThrowsStep</c>
 /// (a different project, cannot be reused directly).
 /// </summary>
-public sealed class ThrowingStep : SchemaStep<JObject, JObject>
+public sealed class ThrowingStep : SchemaStep<JsonObject, JsonObject>
 {
-    protected override Task<JObject> Execute(JObject input, IStepExecutionContext ctx) =>
+    protected override Task<JsonObject> Execute(JsonObject input, IStepExecutionContext ctx) =>
         throw new InvalidOperationException("ThrowingStep always throws (fail-wf.json's activity).");
 }

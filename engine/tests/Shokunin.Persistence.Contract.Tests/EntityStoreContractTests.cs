@@ -1,7 +1,7 @@
 using System;
 using System.Linq;
 using FluentAssertions;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Shokunin.Statecharts.Runtime;
 using Xunit;
 
@@ -34,20 +34,20 @@ public abstract class EntityStoreContractTests
             DefinitionVersion = 1,
             State = "plan",
             Status = EntityStatus.InProgress,
-            Data = new JObject { ["title"] = "x", ["n"] = 42 },
+            Data = new JsonObject { ["title"] = "x", ["n"] = 42 },
             Seq = 0,
             CreatedUtc = DateTime.UtcNow,
         });
         var e = s.Load("e1")!;
         e.State.Should().Be("plan");
-        e.Data["n"]!.Value<int>().Should().Be(42);
+        e.Data["n"]!.GetValue<int>().Should().Be(42);
     }
 
     [Fact]
     public void Save_with_matching_seq_advances_the_fence()
     {
         var s = NewStore();
-        s.Create(new EntityInstance { Id = "e1", EntityType = "f", DefinitionId = "test-def", DefinitionVersion = 1, State = "a", Data = new JObject(), Seq = 0, CreatedUtc = DateTime.UtcNow });
+        s.Create(new EntityInstance { Id = "e1", EntityType = "f", DefinitionId = "test-def", DefinitionVersion = 1, State = "a", Data = new JsonObject(), Seq = 0, CreatedUtc = DateTime.UtcNow });
         var e = s.Load("e1")!;
         e.State = "b";
         s.Save(e);
@@ -58,7 +58,7 @@ public abstract class EntityStoreContractTests
     public void Save_does_not_mutate_the_passed_entity()
     {
         var s = NewStore();
-        s.Create(new EntityInstance { Id = "e1", EntityType = "f", DefinitionId = "test-def", DefinitionVersion = 1, State = "a", Data = new JObject(), Seq = 0, CreatedUtc = DateTime.UtcNow });
+        s.Create(new EntityInstance { Id = "e1", EntityType = "f", DefinitionId = "test-def", DefinitionVersion = 1, State = "a", Data = new JsonObject(), Seq = 0, CreatedUtc = DateTime.UtcNow });
         var e = s.Load("e1")!;
         e.State = "b";
         s.Save(e);
@@ -70,7 +70,7 @@ public abstract class EntityStoreContractTests
     public void Save_with_stale_seq_throws_and_does_not_write()   // THE anti-fake-green gate
     {
         var s = NewStore();
-        s.Create(new EntityInstance { Id = "e1", EntityType = "f", DefinitionId = "test-def", DefinitionVersion = 1, State = "a", Data = new JObject(), Seq = 0, CreatedUtc = DateTime.UtcNow });
+        s.Create(new EntityInstance { Id = "e1", EntityType = "f", DefinitionId = "test-def", DefinitionVersion = 1, State = "a", Data = new JsonObject(), Seq = 0, CreatedUtc = DateTime.UtcNow });
         var first = s.Load("e1")!;
         var second = s.Load("e1")!;   // two readers at seq 0
         first.State = "b";
@@ -85,7 +85,7 @@ public abstract class EntityStoreContractTests
     public void SaveWithLog_writes_the_entity_and_appends_the_log_together()
     {
         var s = NewStore();
-        s.Create(new EntityInstance { Id = "e1", EntityType = "f", DefinitionId = "test-def", DefinitionVersion = 1, State = "a", Data = new JObject(), Seq = 0, CreatedUtc = DateTime.UtcNow });
+        s.Create(new EntityInstance { Id = "e1", EntityType = "f", DefinitionId = "test-def", DefinitionVersion = 1, State = "a", Data = new JsonObject(), Seq = 0, CreatedUtc = DateTime.UtcNow });
         var e = s.Load("e1")!;
         e.State = "b";
         s.SaveWithLog(e, new TransitionRecord(PseudoKey.New(), "e1", 0, "a", "go", null, "b", null, DateTimeOffset.UnixEpoch));
@@ -100,7 +100,7 @@ public abstract class EntityStoreContractTests
     public void SaveWithLog_with_stale_seq_throws_and_writes_neither_entity_nor_log()   // THE atomicity anti-fake-green gate
     {
         var s = NewStore();
-        s.Create(new EntityInstance { Id = "e1", EntityType = "f", DefinitionId = "test-def", DefinitionVersion = 1, State = "a", Data = new JObject(), Seq = 0, CreatedUtc = DateTime.UtcNow });
+        s.Create(new EntityInstance { Id = "e1", EntityType = "f", DefinitionId = "test-def", DefinitionVersion = 1, State = "a", Data = new JsonObject(), Seq = 0, CreatedUtc = DateTime.UtcNow });
         var first = s.Load("e1")!;
         var second = s.Load("e1")!;   // two readers at seq 0
         first.State = "b";
@@ -126,7 +126,7 @@ public abstract class EntityStoreContractTests
             DefinitionVersion = 3,
             State = "plan",
             Status = EntityStatus.WaitingOnHuman,
-            Data = new JObject(),
+            Data = new JsonObject(),
             Seq = 0,
             CreatedUtc = DateTime.UtcNow,
         });
@@ -147,7 +147,7 @@ public abstract class EntityStoreContractTests
             DefinitionId = "feature-statechart",
             DefinitionVersion = 1,
             State = "plan",
-            Data = new JObject(),
+            Data = new JsonObject(),
             Seq = 0,
             CreatedUtc = DateTime.UtcNow,
         });
@@ -173,7 +173,7 @@ public abstract class EntityStoreContractTests
             DefinitionId = "feature-statechart",
             DefinitionVersion = 1,
             State = "plan",
-            Data = new JObject(),
+            Data = new JsonObject(),
             Seq = 0,
             CreatedUtc = DateTime.UtcNow,
         };
@@ -186,7 +186,7 @@ public abstract class EntityStoreContractTests
             DefinitionId = "feature-statechart",
             DefinitionVersion = 1,
             State = "plan",
-            Data = new JObject(),
+            Data = new JsonObject(),
             Seq = 0,
             CreatedUtc = DateTime.UtcNow,
         };
@@ -240,7 +240,7 @@ public abstract class EntityStoreContractTests
             DefinitionId = "test-def",
             DefinitionVersion = 1,
             State = "a",
-            Data = new JObject(),
+            Data = new JsonObject(),
             Seq = 0,
             CreatedUtc = created
         });

@@ -1,7 +1,7 @@
 using FluentAssertions;
 using System.Threading;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Shokunin.Persistence.EntityFramework;
 using Shokunin.Persistence.Postgres;
 using Shokunin.Statecharts.Definition;
@@ -89,7 +89,7 @@ public abstract class EscalationMultiDeadlineTests
         host.Start();
         try
         {
-            await dispatcher.Create("w1", TestCatalog.DefinitionId, TestCatalog.Version, new JObject { ["name"] = "widget" });
+            await dispatcher.Create("w1", TestCatalog.DefinitionId, TestCatalog.Version, new JsonObject { ["name"] = "widget" });
 
             // Dispatch is async (it queues a durable transition and returns), so each event must be
             // observed to land before the next is sent -- otherwise alpha.done races ahead of go and

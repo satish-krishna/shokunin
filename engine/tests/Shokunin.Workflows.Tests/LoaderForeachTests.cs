@@ -4,7 +4,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Shokunin.Workflows.Binding;
 using Shokunin.Workflows.ErrorHandling;
 using Shokunin.Workflows.Loading;
@@ -71,9 +71,9 @@ public class LoaderForeachTests
         host.Start();
         try
         {
-            var data = new JObject
+            var data = new JsonObject
             {
-                ["items"] = new JArray(new JObject { ["Name"] = "a" }, new JObject { ["Name"] = "b" }),
+                ["items"] = new JsonArray(new JsonObject { ["Name"] = "a" }, new JsonObject { ["Name"] = "b" }),
                 ["untouched"] = "original",
             };
             var wfId = await host.StartWorkflow("notify-each", data);
@@ -81,7 +81,7 @@ public class LoaderForeachTests
 
             instance.Status.Should().Be(WorkflowStatus.Complete);
             sink.Recorded.Cast<ItemDto>().Select(d => d.Name).OrderBy(n => n).Should().Equal("a", "b");
-            ((JObject)instance.Data)["untouched"]!.Value<string>().Should().Be("original");
+            ((JsonObject)instance.Data)["untouched"]!.GetValue<string>().Should().Be("original");
         }
         finally
         {
@@ -112,7 +112,7 @@ public class LoaderForeachTests
     /// Fix 1 (whole-branch review): an EMPTY array at the foreach expression must iterate zero
     /// times, not crash. Before the <c>Expression.Coalesce</c> fix, <c>Foreach.Collection</c> was
     /// wired as a bare <c>Expression.Convert(selectCall, typeof(IEnumerable))</c> -- for an empty
-    /// JSON array this already selects a non-null, empty <see cref="JArray"/>, so this particular
+    /// JSON array this already selects a non-null, empty <see cref="JsonArray"/>, so this particular
     /// case does not by itself prove the bug; it is included for completeness/regression coverage
     /// alongside the absent-key case below, which DOES reproduce the crash.
     /// </summary>
@@ -138,9 +138,9 @@ public class LoaderForeachTests
         host.Start();
         try
         {
-            var data = new JObject
+            var data = new JsonObject
             {
-                ["items"] = new JArray(),
+                ["items"] = new JsonArray(),
                 ["untouched"] = "original",
             };
             var wfId = await host.StartWorkflow("notify-each", data);
@@ -148,7 +148,7 @@ public class LoaderForeachTests
 
             instance.Status.Should().Be(WorkflowStatus.Complete);
             sink.Recorded.Should().BeEmpty();
-            ((JObject)instance.Data)["untouched"]!.Value<string>().Should().Be("original");
+            ((JsonObject)instance.Data)["untouched"]!.GetValue<string>().Should().Be("original");
         }
         finally
         {
@@ -189,7 +189,7 @@ public class LoaderForeachTests
         try
         {
             // No "items" key at all -- absent, not merely empty.
-            var data = new JObject
+            var data = new JsonObject
             {
                 ["untouched"] = "original",
             };
@@ -198,7 +198,7 @@ public class LoaderForeachTests
 
             instance.Status.Should().Be(WorkflowStatus.Complete);
             sink.Recorded.Should().BeEmpty();
-            ((JObject)instance.Data)["untouched"]!.Value<string>().Should().Be("original");
+            ((JsonObject)instance.Data)["untouched"]!.GetValue<string>().Should().Be("original");
         }
         finally
         {
@@ -261,10 +261,10 @@ public class LoaderForeachTests
         host.Start();
         try
         {
-            var data = new JObject
+            var data = new JsonObject
             {
-                ["items"] = new JArray(
-                    new JObject { ["Name"] = "a" }, new JObject { ["Name"] = "b" }, new JObject { ["Name"] = "c" }),
+                ["items"] = new JsonArray(
+                    new JsonObject { ["Name"] = "a" }, new JsonObject { ["Name"] = "b" }, new JsonObject { ["Name"] = "c" }),
             };
             var wfId = await host.StartWorkflow("notify-each-chain", data);
             var instance = await WaitForCompletionOrTimeout(persistence, wfId, TimeSpan.FromSeconds(10));

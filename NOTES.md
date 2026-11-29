@@ -1,19 +1,18 @@
 # Shokunin.Workflows — v1 Loader Notes
 
-Shokunin.Workflows is a schema-driven orchestration engine library built on **unmodified workflow-core 3.14.0** (no fork — every customization goes through public extension points). It replaces `WorkflowCore.DSL` with a custom JSON-to-`WorkflowDefinition` loader in which the workflow data is a Newtonsoft `JObject` and every step binds typed DTOs over it through declared JSON schemas and path expressions.
+Shokunin.Workflows is a schema-driven orchestration engine library built on **unmodified workflow-core 3.22.0** (no fork — every customization goes through public extension points). It replaces `WorkflowCore.DSL` with a custom JSON-to-`WorkflowDefinition` loader in which the workflow data is a `System.Text.Json.Nodes.JsonObject` and every step binds typed DTOs over it in `camelCase` with strict string-only enums through declared JSON schemas and path expressions (ADR-0035).
 
-The load-bearing decisions are recorded as ADRs in `docs/adr/` (0000-0021); the format is specified in `docs/format.md`.
+The load-bearing decisions are recorded as ADRs in `docs/adr/` (0000-0035); the format is specified in `docs/format.md`.
 
 ## What v1 proves (all on unmodified workflow-core, no fork)
 
-- **JObject-as-Data** persisted through the stock Mongo provider via a serializer **scoped to `WorkflowInstance.Data` only** — no process-wide blast radius (ADR-0003, ADR-0006).
+- **JsonObject-as-Data** persisted through the stock Mongo provider via a serializer **scoped to `WorkflowInstance.Data`, `Event.EventData`, and `ExecutionPointer.EventData` only** — no process-wide blast radius — and through `WorkflowCore.Persistence.EntityFramework 3.22.0` via `WorkflowCoreJsonNodeSerializer` on its `configureSerializer` hook (ADR-0006, ADR-0035).
 - **Custom JSON loader** — no DSL, no dynamic-LINQ, no quoted-string inputs — building `WorkflowDefinition` programmatically with constant-expression `Inputs` (ADR-0004; Task 6).
 - **Routing** — leaf (linear `next`) and branching (`outcomes` / `outcomeFrom` / `default`) via workflow-core's native `Outcomes`: `ValueOutcome` per key plus an `ExpressionOutcome` fallback for `default` (ADR-0007; Tasks 6-7).
-- **Path binding** — JSONPath / JMESPath through a DI binder registry, workflow-level `inputLanguage` (default jsonpath), **no LINQ binder**; the JMESPath binder is stateless (ADR-0005; Task 4).
-- **Step-owned schemas** — input/output JSON schemas derived from each step's `TInput`/`TOutput` DTOs via NJsonSchema (MIT), enabling enum-based branch-exhaustiveness (Task 9a).
+- **Path binding** — JSONPath (RFC 9535) / JMESPath via `Corvus.Text.Json` through a DI binder registry, workflow-level `inputLanguage` (default jsonpath), **no LINQ binder**; the JMESPath binder is stateless (ADR-0005, ADR-0035; Task 4).
+- **Step-owned schemas** — input/output JSON schemas derived from each step's `TInput`/`TOutput` DTOs via .NET's built-in `System.Text.Json.Schema.JsonSchemaExporter` sharing `ShokuninJsonOptions.Default`, enabling `camelCase` string-enum branch-exhaustiveness (ADR-0035; Task 9a).
 - **Validation and safety** — load-time structural checks (including an unknown `inputLanguage` failing fast at `Load()`, spec §4.1) + enum-exhaustiveness + numeric-enum rejection, and a runtime unmatched-outcome **fail-fast** (a synthetic guard step terminates the instance rather than letting it silently stall) — spec §6/§7 (Task 9b, hardened in the final pre-merge review).
 - **Error handling** — native `onError` (retry / suspend / terminate / compensate) plus engine-enforced `maxRetries` (native retry is uncapped) via a host-attached `OnStepError` enforcer (ADR-0008, ADR-0009; Task 8).
-- **CVE-2024-51417** neutralized by an explicit `System.Linq.Dynamic.Core` 1.6.0 override; the coexisting DSL confirmed to run under it (ADR-0004; Task 1).
 
 ## Dev-running the deployable host
 

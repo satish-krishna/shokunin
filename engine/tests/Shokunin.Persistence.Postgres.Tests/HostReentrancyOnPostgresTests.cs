@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Shokunin.Workflows.Binding;
 using Shokunin.Workflows.ErrorHandling;
 using Shokunin.Workflows.Loading;
@@ -149,7 +149,7 @@ public class HostReentrancyOnPostgresTests : IClassFixture<PostgresFixture>
 
         public override async Task<ExecutionResult> RunAsync(IStepExecutionContext ctx)
         {
-            var childData = new JObject { ["body"] = new JObject { ["ok"] = true } };
+            var childData = new JsonObject { ["body"] = new JsonObject { ["ok"] = true } };
             await _host.StartWorkflow("emit-child", childData).ConfigureAwait(false);
             return ExecutionResult.Next();
         }
@@ -162,7 +162,7 @@ public class HostReentrancyOnPostgresTests : IClassFixture<PostgresFixture>
         {
             Id = "parent",
             Version = 1,
-            DataType = typeof(JObject),
+            DataType = typeof(JsonObject),
         };
 
         definition.Steps.Add(new WorkflowStep<StartChildStep>
@@ -216,8 +216,8 @@ public class HostReentrancyOnPostgresTests : IClassFixture<PostgresFixture>
             host1.Start();
             try
             {
-                waiterId = await host1.StartWorkflow("waiter", new JObject());
-                await host1.StartWorkflow("parent", new JObject());
+                waiterId = await host1.StartWorkflow("waiter", new JsonObject());
+                await host1.StartWorkflow("parent", new JsonObject());
 
                 // Give the executor time to: run the parent's step (which starts the child), run the
                 // child's step (which publishes), and land the event on the waiter -- all inside this
@@ -255,7 +255,7 @@ public class HostReentrancyOnPostgresTests : IClassFixture<PostgresFixture>
             var completed = await Poll.UntilComplete(persistence2, waiterId, TimeSpan.FromSeconds(20));
 
             completed.Status.Should().Be(WorkflowStatus.Complete);
-            ((JObject)completed.Data)["got"]!["ok"]!.Value<bool>().Should().BeTrue();
+            ((JsonObject)completed.Data)["got"]!["ok"]!.GetValue<bool>().Should().BeTrue();
         }
         finally
         {
@@ -267,8 +267,8 @@ public class HostReentrancyOnPostgresTests : IClassFixture<PostgresFixture>
     /// actually runs (both loader-built definitions here are marker leaves: <c>publishEvent</c>/
     /// <c>waitFor</c> shapes replace the declared body type entirely), mirrors
     /// <c>WaitForOnPostgresTests.NoopStep</c>.</summary>
-    public sealed class NoopMarkerStep : SchemaStep<JObject, object>
+    public sealed class NoopMarkerStep : SchemaStep<JsonObject, object>
     {
-        protected override Task<object> Execute(JObject input, IStepExecutionContext ctx) => Task.FromResult<object>(new object());
+        protected override Task<object> Execute(JsonObject input, IStepExecutionContext ctx) => Task.FromResult<object>(new object());
     }
 }

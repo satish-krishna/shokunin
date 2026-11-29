@@ -1,8 +1,8 @@
 using System;
 using System.Threading.Tasks;
 using FluentAssertions;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
 using Shokunin.Workflows.Loading;
 using Shokunin.Workflows.Schemas;
@@ -36,33 +36,33 @@ public class LoaderWaitForTests
 
     /// <summary>Writes a constant correlation key to <c>$.kata</c> -- mirrors <c>LoaderLeafTests</c>'
     /// plain <see cref="SchemaStep{TIn,TOut}"/> test doubles (whole-document bind, no ctor deps).</summary>
-    public sealed class SetKeyStep : SchemaStep<JObject, SetKeyStep.Out>
+    public sealed class SetKeyStep : SchemaStep<JsonObject, SetKeyStep.Out>
     {
         // [JsonProperty] pins the serialized key to lowercase "correlationKey" -- SchemaStep's
-        // WriteOutput uses JToken.FromObject with no camelCase resolver, so a bare record property
+        // WriteOutput uses JsonNode.FromObject with no camelCase resolver, so a bare record property
         // would otherwise serialize PascalCase ("CorrelationKey"), which would not match the JSON
         // fixture's "$.kata.correlationKey" waitFor key path.
-        public sealed record Out([property: JsonProperty("correlationKey")] string CorrelationKey);
+        public sealed record Out(string CorrelationKey);
 
-        protected override Task<Out> Execute(JObject input, IStepExecutionContext ctx) =>
+        protected override Task<Out> Execute(JsonObject input, IStepExecutionContext ctx) =>
             Task.FromResult(new Out("c-42"));
     }
 
     /// <summary>Marks completion at <c>$.done</c> -- mirrors <c>TimerDurabilityTests.MarkAfterStep</c>.</summary>
-    public sealed class MarkDoneStep : SchemaStep<JObject, bool>
+    public sealed class MarkDoneStep : SchemaStep<JsonObject, bool>
     {
-        protected override Task<bool> Execute(JObject input, IStepExecutionContext ctx) => Task.FromResult(true);
+        protected override Task<bool> Execute(JsonObject input, IStepExecutionContext ctx) => Task.FromResult(true);
     }
 
     private static async Task<WorkflowInstance> WaitUntil(
-        IPersistenceProvider persistence, string workflowId, Func<JObject, bool> predicate, TimeSpan timeout)
+        IPersistenceProvider persistence, string workflowId, Func<JsonObject, bool> predicate, TimeSpan timeout)
     {
         var deadline = DateTime.UtcNow + timeout;
         WorkflowInstance? instance = null;
         while (DateTime.UtcNow < deadline)
         {
             instance = await persistence.GetWorkflowInstance(workflowId);
-            if (instance.Data is JObject data && predicate(data))
+            if (instance.Data is JsonObject data && predicate(data))
             {
                 return instance;
             }
@@ -104,19 +104,19 @@ public class LoaderWaitForTests
         host.Start();
         try
         {
-            var id = await host.StartWorkflow("loader-waitfor", new JObject());
+            var id = await host.StartWorkflow("loader-waitfor", new JsonObject());
 
             // Parks: $.kata.correlationKey is set, $.outcome not yet.
             var parked = await WaitUntil(persistence, id, d => d["kata"]?["correlationKey"] != null, TimeSpan.FromSeconds(5));
-            ((JObject)parked.Data)["outcome"].Should().BeNull();
+            ((JsonObject)parked.Data)["outcome"].Should().BeNull();
 
             // The key the loader bound must match what the seed step wrote.
-            await host.PublishEvent("kata.done", "c-42", new JObject { ["severity"] = "low" });
+            await host.PublishEvent("kata.done", "c-42", new JsonObject { ["severity"] = "low" });
 
             var done = await WaitForCompletionOrTimeout(persistence, id, TimeSpan.FromSeconds(10));
             done.Status.Should().Be(WorkflowStatus.Complete);
-            ((JObject)done.Data)["outcome"]!["severity"]!.Value<string>().Should().Be("low");
-            ((JObject)done.Data)["done"].Should().NotBeNull();
+            ((JsonObject)done.Data)["outcome"]!["severity"]!.GetValue<string>().Should().Be("low");
+            ((JsonObject)done.Data)["done"].Should().NotBeNull();
         }
         finally { host.Stop(); }
     }

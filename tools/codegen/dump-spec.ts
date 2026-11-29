@@ -12,7 +12,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 
 const PORT = 5199;
-const SPEC_URL = `http://localhost:${PORT}/swagger/v1/swagger.json`;
+const SPEC_URL = `http://localhost:${PORT}/openapi/v1.json`;
 const SPEC_PATH = "tools/codegen/openapi.json";
 
 // UseArtifactsOutput=true and a pinned ArtifactsPath are set in the root Directory.Build.props, so

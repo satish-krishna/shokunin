@@ -3,18 +3,6 @@
  *
  * @version v1
  */
-export type ShokuninModulesDefinitionsTransportDeprecateDefinitionResponse = {
-  id?: string;
-  /**
-   * @format int32
-   */
-  version?: number;
-  status?: string;
-};
-
-export type ShokuninModulesDefinitionsTransportDeprecateDefinitionRequest =
-  Record<string, never>;
-
 export type ShokuninModulesDefinitionsTransportDefinitionResponse = {
   id?: string;
   /**
@@ -30,19 +18,6 @@ export type ShokuninModulesDefinitionsTransportDefinitionResponse = {
    */
   createdUtc?: string;
   createdBy?: string | null;
-};
-
-export type ShokuninModulesDefinitionsTransportGetDefinitionVersionRequest =
-  Record<string, never>;
-
-export type ShokuninModulesDefinitionsTransportGetDefinitionRequest = Record<
-  string,
-  never
->;
-
-export type ShokuninModulesDefinitionsTransportListDefinitionsResponse = {
-  items?: ShokuninModulesDefinitionsTransportDefinitionSummaryResponse[];
-  nextCursor?: string | null;
 };
 
 export type ShokuninModulesDefinitionsTransportDefinitionSummaryResponse = {
@@ -61,46 +36,27 @@ export type ShokuninModulesDefinitionsTransportDefinitionSummaryResponse = {
   createdBy?: string | null;
 };
 
-export type ShokuninModulesDefinitionsTransportListDefinitionsRequest = Record<
-  string,
-  never
->;
+export type ShokuninModulesDefinitionsTransportDefinitionSummaryResponseArray =
+  ShokuninModulesDefinitionsTransportDefinitionSummaryResponse[];
+
+export type ShokuninModulesDefinitionsTransportDeprecateDefinitionResponse = {
+  id?: string;
+  /**
+   * @format int32
+   */
+  version?: number;
+  status?: string;
+};
+
+export type ShokuninModulesDefinitionsTransportListDefinitionsResponse = {
+  items?: ShokuninModulesDefinitionsTransportDefinitionSummaryResponseArray;
+  nextCursor?: string | null;
+};
 
 export type ShokuninModulesDefinitionsTransportPublishDefinitionRequest = {
   id?: string;
   kind?: string;
   text?: string;
-};
-
-export type ShokuninModulesEntitiesTransportEntityResponse = {
-  id?: string;
-  entityType?: string;
-  definitionId?: string;
-  /**
-   * @format int32
-   */
-  definitionVersion?: number;
-  state?: string;
-  status?: string;
-  /**
-   * @format int64
-   */
-  seq?: number;
-  data?: void | null;
-  /**
-   * @format date-time
-   */
-  closedAt?: string | null;
-};
-
-export type ShokuninModulesEntitiesTransportCreateEntityRequest = {
-  id?: string;
-  definitionId?: string;
-  /**
-   * @format int32
-   */
-  version?: number | null;
-  data?: void;
 };
 
 export type ShokuninModulesEntitiesTransportCommandResponse = {
@@ -119,35 +75,35 @@ export type ShokuninModulesEntitiesTransportCommandResponse = {
   resolvedUtc?: string | null;
 };
 
-export type ShokuninModulesEntitiesTransportGetCommandRequest = Record<
-  string,
-  never
->;
+export type ShokuninModulesEntitiesTransportCreateEntityRequest = {
+  id?: string;
+  definitionId?: string;
+  /**
+   * @format int32
+   */
+  version?: number | null;
+  data?: SystemTextJsonJsonElement;
+};
 
-export type ShokuninModulesEntitiesTransportGetEntityRequest = Record<
-  string,
-  never
->;
-
-export type ShokuninModulesEntitiesTransportTransitionResponse = {
+export type ShokuninModulesEntitiesTransportEntityResponse = {
+  id?: string;
+  entityType?: string;
+  definitionId?: string;
+  /**
+   * @format int32
+   */
+  definitionVersion?: number;
+  state?: string;
+  status?: string;
   /**
    * @format int64
    */
   seq?: number;
-  from?: string;
-  event?: string;
-  guard?: string | null;
-  to?: string;
-  by?: string | null;
+  data?: (any | null) | SystemNullableOfSystemTextJsonJsonElement;
   /**
    * @format date-time
    */
-  at?: string;
-};
-
-export type ShokuninModulesEntitiesTransportListEntitiesResponse = {
-  items?: ShokuninModulesEntitiesTransportEntitySummaryResponse[];
-  nextCursor?: string | null;
+  closedAt?: string | null;
 };
 
 export type ShokuninModulesEntitiesTransportEntitySummaryResponse = {
@@ -174,24 +130,45 @@ export type ShokuninModulesEntitiesTransportEntitySummaryResponse = {
   closedAt?: string | null;
 };
 
-export type ShokuninModulesEntitiesTransportListEntitiesRequest = Record<
-  string,
-  never
->;
+export type ShokuninModulesEntitiesTransportEntitySummaryResponseArray =
+  ShokuninModulesEntitiesTransportEntitySummaryResponse[];
+
+export type ShokuninModulesEntitiesTransportListEntitiesResponse = {
+  items?: ShokuninModulesEntitiesTransportEntitySummaryResponseArray;
+  nextCursor?: string | null;
+};
 
 export type ShokuninModulesEntitiesTransportSubmitCommandRequest = {
   commandId?: string;
   event?: string;
-  payload?: void | null;
+  payload?: (any | null) | SystemNullableOfSystemTextJsonJsonElement;
+};
+
+export type ShokuninModulesEntitiesTransportTransitionResponse = {
+  /**
+   * @format int64
+   */
+  seq?: number;
+  from?: string;
+  event?: string;
+  guard?: string | null;
+  to?: string;
+  by?: string | null;
+  /**
+   * @format date-time
+   */
+  at?: string;
 };
 
 export type ShokuninModulesWorkflowsTransportInstanceStatusResponse = {
   instanceId?: string;
   status?: string;
-  data?: void | null;
+  data?: (any | null) | SystemNullableOfSystemTextJsonJsonElement;
 };
 
-export type ShokuninModulesWorkflowsTransportGetInstanceRequest = Record<
-  string,
-  never
->;
+export type SystemCollectionsGenericIReadOnlyListOfShokuninModulesEntitiesTransportTransitionResponse =
+  ShokuninModulesEntitiesTransportTransitionResponse[];
+
+export type SystemNullableOfSystemTextJsonJsonElement = void;
+
+export type SystemTextJsonJsonElement = void;

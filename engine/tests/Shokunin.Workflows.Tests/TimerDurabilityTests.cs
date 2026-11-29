@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Shokunin.Workflows.Binding;
 using Shokunin.Workflows.ErrorHandling;
 using Shokunin.Workflows.Loading;
@@ -92,14 +92,14 @@ public class TimerDurabilityTests : IClassFixture<MongoFixture>
     }
 
     private static async Task<WorkflowInstance> WaitUntil(
-        IPersistenceProvider persistence, string workflowId, Func<JObject, bool> predicate, TimeSpan timeout)
+        IPersistenceProvider persistence, string workflowId, Func<JsonObject, bool> predicate, TimeSpan timeout)
     {
         var deadline = DateTime.UtcNow + timeout;
         WorkflowInstance? instance = null;
         while (DateTime.UtcNow < deadline)
         {
             instance = await persistence.GetWorkflowInstance(workflowId);
-            if (instance.Data is JObject data && predicate(data))
+            if (instance.Data is JsonObject data && predicate(data))
             {
                 return instance;
             }
@@ -115,14 +115,14 @@ public class TimerDurabilityTests : IClassFixture<MongoFixture>
     // each writing a single boolean marker at its declared outputPath.
     // ------------------------------------------------------------------------------------------
 
-    public sealed class MarkBeforeStep : SchemaStep<JObject, bool>
+    public sealed class MarkBeforeStep : SchemaStep<JsonObject, bool>
     {
-        protected override Task<bool> Execute(JObject input, IStepExecutionContext ctx) => Task.FromResult(true);
+        protected override Task<bool> Execute(JsonObject input, IStepExecutionContext ctx) => Task.FromResult(true);
     }
 
-    public sealed class MarkAfterStep : SchemaStep<JObject, bool>
+    public sealed class MarkAfterStep : SchemaStep<JsonObject, bool>
     {
-        protected override Task<bool> Execute(JObject input, IStepExecutionContext ctx) => Task.FromResult(true);
+        protected override Task<bool> Execute(JsonObject input, IStepExecutionContext ctx) => Task.FromResult(true);
     }
 
     /// <summary>
@@ -133,12 +133,12 @@ public class TimerDurabilityTests : IClassFixture<MongoFixture>
     /// so the mid-loop restart window -- wait for count >= 2, then kill the host -- has room to prove
     /// the loop resumes and iterates further rather than merely finishing on the next tick).
     /// </summary>
-    public sealed class IncrementCountStep : SchemaStep<JObject, Unit>
+    public sealed class IncrementCountStep : SchemaStep<JsonObject, Unit>
     {
-        protected override Task<Unit> Execute(JObject input, IStepExecutionContext ctx)
+        protected override Task<Unit> Execute(JsonObject input, IStepExecutionContext ctx)
         {
-            var data = (JObject)ctx.Workflow.Data;
-            var count = (data["count"]?.Value<int>() ?? 0) + 1;
+            var data = (JsonObject)ctx.Workflow.Data;
+            var count = (data["count"]?.GetValue<int>() ?? 0) + 1;
             data["count"] = count;
             if (count >= 5)
             {
@@ -184,17 +184,17 @@ public class TimerDurabilityTests : IClassFixture<MongoFixture>
             try
             {
                 startedAt = DateTime.UtcNow;
-                workflowId = await host1.StartWorkflow(definitionId, new JObject());
+                workflowId = await host1.StartWorkflow(definitionId, new JsonObject());
 
                 var parked = await WaitUntil(
                     persistence1, workflowId,
-                    data => data["before"]?.Value<bool>() == true,
+                    data => data["before"]?.GetValue<bool>() == true,
                     TimeSpan.FromSeconds(10));
 
                 // Not complete yet -- parked (Runnable, the delay is a Sleep, not a status), not
                 // finished. There is no "Sleeping" WorkflowStatus; a parked instance stays Runnable.
                 parked.Status.Should().Be(WorkflowStatus.Runnable);
-                ((JObject)parked.Data)["after"].Should().BeNull();
+                ((JsonObject)parked.Data)["after"].Should().BeNull();
 
                 // Give the Delay step's own sleep-persistence a moment to land (the "before" write and
                 // the Delay step's Sleep-initiation may be two separate executor iterations) before we
@@ -222,9 +222,9 @@ public class TimerDurabilityTests : IClassFixture<MongoFixture>
             var elapsed = DateTime.UtcNow - startedAt;
 
             completed.Status.Should().Be(WorkflowStatus.Complete);
-            var data = (JObject)completed.Data;
-            data["before"]!.Value<bool>().Should().BeTrue();
-            data["after"]!.Value<bool>().Should().BeTrue();
+            var data = (JsonObject)completed.Data;
+            data["before"]!.GetValue<bool>().Should().BeTrue();
+            data["after"]!.GetValue<bool>().Should().BeTrue();
 
             // The timer actually waited out its interval -- it didn't fire early just because a fresh
             // host picked the instance back up.
@@ -283,20 +283,20 @@ public class TimerDurabilityTests : IClassFixture<MongoFixture>
                 // the body has run even once, i.e. on the very first pass. Without this seed, workflow
                 // startup itself throws before the loop ever gets a chance to iterate. (Same trap
                 // LoaderRecurTests.Recur_iterates_and_stops_when_stopcondition_flips documents.)
-                var seed = new JObject { ["count"] = 0, ["done"] = false };
+                var seed = new JsonObject { ["count"] = 0, ["done"] = false };
                 workflowId = await host1.StartWorkflow(definitionId, seed);
 
                 var midLoop = await WaitUntil(
                     persistence1, workflowId,
-                    data => (data["count"]?.Value<int>() ?? 0) >= 2,
+                    data => (data["count"]?.GetValue<int>() ?? 0) >= 2,
                     TimeSpan.FromSeconds(10));
 
                 // Parked BETWEEN iterations -- Runnable (there is no "Sleeping" WorkflowStatus; a
                 // parked recur, like a parked delay, stays Runnable while it sleeps out its interval),
                 // not yet done, and short of the stop threshold.
                 midLoop.Status.Should().Be(WorkflowStatus.Runnable);
-                ((JObject)midLoop.Data)["done"]!.Value<bool>().Should().BeFalse();
-                ((JObject)midLoop.Data)["count"]!.Value<int>().Should().BeLessThan(5);
+                ((JsonObject)midLoop.Data)["done"]!.GetValue<bool>().Should().BeFalse();
+                ((JsonObject)midLoop.Data)["count"]!.GetValue<int>().Should().BeLessThan(5);
 
                 // Give the just-completed iteration's own sleep-persistence a moment to land before we
                 // simulate process death, so the kill genuinely happens mid-park, not mid-iteration.
@@ -323,9 +323,9 @@ public class TimerDurabilityTests : IClassFixture<MongoFixture>
             var completed = await WaitForCompletionOrTimeout(persistence2, workflowId, TimeSpan.FromSeconds(20));
 
             completed.Status.Should().Be(WorkflowStatus.Complete);
-            var data = (JObject)completed.Data;
-            data["count"]!.Value<int>().Should().Be(5, "the loop must resume where it parked and keep iterating to the stop threshold, not restart from zero or stall");
-            data["done"]!.Value<bool>().Should().BeTrue();
+            var data = (JsonObject)completed.Data;
+            data["count"]!.GetValue<int>().Should().Be(5, "the loop must resume where it parked and keep iterating to the stop threshold, not restart from zero or stall");
+            data["done"]!.GetValue<bool>().Should().BeTrue();
         }
         finally
         {
@@ -381,14 +381,14 @@ public class TimerDurabilityTests : IClassFixture<MongoFixture>
             try
             {
                 startedAt = DateTime.UtcNow;
-                workflowId = await host1.StartWorkflow(definitionId, new JObject());
+                workflowId = await host1.StartWorkflow(definitionId, new JsonObject());
 
                 // The main branch must continue essentially immediately -- confirms detachment holds
                 // on the Mongo-backed host too, not just in-memory (LoaderScheduleTests' in-process
                 // proof).
                 var afterMain = await WaitUntil(
                     persistence1, workflowId,
-                    data => data["mainContinued"]?.Value<bool>() == true,
+                    data => data["mainContinued"]?.GetValue<bool>() == true,
                     TimeSpan.FromSeconds(10));
                 var mainContinuedElapsed = DateTime.UtcNow - startedAt;
                 mainContinuedElapsed.Should().BeLessThan(
@@ -398,7 +398,7 @@ public class TimerDurabilityTests : IClassFixture<MongoFixture>
                 // show Runnable-with-no-more-work-on-the-main-branch (its OWN pointer on the "main"
                 // step has already run to completion); what matters is the whole INSTANCE has not yet
                 // reached Complete, because the schedule branch's pointer is still parked.
-                ((JObject)afterMain.Data)["scheduled"].Should().BeNull();
+                ((JsonObject)afterMain.Data)["scheduled"].Should().BeNull();
                 afterMain.Status.Should().Be(WorkflowStatus.Runnable);
 
                 // Give the Schedule step's own sleep-persistence a moment to land before simulating
@@ -426,9 +426,9 @@ public class TimerDurabilityTests : IClassFixture<MongoFixture>
             var elapsed = DateTime.UtcNow - startedAt;
 
             completed.Status.Should().Be(WorkflowStatus.Complete);
-            var data = (JObject)completed.Data;
-            data["mainContinued"]!.Value<bool>().Should().BeTrue();
-            data["scheduled"]!.Value<bool>().Should().BeTrue();
+            var data = (JsonObject)completed.Data;
+            data["mainContinued"]!.GetValue<bool>().Should().BeTrue();
+            data["scheduled"]!.GetValue<bool>().Should().BeTrue();
 
             // The timer actually waited out its full interval across the restart -- it didn't fire
             // early just because a fresh host picked the instance back up.

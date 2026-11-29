@@ -1,19 +1,36 @@
+using System;
+using System.Collections.Generic;
 using System.Linq;
-using Newtonsoft.Json;
-using NJsonSchema;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Corvus.Text.Json;
+using Shokunin.Workflows.Json;
+using CorvusJsonSchema = Corvus.Text.Json.Validator.JsonSchema;
 
 namespace Shokunin.Statecharts.Definition;
 
 public sealed class StatechartLoader
 {
+    private static readonly CorvusJsonSchema.Options OfflineOptions =
+        new(allowFileSystemAndHttpResolution: false);
+
+    private static readonly Lazy<CorvusJsonSchema> Draft202012MetaSchema = new(() =>
+        CorvusJsonSchema.FromUri("https://json-schema.org/draft/2020-12/schema", OfflineOptions));
+
     public StatechartDefinition Load(string json)
     {
         ArgumentException.ThrowIfNullOrEmpty(json);
 
         StatechartDefinition def;
-        try { def = JsonConvert.DeserializeObject<StatechartDefinition>(json)
-            ?? throw new StatechartLoadException("Definition JSON deserialized to null."); }
-        catch (JsonException ex) { throw new StatechartLoadException($"Definition JSON is invalid: {ex.Message}"); }
+        try
+        {
+            def = JsonSerializer.Deserialize<StatechartDefinition>(json, ShokuninJsonOptions.DefinitionLoader)
+                ?? throw new StatechartLoadException("Definition JSON deserialized to null.");
+        }
+        catch (System.Text.Json.JsonException ex)
+        {
+            throw new StatechartLoadException($"Definition JSON is invalid: {ex.Message}");
+        }
 
         if (string.IsNullOrWhiteSpace(def.EntityType))
             throw new StatechartLoadException("Definition 'entityType' must be a non-empty string.");
@@ -34,16 +51,48 @@ public sealed class StatechartLoader
 
         if (def.DataSchema is not null)
         {
-            JsonSchema schema;
-            try { schema = JsonSchema.FromJsonAsync(def.DataSchema.ToString()).GetAwaiter().GetResult(); }
-            catch (System.Exception ex) { throw new StatechartLoadException($"Definition 'dataSchema' is not a valid JSON Schema: {ex.Message}"); }
+            var schemaText = def.DataSchema.ToJsonString();
+            try
+            {
+                using var metaCollector = JsonSchemaResultsCollector.Create(JsonSchemaResultsLevel.Detailed);
+                if (!Draft202012MetaSchema.Value.Validate(schemaText, metaCollector))
+                {
+                    var errors = metaCollector.EnumerateResults()
+                        .Where(r => !r.IsMatch)
+                        .Select(r => $"{r.GetDocumentEvaluationLocationText()} {r.GetMessageText()}".Trim())
+                        .Distinct()
+                        .ToList();
+                    throw new StatechartLoadException(
+                        $"Definition 'dataSchema' is not a valid JSON Schema: {string.Join("; ", errors)}");
+                }
+
+                _ = CorvusJsonSchema.FromText(
+                    schemaText,
+                    canonicalUri: $"urn:shokunin:data-schema:{Guid.NewGuid():N}",
+                    options: OfflineOptions);
+            }
+            catch (StatechartLoadException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                throw new StatechartLoadException($"Definition 'dataSchema' is not a valid JSON Schema: {ex.Message}");
+            }
 
             // Load-time half of the guard convention (ADR-0017): reject a guard referencing a
             // field the dataSchema doesn't declare here, at Load(), rather than letting it reach
             // TransitionResolver where a typo'd field just never matches and silently falls
-            // through to the default transition. GuardPathScanner is best-effort (simple
-            // `data.<field>` references only), so this catches the common case, not every case.
-            var declared = schema.ActualProperties.Keys;
+            // through to the default transition.
+            var declared = new HashSet<string>(StringComparer.Ordinal);
+            if (def.DataSchema["properties"] is JsonObject props)
+            {
+                foreach (var (key, _) in props)
+                {
+                    declared.Add(key);
+                }
+            }
+
             foreach (var (stateName, state) in def.States)
             foreach (var (evt, transitions) in state.On)
             foreach (var t in transitions)

@@ -1,9 +1,11 @@
 using System;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
-using Newtonsoft.Json.Linq;
 using Shokunin.Statecharts.Runtime;
+using Shokunin.Workflows.Json;
 using WorkflowCore.Interface;
 using WorkflowCore.Models;
 
@@ -16,8 +18,7 @@ namespace Shokunin.Statecharts.Durable;
 /// (<see cref="ActivityConventions.BuildReference"/>) -- so a duplicate dispatch (the live
 /// <see cref="ActivityLifecycleSubscriber"/> racing Task 6's periodic reconciliation sweep, or two
 /// pods both observing the same completion) is a no-op via <see cref="StatechartDispatcher"/>'s
-/// epoch gate, not a double-advance. Shared by BOTH the fast path (this task's subscriber) and the
-/// backstop sweep (Task 6) -- neither owns its own copy of this logic.
+/// epoch gate, not a double-advance.
 /// </summary>
 public sealed class ActivityOutcomeDispatcher
 {
@@ -33,16 +34,8 @@ public sealed class ActivityOutcomeDispatcher
         _logger = logger;
     }
 
-    /// <summary>
-    /// Reads <paramref name="instanceId"/>'s terminal <c>Data</c> (an activity's own
-    /// <c>{ event, payload }</c> outcome shape, per its <c>emit-outcome</c>-style leaf step) and
-    /// dispatches that event to <paramref name="entityId"/>, armed on <paramref name="launchEpoch"/>.
-    /// </summary>
     public async Task DispatchCompletion(string instanceId, string entityId, long launchEpoch)
     {
-        // Settle-poll: the WorkflowCompleted notification precedes the terminal commit (spike §2),
-        // so never trust the first read. (When called from the sweep the instance is already Complete,
-        // so this returns immediately.)
         var inst = await _persistence.GetWorkflowInstance(instanceId, CancellationToken.None).ConfigureAwait(false);
         var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
         while (inst.Status != WorkflowStatus.Complete && DateTime.UtcNow < deadline)
@@ -59,24 +52,23 @@ public sealed class ActivityOutcomeDispatcher
             return;
         }
 
-        var data = inst.Data as JObject ?? JObject.FromObject(inst.Data);
-        var evt = data["event"]?.Value<string>();
+        var data = inst.Data as JsonObject
+            ?? JsonSerializer.SerializeToNode(inst.Data, ShokuninJsonOptions.Default)!.AsObject();
+        var evt = data["event"]?.GetValue<string>();
         if (evt is null)
         {
             _logger.LogWarning("Activity {Id} completed with no 'event' in terminal Data.", instanceId);
             return;
         }
 
-        // ARMED with the launch epoch -> the epoch gate makes a duplicate (sweep vs live, or two pods) idempotent.
+        var payload = data["payload"] is JsonObject payloadObj
+            ? payloadObj.DeepClone().AsObject()
+            : null;
+
         await _dispatcher.Dispatch(entityId,
-            new StateEvent(evt, data["payload"] as JObject, ArmedSeq: launchEpoch)).ConfigureAwait(false);
+            new StateEvent(evt, payload, ArmedSeq: launchEpoch)).ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// Dispatches the reserved <see cref="ActivityConventions.FailedEvent"/> for <paramref name="entityId"/>,
-    /// armed on <paramref name="launchEpoch"/> -- Task 4's minimal <c>Failed</c> path marks the entity
-    /// <see cref="Runtime.EntityStatus.Failed"/> when the current state has no domain transition for it.
-    /// </summary>
     public Task DispatchFailure(string entityId, long launchEpoch) =>
         _dispatcher.Dispatch(entityId, new StateEvent(ActivityConventions.FailedEvent, ArmedSeq: launchEpoch));
 }

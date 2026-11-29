@@ -1,31 +1,31 @@
 using System.Collections.Generic;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 
 namespace Shokunin.Workflows.Paths;
 
 /// <summary>
-/// Writes a value at a simple dotted JSONPath location inside a JObject, creating missing
-/// intermediate objects. Shared by <see cref="Steps.SchemaStep{TInput,TOutput}"/>'s OutputPath
-/// write and the generic <c>waitFor</c> shape's EventData landing, so the one proven write path
-/// is not duplicated. Grammar via <see cref="SimpleLocationPathGrammar"/>.
+/// Writes a value at a simple dotted JSONPath location inside a <see cref="JsonObject"/>, creating
+/// missing intermediate objects. Shared by <see cref="Steps.SchemaStep{TInput,TOutput}"/>'s
+/// OutputPath write and the generic <c>waitFor</c> shape's EventData landing, so the one proven
+/// write path is not duplicated. Grammar via <see cref="SimpleLocationPathGrammar"/>.
 /// </summary>
 internal static class LocationWriter
 {
-    public static void WriteAtPath(JObject root, string path, JToken value)
+    public static void WriteAtPath(JsonObject root, string path, JsonNode? value)
     {
         var segments = ParseSimpleLocationPath(path);
         var current = root;
         for (var i = 0; i < segments.Count - 1; i++)
         {
             var segment = segments[i];
-            if (current[segment] is not JObject next)
+            if (current[segment] is not JsonObject next)
             {
-                next = new JObject();
+                next = new JsonObject();
                 current[segment] = next;
             }
             current = next;
         }
-        current[segments[^1]] = value;
+        current[segments[^1]] = value?.Parent is not null ? value.DeepClone() : value;
     }
 
     // Body copied verbatim from SchemaStep.ParseSimpleLocationPath (same diagnostics, same grammar).

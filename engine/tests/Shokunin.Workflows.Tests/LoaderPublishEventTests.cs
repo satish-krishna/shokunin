@@ -2,7 +2,7 @@ using System;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Shokunin.Workflows.Loading;
 using Shokunin.Workflows.Steps;
 using WorkflowCore.Interface;
@@ -73,16 +73,16 @@ public class LoaderPublishEventTests
         host.Start();
         try
         {
-            var waiterId = await host.StartWorkflow("loader-publish-waiter", new JObject());
+            var waiterId = await host.StartWorkflow("loader-publish-waiter", new JsonObject());
 
             // The emitter is a SEPARATE workflow instance: its own Data seeds the payload the
             // PublishEventStep reads at $.body and forwards as the published event's payload.
-            var emitterData = new JObject { ["body"] = new JObject { ["ok"] = true } };
+            var emitterData = new JsonObject { ["body"] = new JsonObject { ["ok"] = true } };
             await host.StartWorkflow("loader-publish-emitter", emitterData);
 
             var waiterDone = await WaitForCompletionOrTimeout(persistence, waiterId, TimeSpan.FromSeconds(10));
             waiterDone.Status.Should().Be(WorkflowStatus.Complete);
-            ((JObject)waiterDone.Data)["got"]!["ok"]!.Value<bool>().Should().BeTrue();
+            ((JsonObject)waiterDone.Data)["got"]!["ok"]!.GetValue<bool>().Should().BeTrue();
         }
         finally { host.Stop(); }
     }

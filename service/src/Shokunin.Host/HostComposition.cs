@@ -1,7 +1,8 @@
 using System.Reflection;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using FastEndpoints;
-using FastEndpoints.Swagger;
+using FastEndpoints.OpenApi;
 using Medallion.Threading.Postgres;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
@@ -81,28 +82,13 @@ public static class HostComposition
                 o.DisableAutoDiscovery = true;
                 o.Assemblies = endpointAssemblies;
             })
-            .SwaggerDocument(o =>
+            .OpenApiDocument(o =>
             {
-                o.DocumentSettings = s =>
-                {
-                    s.Title = "Shokunin API";
-                    s.Version = "v1";
-                };
-
-                // Belt-and-suspenders, not the actual fix for the ordering hazard this document
-                // generator has (see ConfigurePipeline's remarks on why UseFastEndpoints() must run
-                // before UseSwaggerGen()): decompiled (FastEndpoints.Swagger.Extensions.SwaggerDocument),
-                // this action's JsonSerializerOptions starts as a COPY of the global, mutable
-                // Config.SerOpts.Options -- populated by UseFastEndpoints()'s ConfigureSerializerOnce --
-                // and only feeds NJsonSchema's response/request BODY schema generation. It does NOT
-                // reach FastEndpoints.Swagger's separate static SelectedJsonNamingPolicy field (captured
-                // from Config.SerOpts.Options one line before this delegate runs, at the call site), which
-                // is what governs QUERY-PARAMETER and header naming (OperationProcessor.
-                // ApplyPropNamingPolicy) -- so this line alone cannot substitute for the correct
-                // UseFastEndpoints-before-UseSwaggerGen call order; it only pins the half of the output
-                // this settings object actually controls, explicitly, rather than leaving it to inherit
-                // whatever Config.SerOpts.Options happens to be.
-                o.SerializerSettings = opts => opts.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
+                o.Title = "Shokunin API";
+                o.Version = "v1";
+                // Emit OpenAPI 3.0.x (nullable: true) rather than 3.1 (type: ["string", "null"])
+                // because @openapi-codegen/typescript 11.x maps 3.1 type arrays to `void`.
+                o.ConfigureOpenApi = oa => oa.OpenApiVersion = Microsoft.OpenApi.OpenApiSpecVersion.OpenApi3_0;
             });
         }
 
@@ -339,60 +325,42 @@ public static class HostComposition
     }
 
     /// <summary>
-    /// Swagger's raw document/UI middleware (registered by <c>UseSwaggerGen</c>) and Scalar's UI both
-    /// live under these two path prefixes. Used by <see cref="AuthenticatedOrApiDocsHandler"/> to scope
-    /// the default-deny fallback policy away from them -- see <see cref="ConfigurePipeline"/>'s remarks
-    /// on why a path-scoped middleware branch (<c>app.UseWhen</c>) does not work here.
+    /// The OpenAPI document endpoint (mapped by <c>MapOpenApi</c>) and Scalar's UI both live under
+    /// these two path prefixes. Used by <see cref="AuthenticatedOrApiDocsHandler"/> to scope the
+    /// default-deny fallback policy away from them.
     /// </summary>
     internal static bool IsApiDocsPath(PathString path) =>
-        path.StartsWithSegments("/swagger") || path.StartsWithSegments("/scalar");
+        path.StartsWithSegments("/openapi") || path.StartsWithSegments("/scalar");
 
     public static void ConfigurePipeline(WebApplication app)
     {
         app.UseExceptionHandler();
 
         // UseFastEndpoints MUST run after UseAuthentication/UseAuthorization (so FastEndpoints' own
-        // routes stay behind default-deny) and BEFORE UseSwaggerGen (see ConfigureServices'
-        // SwaggerDocument remarks on why: the FIRST call to UseFastEndpoints is what populates
-        // FastEndpoints' process-wide camelCase naming policy, and FastEndpoints.Swagger's document
-        // generator captures that policy synchronously, as a side effect of UseSwaggerGen() being
-        // called, not lazily per-request). That fixes both ends this method used to fight over: this
-        // is the SAME statement order as before Task 3 touched this file.
+        // routes stay behind default-deny) and BEFORE MapOpenApi (so FastEndpoints' serializer
+        // options are configured before OpenAPI schemas are generated).
         //
-        // Swagger/Scalar are exempted from the ASP.NET Core AuthorizationMiddleware.
-        // FallbackPolicy the same way it applies to a request matching NO endpoint at all (see
-        // TriageWorkflowTests' Unversioned_instance_route_is_not_served for that same mechanism) --
-        // NSwag's document/UI middleware (UseSwaggerGen -> NSwagApplicationBuilderExtensions.UseOpenApi/
-        // UseSwaggerUi) is raw IApplicationBuilder middleware, never routed through UseEndpoints, so it
-        // always falls into that "no endpoint matched" case. Swagger/Scalar expose only the API's SHAPE,
-        // not the data behind it, and gating them breaks legitimate tooling that has no reason to hold a
-        // bearer token -- this repo's own tools/codegen/dump-spec.ts included, which boots the host and
-        // fetches /swagger/v1/swagger.json unauthenticated.
-        //
-        // The exemption is NOT a path-scoped app.UseWhen(...) branch around Authentication/
-        // Authorization -- that was tried twice and reverted both times: reproduced directly (fresh
-        // process, fresh build, verified no stale listener on the port), a request to
-        // /swagger/v1/swagger.json still 401'd, and NEITHER app.UseWhen's own predicate NOR a raw
-        // app.Use(...) middleware placed as the literal first statement of this method ever printed a
-        // debug line for that specific request, while the exact same debug lines printed correctly for
-        // every other path (including /health/live) in the same running process. Something upstream of
-        // this method's own built pipeline is short-circuiting that one path before ANY of this method's
-        // middleware runs, for a reason not chased down further; it is a real, open question about this
-        // specific FastEndpoints/NSwag/ASP.NET Core combination, not something this fix depends on
-        // answering. The FallbackPolicy itself is what actually exempts the doc instead (see
+        // OpenAPI/Scalar expose only the API's SHAPE, not the data behind it, and gating them breaks
+        // legitimate tooling that has no reason to hold a bearer token -- this repo's own
+        // tools/codegen/dump-spec.ts included, which boots the host and fetches /openapi/v1.json
+        // unauthenticated. The FallbackPolicy itself exempts them (see
         // AuthenticatedOrApiDocsRequirement, registered in ConfigureServices): UseAuthentication/
-        // UseAuthorization keep running, completely unconditionally, for every request -- the same as
-        // before Task 3 -- and the policy explicitly succeeds for an unauthenticated caller ONLY when
-        // IsApiDocsPath matches the request path.
+        // UseAuthorization keep running unconditionally for every request, and the policy explicitly
+        // succeeds for an unauthenticated caller ONLY when IsApiDocsPath matches the request path.
         app.UseAuthentication();
         app.UseAuthorization();
 
         var endpointAssemblies = app.Services.GetRequiredService<EndpointAssemblies>();
         if (endpointAssemblies.Assemblies.Length > 0)
         {
-            app.UseFastEndpoints(c => c.Errors.UseProblemDetails());
-            app.UseSwaggerGen();
-            app.MapScalarApiReference(o => o.WithOpenApiRoutePattern("/swagger/v1/swagger.json"));
+            app.UseFastEndpoints(c =>
+            {
+                c.Errors.UseProblemDetails();
+                c.Serializer.Options.Converters.Add(
+                    new JsonStringEnumConverter(JsonNamingPolicy.CamelCase, allowIntegerValues: false));
+            });
+            app.MapOpenApi();
+            app.MapScalarApiReference(o => o.WithOpenApiRoutePattern("/openapi/v1.json"));
         }
 
         // A liveness probe cannot present a bearer token, so this route opts out of the fallback

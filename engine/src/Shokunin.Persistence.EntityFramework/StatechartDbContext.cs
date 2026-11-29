@@ -1,6 +1,6 @@
 using System;
+using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
-using Newtonsoft.Json.Linq;
 using Shokunin.Statecharts.Runtime;
 
 namespace Shokunin.Persistence.EntityFramework;
@@ -45,7 +45,7 @@ public class StatechartDbContext(DbContextOptions<StatechartDbContext> options) 
             b.Property(e => e.DefinitionVersion).IsRequired();
             b.Property(e => e.State).IsRequired();
             b.Property(e => e.Data)
-                .HasConversion(new JObjectValueConverter())
+                .HasConversion(new JsonObjectValueConverter())
                 .HasColumnType("text");
 
             b.Property(e => e.CreatedUtc).IsRequired();
@@ -90,7 +90,7 @@ public class EntityRow
     public int DefinitionVersion { get; set; }
     public string State { get; set; } = string.Empty;
     public EntityStatus Status { get; set; }
-    public JObject Data { get; set; } = new();
+    public JsonObject Data { get; set; } = new();
     public long Seq { get; set; }
     public DateTimeOffset? ClosedAt { get; set; }
     public DateTime CreatedUtc { get; set; }

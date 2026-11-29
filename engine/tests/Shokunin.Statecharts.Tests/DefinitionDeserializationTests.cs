@@ -1,6 +1,7 @@
+using System.Text.Json;
 using FluentAssertions;
-using Newtonsoft.Json;
 using Shokunin.Statecharts.Definition;
+using Shokunin.Workflows.Json;
 using Xunit;
 
 namespace Shokunin.Statecharts.Tests;
@@ -24,11 +25,11 @@ public class DefinitionDeserializationTests
     [Fact]
     public void Deserializes_states_transitions_guards_and_dataSchema()
     {
-        var def = JsonConvert.DeserializeObject<StatechartDefinition>(Json)!;
+        var def = JsonSerializer.Deserialize<StatechartDefinition>(Json, ShokuninJsonOptions.DefinitionLoader)!;
 
         def.EntityType.Should().Be("sample");
         def.Initial.Should().Be("a");
-        def.DataSchema!.Value<string>("type").Should().Be("object");
+        def.DataSchema!["type"]!.GetValue<string>().Should().Be("object");
         def.States.Should().ContainKeys("a", "b", "c");
         def.States["a"].Activity.Should().Be("a-wf");
         def.States["a"].On["go"].Should().HaveCount(2);

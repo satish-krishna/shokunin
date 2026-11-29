@@ -6,7 +6,7 @@
 
 **Evidence grades.** Every entry is marked:
 
-- **Verified — source.** Read in workflow-core's own source at tag `v3.14.0` (commit `a37e3e3`). Clone it: `git clone --depth 1 --branch v3.14.0 https://github.com/danielgerlag/workflow-core` outside this repository. Do not decompile and do not infer from behavior.
+- **Verified — source.** Read in workflow-core's own source (`v3.14.0`, re-verified at `v3.22.0`). Clone it: `git clone --depth 1 --branch v3.22.0 https://github.com/danielgerlag/workflow-core` outside this repository. Do not decompile and do not infer from behavior.
 - **Verified — experiment.** Reproduced by running something, with the observation recorded.
 - **Assumed.** Believed, load-bearing, and *not* independently checked. These are the entries most likely to be wrong.
 
@@ -14,7 +14,7 @@ A claim that is neither verified nor marked assumed does not belong in this docu
 
 ---
 
-## 1. workflow-core 3.14.0
+## 1. workflow-core 3.22.0
 
 The one hard rule that shapes everything below: **never fork it.** Every constraint here is therefore a wall to design around, not a bug to patch.
 
@@ -129,7 +129,7 @@ This matters because `seq` is the epoch: an escalation timer armed at `seq = N` 
 
 **Verified — experiment.** EF emits SQL naming every mapped column, so a model column with no migration fails on the first query. It emits no SQL naming an index, unique constraint, check constraint, default value, or max length — so drift in those is completely invisible, and a green suite will happily ship a constraint that does not exist.
 
-`dotnet ef migrations has-pending-model-changes` arrived in EF Core 9; this repository is pinned to EF Core 8.0.17 by workflow-core's dependency graph, so that check is unavailable.
+`dotnet ef migrations has-pending-model-changes` arrived in EF Core 9; following the `WorkflowCore 3.22.0` / EF Core `9.0.22` upgrade (ADR-0035), that check is now available alongside `EfModelDriftGate`.
 
 ---
 

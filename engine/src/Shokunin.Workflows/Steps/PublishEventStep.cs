@@ -1,5 +1,6 @@
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
-using Newtonsoft.Json.Linq;
+using Shokunin.Workflows.Binding;
 using WorkflowCore.Interface;
 using WorkflowCore.Models;
 
@@ -22,6 +23,8 @@ namespace Shokunin.Workflows.Steps;
 /// </remarks>
 public sealed class PublishEventStep : StepBodyAsync
 {
+    private static readonly JsonPathBinder PathBinder = new();
+
     private readonly IWorkflowHost _host;
 
     public PublishEventStep(IWorkflowHost host) => _host = host;
@@ -34,12 +37,19 @@ public sealed class PublishEventStep : StepBodyAsync
 
     public override async Task<ExecutionResult> RunAsync(IStepExecutionContext ctx)
     {
-        var data = (JObject)ctx.Workflow.Data;
-        JToken payload = string.IsNullOrEmpty(PayloadPath)
-            ? new JObject()
-            : data.SelectToken(PayloadPath) ?? JValue.CreateNull();
+        var data = (JsonObject)ctx.Workflow.Data;
+        JsonNode? payload;
+        if (string.IsNullOrEmpty(PayloadPath))
+        {
+            payload = new JsonObject();
+        }
+        else
+        {
+            var selection = PathBinder.Select(data, PayloadPath);
+            payload = selection.Found ? selection.Value : null;
+        }
 
-        await _host.PublishEvent(EventName, EventKey, payload).ConfigureAwait(false);
+        await _host.PublishEvent(EventName, EventKey, payload!).ConfigureAwait(false);
 
         return ExecutionResult.Next();
     }

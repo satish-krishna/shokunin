@@ -5,7 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Shokunin.Persistence.EntityFramework;
 using Shokunin.Persistence.Postgres;
 using Shokunin.Locking.Postgres;
@@ -136,7 +136,7 @@ public class TransparentSerializeTests : IClassFixture<PostgresFixture>
                 DefinitionVersion = 1,
                 State = "build",
                 Status = EntityStatus.InProgress,
-                Data = new JObject { ["title"] = "Some feature", ["riskLevel"] = "high" },
+                Data = new JsonObject { ["title"] = "Some feature", ["riskLevel"] = "high" },
                 Seq = 0,
                 CreatedUtc = DateTime.UtcNow,
             });

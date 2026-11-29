@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Linq.Expressions;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
 using Shokunin.Workflows.Binding;
 using Shokunin.Workflows.ErrorHandling;
 using Shokunin.Workflows.Schemas;
@@ -251,7 +250,7 @@ internal static class SchemaStepBuilder
         {
             throw new InvalidOperationException(
                 $"Workflow '{workflowId}': routing enum on step '{stepDefinition.Id}' (outcomeFrom " +
-                $"'{outcomeFrom}') must be string-serialized via StringEnumConverter to match string " +
+                $"'{outcomeFrom}') must be string-serialized via JsonStringEnumConverter to match string " +
                 "outcomes keys.");
         }
 

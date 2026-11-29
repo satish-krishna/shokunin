@@ -5,7 +5,7 @@ using System.Text.Json;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Shokunin.SharedKernel;
 using Shokunin.Statecharts.Durable;
 using Shokunin.Statecharts.Runtime;
@@ -224,7 +224,7 @@ public abstract class StatechartWalkTests
         {
             Id = id,
             Version = 1,
-            DataType = typeof(JObject),
+            DataType = typeof(JsonObject),
         };
 
         definition.Steps.Add(new WorkflowStep<EmitOutcomeStubStep>
@@ -291,10 +291,10 @@ internal sealed class EmitOutcomeStubStep : StepBody
 
     public override ExecutionResult Run(IStepExecutionContext context)
     {
-        // WorkflowActivityLauncher seeds the instance with a JObject (ADR-0003: workflow data is
-        // always a JObject), so this merges the outcome at that object's root, which is the shape
+        // WorkflowActivityLauncher seeds the instance with a JsonObject (ADR-0003: workflow data is
+        // always a JsonObject), so this merges the outcome at that object's root, which is the shape
         // ActivityOutcomeDispatcher.DispatchCompletion reads.
-        var data = (JObject)context.Workflow.Data;
+        var data = (JsonObject)context.Workflow.Data;
         data["event"] = EmittedEvent;
         return ExecutionResult.Next();
     }

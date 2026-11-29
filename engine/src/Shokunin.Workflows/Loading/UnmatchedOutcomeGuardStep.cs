@@ -1,6 +1,8 @@
 using System;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
-using Newtonsoft.Json.Linq;
+using Shokunin.Workflows.Binding;
 using WorkflowCore.Interface;
 using WorkflowCore.Models;
 
@@ -24,27 +26,18 @@ namespace Shokunin.Workflows.Loading;
 /// <remarks>
 /// <para>
 /// Deliberately PUBLIC with a parameterless constructor and no constructor dependencies at all (not
-/// even <c>IBinderRegistry</c>) -- decompiling <c>WorkflowStep.ConstructBody(IServiceProvider)</c>
-/// (see <c>SchemaStep</c>'s remarks) shows it calls <c>serviceProvider.GetService(BodyType)</c> first
-/// and falls back to a public-parameterless-constructor <c>Activator.CreateInstance</c> only when
-/// that returns null. A parameterless constructor means this step needs NO DI registration in any
-/// host's <c>ServiceCollection</c> -- unlike every other step body in this codebase, which the host
-/// app must register by hand, a synthetic implementation-detail type the app never named in its own
-/// JSON has no natural registration point for the app to remember. Because of that, this step does
-/// NOT use the pluggable <c>IBinderRegistry</c>/<c>IPathBinder</c> abstraction to re-resolve
-/// <see cref="OutcomeFromExpression"/>'s value for its diagnostic message -- instead it makes a
-/// BEST-EFFORT re-selection via Newtonsoft's own <c>JToken.SelectToken</c> (the exact mechanism
-/// <c>JsonPathBinder</c> itself wraps, stateless, no config needed) directly against
-/// <c>ctx.Workflow.Data</c>. This is accurate for the common/default JSONPath case (matching the
-/// canonical <c>outcomeFrom</c> examples throughout this codebase) and degrades gracefully -- catching
-/// any exception and falling back to an "unresolved" placeholder in the message -- for a workflow
-/// declaring a non-JSONPath <c>inputLanguage</c> (e.g. JMESPath) whose expression syntax
-/// <c>SelectToken</c> cannot parse. Either way, the step name and the raw expression are always in the
-/// message, so the diagnostic always names WHERE to look even when it can't show the exact value.
+/// even <c>IBinderRegistry</c>). A parameterless constructor means this step needs NO DI
+/// registration in any host's <c>ServiceCollection</c>. For its diagnostic message it performs a
+/// best-effort re-selection via <see cref="JsonPathBinder"/> against <c>ctx.Workflow.Data</c>,
+/// catching any parse error for non-JSONPath <c>outcomeFrom</c> expressions and falling back to an
+/// unresolved placeholder.
 /// </para>
 /// </remarks>
 public sealed class UnmatchedOutcomeGuardStep : StepBodyAsync
 {
+    private static readonly JsonPathBinder BestEffortJsonPathBinder = new();
+    private static readonly JmesPathBinder BestEffortJmesPathBinder = new();
+
     /// <summary>The workflow's id, wired as a constant Input by the loader -- for the diagnostic message.</summary>
     public string? WorkflowId { get; set; }
 
@@ -61,17 +54,25 @@ public sealed class UnmatchedOutcomeGuardStep : StepBodyAsync
     public override Task<ExecutionResult> RunAsync(IStepExecutionContext ctx)
     {
         var unmatchedValueDescription = "(could not be re-resolved for this diagnostic)";
-        if (ctx.Workflow.Data is JObject data && !string.IsNullOrEmpty(OutcomeFromExpression))
+        if (ctx.Workflow.Data is JsonObject data && !string.IsNullOrEmpty(OutcomeFromExpression))
         {
             try
             {
-                var token = data.SelectToken(OutcomeFromExpression);
-                unmatchedValueDescription = token is null ? "null" : token.ToString();
+                var trimmed = OutcomeFromExpression.TrimStart();
+                IPathBinder binder = trimmed.StartsWith('$')
+                    ? BestEffortJsonPathBinder
+                    : BestEffortJmesPathBinder;
+                var selection = binder.Select(data, OutcomeFromExpression);
+                unmatchedValueDescription = !selection.Found || selection.Value is null
+                    ? "null"
+                    : selection.Value is JsonValue val && val.GetValueKind() == JsonValueKind.String
+                        ? val.GetValue<string>()
+                        : selection.Value.ToJsonString();
             }
             catch
             {
-                // Best-effort only (see this class's remarks) -- leave the fallback description for
-                // a non-JSONPath outcomeFrom expression SelectToken cannot parse.
+                // Best-effort only -- leave the fallback description if neither binder can evaluate
+                // the outcomeFrom expression.
             }
         }
 

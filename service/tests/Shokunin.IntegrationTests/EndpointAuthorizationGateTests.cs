@@ -45,26 +45,17 @@ public class EndpointAuthorizationGateTests
     /// Routes exempted deliberately, named explicitly rather than skipped silently. `/health/live`
     /// cannot present a bearer token (an availability requirement, not an authorization choice) and
     /// already calls AllowAnonymous() explicitly in HostComposition.ConfigurePipeline. The OpenAPI
-    /// document (`/swagger/v1/swagger.json`, `/swagger/v1/swagger.yaml`) and Scalar's UI (`/scalar/{
-    /// documentName?}`) are exempted by the FallbackPolicy's AuthenticatedOrApiDocsRequirement rather
-    /// than by an explicit per-endpoint AllowAnonymous() call, so their routes carry NEITHER
-    /// IAuthorizeData NOR IAllowAnonymous metadata -- a real, deliberate exemption this fact must not
-    /// mistake for a forgotten one. `_test_url_cache_` is not one of those three -- it surfaced only
-    /// by actually running this fact against a booted host, which is exactly the kind of surprise a
-    /// gate built on the real routing table is supposed to catch. It is FastEndpoints' own internal
-    /// bookkeeping route (the library maps it itself, unconditionally, whenever FastEndpoints is
-    /// wired at all -- HostComposition never calls anything named or shaped like it), not a route this
-    /// API declares or a caller can reach as part of the contract, so it is out of scope for an
-    /// endpoint-authorization gate the same way a framework's own plumbing is out of scope for SK0009,
-    /// which only ever inspects types this repository declares.
+    /// document (`/openapi/{documentName}.json`) and Scalar's UI (`/scalar/{documentName?}`) are
+    /// exempted by the FallbackPolicy's AuthenticatedOrApiDocsRequirement rather than by an explicit
+    /// per-endpoint AllowAnonymous() call, so their routes carry NEITHER IAuthorizeData NOR
+    /// IAllowAnonymous metadata -- a real, deliberate exemption this fact must not mistake for a
+    /// forgotten one.
     /// </summary>
     private static readonly HashSet<string> ExemptRoutePatterns = new(StringComparer.Ordinal)
     {
         "/health/live",
-        "/swagger/v1/swagger.json",
-        "/swagger/v1/swagger.yaml",
+        "/openapi/{documentName}.json",
         "/scalar/{documentName?}",
-        "_test_url_cache_",
     };
 
     [Fact]

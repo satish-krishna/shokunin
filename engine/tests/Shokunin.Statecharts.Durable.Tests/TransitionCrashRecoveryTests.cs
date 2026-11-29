@@ -6,7 +6,7 @@ using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Shokunin.Persistence.EntityFramework;
 using Shokunin.Persistence.Postgres;
 using Shokunin.Statecharts.Definition;
@@ -69,7 +69,7 @@ namespace Shokunin.Statecharts.Durable.Tests;
 /// <b>Task 5 of Plan 3 (statechart-plan3-per-entity-lock).</b> <c>StatechartDispatcher.Dispatch</c>
 /// no longer fire-and-forgets <c>StartWorkflow</c> -- it acquires a per-entity <see cref="IEntityLock"/>
 /// and runs the transition SYNCHRONOUSLY to completion on the calling thread via
-/// <c>ISyncWorkflowRunner.RunWorkflowSync(persistSate: true)</c> (Plan 3 Tasks 2-4). This gate
+/// <c>ISyncWorkflowRunner.RunWorkflowSync<object>(persistSate: true)</c> (Plan 3 Tasks 2-4). This gate
 /// re-proves the SAME crash-recovery guarantee through that new path:
 /// <see cref="Dispatch_driven_transition_recovers_without_double_apply_or_dropped_activity_after_a_host_restart_mid_transition"/>
 /// drives the crash-forcing transition through <c>dispatcher.Dispatch</c> (called un-awaited, since
@@ -106,9 +106,9 @@ public abstract class TransitionCrashRecoveryTests
     }
     """;
 
-    public sealed class NoopMarkerStep : SchemaStep<JObject, object>
+    public sealed class NoopMarkerStep : SchemaStep<JsonObject, object>
     {
-        protected override Task<object> Execute(JObject input, IStepExecutionContext ctx) => Task.FromResult<object>(new object());
+        protected override Task<object> Execute(JsonObject input, IStepExecutionContext ctx) => Task.FromResult<object>(new object());
     }
 
     // ------------------------------------------------------------------------------------------
@@ -219,7 +219,7 @@ public abstract class TransitionCrashRecoveryTests
                 DefinitionVersion = 1,
                 State = "plan",
                 Status = EntityStatus.WaitingOnHuman,
-                Data = new JObject { ["title"] = "Some feature", ["riskLevel"] = "high" },
+                Data = new JsonObject { ["title"] = "Some feature", ["riskLevel"] = "high" },
                 Seq = 0,
                 CreatedUtc = DateTime.UtcNow,
             });
@@ -281,13 +281,13 @@ public abstract class TransitionCrashRecoveryTests
             // Park the observer FIRST, before host2's poll loop has any chance to resume the stalled
             // instance and publish -- mirrors DurableTransitionTests/HostReentrancyOnPostgresTests'
             // "park the listener before the thing that publishes runs" ordering.
-            var observerId = await host2.StartWorkflow("activity-launch-observer", new JObject());
+            var observerId = await host2.StartWorkflow("activity-launch-observer", new JsonObject());
 
             // The activity is launched exactly once on recovery -- observed via the scripted
             // launcher's published outcome landing on the parked observer, not an internal counter.
             var observed = await Poll.UntilComplete(persistence2, observerId, TestTimeouts.ToFinish(TimeSpan.FromSeconds(20)));
             observed.Status.Should().Be(WorkflowStatus.Complete);
-            ((JObject)observed.Data)["observed"]!["activityId"]!.Value<string>().Should().Be("build-wf");
+            ((JsonObject)observed.Data)["observed"]!["activityId"]!.GetValue<string>().Should().Be("build-wf");
 
             // The entity is in the target state EXACTLY ONCE: seq advanced by exactly one hop, ONE
             // log entry for the hop -- no double-apply from ApplyTransitionStep re-running, no lost
@@ -316,7 +316,7 @@ public abstract class TransitionCrashRecoveryTests
     /// Task 5 of Plan 3 (statechart-plan3-per-entity-lock) -- re-proves the SAME crash-recovery
     /// guarantee as the test above, but through <see cref="StatechartDispatcher.Dispatch"/> (the
     /// dispatcher now runs the transition SYNCHRONOUSLY, under a per-entity <see cref="IEntityLock"/>,
-    /// via <c>ISyncWorkflowRunner.RunWorkflowSync(persistSate: true)</c>, instead of the old
+    /// via <c>ISyncWorkflowRunner.RunWorkflowSync<object>(persistSate: true)</c>, instead of the old
     /// fire-and-forget <c>host.StartWorkflow</c>). The mid-transition window is landed exactly the
     /// same way: <see cref="BlockingActivityLauncher"/> signals the instant <c>EnterStateStep</c>
     /// calls <c>Launch</c> (proof <c>ApplyTransitionStep</c>'s own pointer already committed) and then
@@ -361,7 +361,7 @@ public abstract class TransitionCrashRecoveryTests
                 DefinitionVersion = 1,
                 State = "plan",
                 Status = EntityStatus.WaitingOnHuman,
-                Data = new JObject { ["title"] = "Some feature", ["riskLevel"] = "high" },
+                Data = new JsonObject { ["title"] = "Some feature", ["riskLevel"] = "high" },
                 Seq = 0,
                 CreatedUtc = DateTime.UtcNow,
             });
@@ -424,13 +424,13 @@ public abstract class TransitionCrashRecoveryTests
         {
             // Park the observer FIRST, before host2's poll loop has any chance to resume the stalled
             // instance and publish.
-            var observerId = await host2.StartWorkflow("activity-launch-observer", new JObject());
+            var observerId = await host2.StartWorkflow("activity-launch-observer", new JsonObject());
 
             // The activity is launched exactly once on recovery -- observed via the scripted
             // launcher's published outcome landing on the parked observer, not an internal counter.
             var observed = await Poll.UntilComplete(persistence2, observerId, TestTimeouts.ToFinish(TimeSpan.FromSeconds(20)));
             observed.Status.Should().Be(WorkflowStatus.Complete);
-            ((JObject)observed.Data)["observed"]!["activityId"]!.Value<string>().Should().Be("build-wf");
+            ((JsonObject)observed.Data)["observed"]!["activityId"]!.GetValue<string>().Should().Be("build-wf");
 
             // The entity is in the target state EXACTLY ONCE: seq advanced by exactly one hop, ONE
             // log entry for the hop -- no double-apply from ApplyTransitionStep re-running under the

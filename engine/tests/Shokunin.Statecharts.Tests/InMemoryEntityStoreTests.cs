@@ -1,7 +1,7 @@
 using System;
 using System.Linq;
 using FluentAssertions;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Shokunin.Statecharts.Runtime;
 using Xunit;
 
@@ -12,7 +12,7 @@ public class InMemoryEntityStoreTests
     private static EntityInstance New(string id) => new()
     {
         Id = id, EntityType = "sample", DefinitionId = "test-def", DefinitionVersion = 1,
-        State = "a", Status = EntityStatus.InProgress, Data = new JObject(), Seq = 0,
+        State = "a", Status = EntityStatus.InProgress, Data = new JsonObject(), Seq = 0,
         CreatedUtc = DateTime.UtcNow
     };
 
@@ -130,7 +130,7 @@ public class InMemoryEntityStoreTests
         e2.Data["y"] = 2;
         store.Save(e2);
         e2.Data["y"] = 999;  // mutate after save
-        store.Load("e1")!.Data["y"]!.Value<int>().Should().Be(2);
+        store.Load("e1")!.Data["y"]!.GetValue<int>().Should().Be(2);
     }
 
     [Fact]

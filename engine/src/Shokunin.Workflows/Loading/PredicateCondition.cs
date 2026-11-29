@@ -1,33 +1,38 @@
 using System;
 using System.Linq.Expressions;
-using Newtonsoft.Json.Linq;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Shokunin.Workflows.Binding;
 
 namespace Shokunin.Workflows.Loading;
 
 /// <summary>
 /// Wires an `if`/`while` boolean predicate onto a stock If/While primitive's `bool Condition`.
-/// The source lambda evaluates the predicate over the JObject Data and converts the result to a
-/// bool via <see cref="ToBool"/>, which THROWS on any non-boolean resolution -- combined with the
-/// container step's ErrorBehavior=Terminate, a malformed predicate ends the instance Terminated
-/// (never silent-false, never uncapped retry).
+/// The source lambda evaluates the predicate over the <see cref="JsonObject"/> Data and converts
+/// the result to a bool via <see cref="ToBool"/>, which THROWS on any non-boolean resolution --
+/// combined with the container step's ErrorBehavior=Terminate, a malformed predicate ends the
+/// instance Terminated (never silent-false, never uncapped retry).
 /// </summary>
 internal static class PredicateCondition
 {
-    public static bool ToBool(JToken? token, string workflowId, string stepId, string expr)
+    public static bool ToBool(PathSelection selection, string workflowId, string stepId, string expr)
     {
-        if (token is JValue { Type: JTokenType.Boolean } value)
+        if (selection.Found
+            && selection.Value is JsonValue value
+            && value.GetValueKind() is JsonValueKind.True or JsonValueKind.False)
         {
-            return (bool)value.Value!;
+            return value.GetValue<bool>();
         }
 
-        var describe = token is null ? "no match (null)" : $"a {token.Type} ('{token}')";
+        var describe = !selection.Found || selection.Value is null
+            ? "no match (null)"
+            : $"a {selection.Value.GetValueKind()} ('{selection.Value.ToJsonString()}')";
         throw new InvalidOperationException(
             $"Workflow '{workflowId}': step '{stepId}' condition '{expr}' resolved to {describe}, " +
             "not a boolean. An if/while predicate must resolve to a JSON boolean.");
     }
 
-    // (object data) => PredicateCondition.ToBool(binder.Select((JObject)data, expr), wf, stepId, expr)
+    // (object data) => PredicateCondition.ToBool(binder.Select((JsonObject)data, expr), wf, stepId, expr)
     public static LambdaExpression BuildSource(IPathBinder binder, string workflowId, string stepId, string expr)
     {
         var selectMethod = typeof(IPathBinder).GetMethod(nameof(IPathBinder.Select))!;
@@ -36,7 +41,7 @@ internal static class PredicateCondition
         var selectCall = Expression.Call(
             Expression.Constant(binder, typeof(IPathBinder)),
             selectMethod,
-            Expression.Convert(dataParam, typeof(JObject)),
+            Expression.Convert(dataParam, typeof(JsonObject)),
             Expression.Constant(expr, typeof(string)));
         var toBoolCall = Expression.Call(
             toBoolMethod, selectCall,

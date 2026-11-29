@@ -5,7 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Shokunin.Persistence.EntityFramework;
 using Shokunin.Persistence.Postgres;
 using Shokunin.Locking.Postgres;
@@ -390,7 +390,7 @@ public class StaleEnterStateReadTests : IClassFixture<PostgresFixture>
                 DefinitionVersion = 1,
                 State = "plan",
                 Status = EntityStatus.WaitingOnHuman,
-                Data = new JObject { ["title"] = "Some feature", ["riskLevel"] = "high" },
+                Data = new JsonObject { ["title"] = "Some feature", ["riskLevel"] = "high" },
                 Seq = 0,
                 CreatedUtc = DateTime.UtcNow,
             });
@@ -516,7 +516,7 @@ public class StaleEnterStateReadTests : IClassFixture<PostgresFixture>
         host.Start();
         try
         {
-            await dispatcher.Create("f1", TestCatalog.DefinitionId, TestCatalog.Version, new JObject { ["title"] = "Some feature", ["riskLevel"] = "high" });
+            await dispatcher.Create("f1", TestCatalog.DefinitionId, TestCatalog.Version, new JsonObject { ["title"] = "Some feature", ["riskLevel"] = "high" });
 
             // Dispatch 1 (plan -> build): un-awaited -- it acquires the per-entity lock, runs
             // ApplyTransitionStep, then EnterStateStep's Load call parks on the SAME gate as the RED

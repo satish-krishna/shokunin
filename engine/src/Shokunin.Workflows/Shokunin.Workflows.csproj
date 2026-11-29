@@ -1,12 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
-    <PackageReference Include="JmesPath.Net" />
+    <PackageReference Include="Corvus.Text.Json.JsonPath" />
+    <PackageReference Include="Corvus.Text.Json.JMESPath" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
-    <PackageReference Include="NJsonSchema" />
-    <PackageReference Include="NJsonSchema.NewtonsoftJson" />
     <PackageReference Include="WorkflowCore" />
-    <PackageReference Include="Newtonsoft.Json" />
   </ItemGroup>
 
 </Project>

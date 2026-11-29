@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 using FluentAssertions;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Shokunin.Statecharts.Definition;
 using Shokunin.Statecharts.Runtime;
 using Shokunin.Workflows.Binding;
@@ -42,7 +42,7 @@ public class StatechartRuntimeTests
         var rt = new StatechartRuntime(def, store, new BinderRegistry().Resolve("jmespath"),
             new FakeInvoker(_ => new[] { new StateEvent("go") }), () => DateTimeOffset.UnixEpoch);
 
-        var e = rt.Create("e1", new JObject());
+        var e = rt.Create("e1", new JsonObject());
 
         store.Load("e1")!.State.Should().Be("b");
         store.Load("e1")!.Status.Should().Be(EntityStatus.Completed);
@@ -65,7 +65,7 @@ public class StatechartRuntimeTests
         var rt = new StatechartRuntime(def, store, new BinderRegistry().Resolve("jmespath"),
             new FakeInvoker(_ => Array.Empty<StateEvent>()), () => DateTimeOffset.UnixEpoch);
 
-        rt.Create("e1", new JObject());
+        rt.Create("e1", new JsonObject());
         store.Load("e1")!.Status.Should().Be(EntityStatus.WaitingOnHuman);
 
         rt.Dispatch("e1", new StateEvent("approved", By: "user:jane"));
@@ -99,8 +99,8 @@ public class StatechartRuntimeTests
         var rt = new StatechartRuntime(def, store, new BinderRegistry().Resolve("jmespath"),
             new FakeInvoker(_ => Array.Empty<StateEvent>()), () => DateTimeOffset.UnixEpoch);
 
-        rt.Create("e1", new JObject());
-        rt.Dispatch("e1", new StateEvent("decided", new JObject { ["risk"] = "high" }));
+        rt.Create("e1", new JsonObject());
+        rt.Dispatch("e1", new StateEvent("decided", new JsonObject { ["risk"] = "high" }));
         store.Load("e1")!.State.Should().Be("hi");
     }
 
@@ -112,7 +112,7 @@ public class StatechartRuntimeTests
         // activity emits nothing, so the entity rests in 'a' waiting
         var rt = new StatechartRuntime(def, store, new BinderRegistry().Resolve("jmespath"),
             new FakeInvoker(_ => Array.Empty<StateEvent>()), () => DateTimeOffset.UnixEpoch);
-        rt.Create("e1", new JObject());
+        rt.Create("e1", new JsonObject());
         var before = store.Load("e1")!;
 
         rt.Dispatch("e1", new StateEvent("nonsense"));

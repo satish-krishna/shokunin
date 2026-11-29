@@ -3,7 +3,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Shokunin.Persistence.EntityFramework;
 using Shokunin.Persistence.Postgres;
 using Shokunin.Statecharts.Definition;
@@ -114,8 +114,8 @@ public abstract class MultiDefinitionDispatchTests
         host.Start();
         try
         {
-            await dispatcher.Create("a1", "chart-a", 1, new JObject());
-            await dispatcher.Create("b1", "chart-b", 1, new JObject());
+            await dispatcher.Create("a1", "chart-a", 1, new JsonObject());
+            await dispatcher.Create("b1", "chart-b", 1, new JsonObject());
 
             // The SAME event type, routed differently by each entity's own pinned definition.
             await dispatcher.Dispatch("a1", new StateEvent("go"));

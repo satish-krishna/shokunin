@@ -1,7 +1,7 @@
 using System;
 using System.IO;
 using FluentAssertions;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Shokunin.Modules.Workflows.Infrastructure.Kata;
 using Xunit;
 
@@ -38,8 +38,8 @@ public class ResultJsonReaderTests
 
             error.Should().BeNull();
             verdict.Should().NotBeNull();
-            verdict!["severity"]!.Value<string>().Should().Be("high");
-            verdict["recommendedAction"]!.Value<string>().Should().Be("escalate");
+            verdict!["severity"]!.GetValue<string>().Should().Be("high");
+            verdict["recommendedAction"]!.GetValue<string>().Should().Be("escalate");
         }
         finally
         {

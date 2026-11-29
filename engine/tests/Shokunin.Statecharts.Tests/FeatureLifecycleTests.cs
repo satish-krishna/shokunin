@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using FluentAssertions;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Shokunin.Statecharts.Definition;
 using Shokunin.Statecharts.Runtime;
 using Shokunin.Workflows.Binding;
@@ -36,7 +36,7 @@ public class FeatureLifecycleTests
             new ScriptedActivities(), () => DateTimeOffset.UnixEpoch);
 
         // Create: sits in 'plan' (no activity) waiting on human PRD approval.
-        rt.Create("f1", new JObject { ["title"] = "SSO login", ["riskLevel"] = "high" });
+        rt.Create("f1", new JsonObject { ["title"] = "SSO login", ["riskLevel"] = "high" });
         store.Load("f1")!.State.Should().Be("plan");
         store.Load("f1")!.Status.Should().Be(EntityStatus.WaitingOnHuman);
 
@@ -66,7 +66,7 @@ public class FeatureLifecycleTests
         var rt = new StatechartRuntime(def, new InMemoryEntityStore(), new BinderRegistry().Resolve("jmespath"),
             new ScriptedActivities(), () => DateTimeOffset.UnixEpoch);
 
-        var act = () => rt.Create("bad", new JObject { ["title"] = "x", ["riskLevel"] = "critical" }); // not in enum
+        var act = () => rt.Create("bad", new JsonObject { ["title"] = "x", ["riskLevel"] = "critical" }); // not in enum
         act.Should().Throw<DataValidationException>();
     }
 }

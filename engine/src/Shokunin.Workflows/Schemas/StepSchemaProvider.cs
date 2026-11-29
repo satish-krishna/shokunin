@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Concurrent;
-using NJsonSchema.NewtonsoftJson.Generation;
+using System.Text.Json.Nodes;
+using System.Text.Json.Schema;
+using Shokunin.Workflows.Json;
 using Shokunin.Workflows.Steps;
 
 namespace Shokunin.Workflows.Schemas;
@@ -8,44 +10,49 @@ namespace Shokunin.Workflows.Schemas;
 /// <summary>
 /// Default <see cref="IStepSchemaProvider"/> implementation: reflects
 /// <c>SchemaStep&lt;TInput, TOutput&gt;</c>'s generic arguments off a concrete step
-/// <see cref="Type"/>, generates an NJsonSchema <see cref="NJsonSchema.JsonSchema"/> for each, and caches
-/// the resulting <see cref="StepSchema"/> by <see cref="Type"/> in a
-/// <see cref="ConcurrentDictionary{TKey,TValue}"/> -- same singleton-registry shape as
-/// <c>Shokunin.Workflows.Loading.StepTypeRegistry</c>, <c>Shokunin.Workflows.Binding.BinderRegistry</c>,
-/// and <c>Shokunin.Workflows.ErrorHandling.StepErrorPolicyStore</c>. <see cref="Steps.SchemaStep{TInput, TOutput}"/>
-/// itself is untouched -- this class only REFLECTS over concrete step types, it does not modify or
-/// subclass the proven step base.
+/// <see cref="Type"/>, generates a JSON Schema <see cref="JsonObject"/> for each via .NET's
+/// built-in <see cref="JsonSchemaExporter"/> using <see cref="ShokuninJsonOptions.Default"/>, and
+/// caches the resulting <see cref="StepSchema"/> by <see cref="Type"/>.
 /// </summary>
 /// <remarks>
-/// <para>
-/// Generates via the <c>NJsonSchema.NewtonsoftJson</c> generator (<see cref="NewtonsoftJsonSchemaGenerator"/>,
-/// backed by <see cref="NewtonsoftJsonSchemaGeneratorSettings"/>) rather than NJsonSchema's default
-/// System.Text.Json-based generator, so schema generation reasons about the same Newtonsoft contract
-/// model (<c>JsonPropertyAttribute</c>, <c>JsonConverterAttribute</c>, <c>DefaultContractResolver</c>)
-/// that <c>SchemaStep.WriteOutput</c>'s <c>JObject.FromObject</c>/<c>JToken.FromObject</c> calls use at
-/// runtime.
-/// </para>
-/// <para>
-/// <b>Deliberately does NOT register a global <c>StringEnumConverter</c></b> on the shared
-/// <see cref="NewtonsoftJsonSchemaGeneratorSettings"/> -- a plain <c>new NewtonsoftJsonSchemaGeneratorSettings()</c>
-/// (default, empty <c>SerializerSettings.Converters</c>) is used instead, so generation HONORS each
-/// <c>TInput</c>/<c>TOutput</c> DTO's own Newtonsoft enum serialization rather than overriding it. Decompiling
-/// <c>NJsonSchema.NewtonsoftJson.Generation.NewtonsoftJsonReflectionService.IsStringEnum</c> confirms it
-/// checks <c>SerializerSettings.Converters.OfType&lt;StringEnumConverter&gt;()</c> FIRST (a global
-/// converter would force every enum to string, erasing the string-vs-numeric signal) and only falls back,
-/// when that list is empty, to checking whether the enum TYPE/PROPERTY itself carries
-/// <c>[JsonConverter(typeof(StringEnumConverter))]</c> -- exactly the same attribute-driven contract
-/// resolution <c>JObject.FromObject</c>'s Newtonsoft default serializer applies at runtime (see
-/// <see cref="StepSchema"/>'s remarks). The result: an attributed enum generates a STRING-typed schema
-/// (<c>Enumeration</c> holds string names), an unattributed enum generates an INTEGER-typed schema
-/// (<c>Enumeration</c> holds numeric values) -- both cases now genuinely match what the runtime emits,
-/// and <see cref="StepSchema.IsRoutingEnumStringSerialized"/> lets a caller tell which one it
-/// got instead of the schema silently lying about it.
-/// </para>
+/// Because both <see cref="StepSchemaProvider"/> and <see cref="SchemaStep{TInput, TOutput}"/>
+/// share <see cref="ShokuninJsonOptions.Default"/> (global <c>camelCase</c> +
+/// <c>JsonStringEnumConverter(JsonNamingPolicy.CamelCase, allowIntegerValues: false)</c>),
+/// unattributed enums on step DTOs are automatically string-serialized and schema-exported in
+/// <c>camelCase</c>. If a CLR enum type or property explicitly overrides to numeric serialization
+/// via a custom <c>[JsonConverter]</c>, <see cref="ExporterOptions"/> stamps
+/// <c>"x-numeric-enum": true</c> so <see cref="StepSchema.IsRoutingEnumStringSerialized"/> still
+/// distinguishes numeric routing enums (rejected at load time) from non-enum properties.
 /// </remarks>
 public sealed class StepSchemaProvider : IStepSchemaProvider
 {
-    private static readonly NewtonsoftJsonSchemaGeneratorSettings GeneratorSettings = new();
+    internal const string NumericEnumExtensionKey = "x-numeric-enum";
+
+    private static readonly JsonSchemaExporterOptions ExporterOptions = new()
+    {
+        TransformSchemaNode = static (context, schema) =>
+        {
+            var underlying = Nullable.GetUnderlyingType(context.TypeInfo.Type) ?? context.TypeInfo.Type;
+            if (underlying.IsEnum)
+            {
+                if (schema is JsonObject obj)
+                {
+                    if (obj["enum"] is null)
+                    {
+                        obj[NumericEnumExtensionKey] = true;
+                    }
+                }
+                else
+                {
+                    // Custom converters (e.g. a property-level numeric enum converter) export as
+                    // boolean schema `true`; wrap as an object carrying the numeric-enum marker.
+                    return new JsonObject { [NumericEnumExtensionKey] = true };
+                }
+            }
+
+            return schema;
+        },
+    };
 
     private readonly ConcurrentDictionary<Type, StepSchema> _cache = new();
 
@@ -61,17 +68,22 @@ public sealed class StepSchemaProvider : IStepSchemaProvider
     {
         var (inputType, outputType) = ResolveSchemaStepGenericArguments(stepType);
 
-        var inputSchema = NewtonsoftJsonSchemaGenerator.FromType(inputType, GeneratorSettings);
-        var outputSchema = NewtonsoftJsonSchemaGenerator.FromType(outputType, GeneratorSettings);
+        var inputSchema = ExportAsObject(inputType);
+        var outputSchema = ExportAsObject(outputType);
 
         return new StepSchema(inputSchema, outputSchema);
+    }
+
+    private static JsonObject ExportAsObject(Type type)
+    {
+        var node = ShokuninJsonOptions.Default.GetJsonSchemaAsNode(type, ExporterOptions);
+        return node as JsonObject ?? new JsonObject();
     }
 
     /// <summary>
     /// Walks <paramref name="stepType"/>'s base-type chain looking for the closed generic
     /// <c>SchemaStep&lt;TInput, TOutput&gt;</c> and returns its two type arguments. Throws, naming
-    /// <paramref name="stepType"/>, when no ancestor is a <c>SchemaStep&lt;,&gt;</c> -- the fail-fast
-    /// this interface's contract requires for a non-SchemaStep <see cref="Type"/>.
+    /// <paramref name="stepType"/>, when no ancestor is a <c>SchemaStep&lt;,&gt;</c>.
     /// </summary>
     private static (Type Input, Type Output) ResolveSchemaStepGenericArguments(Type stepType)
     {

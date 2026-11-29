@@ -1,12 +1,13 @@
 using System;
 using System.Diagnostics;
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Newtonsoft.Json.Linq;
 using Shokunin.Statecharts.Definition;
 using Shokunin.Statecharts.Diagnostics;
 using Shokunin.Statecharts.Runtime;
+using Shokunin.Workflows.Json;
 using WorkflowCore.Interface;
 using WorkflowCore.Models;
 
@@ -70,9 +71,9 @@ public sealed class ApplyTransitionStep : StepBodyAsync
         var def = compiled.Definition;
         var state = def.States[entity.State];
 
-        var merged = (JObject)entity.Data.DeepClone();
+        var merged = entity.Data.DeepClone().AsObject();
         if (input.Payload is not null)
-            merged.Merge(input.Payload, new JsonMergeSettings { MergeArrayHandling = MergeArrayHandling.Replace });
+            JsonNodeMerge.MergeReplaceArrays(merged, input.Payload);
 
         // Both calls take `merged` RAW (unwrapped) -- Resolve wraps it internally as {"data": merged}
         // for guard evaluation (ADR-0017); do not wrap it here too. Mirrors StatechartRuntime.Drain.

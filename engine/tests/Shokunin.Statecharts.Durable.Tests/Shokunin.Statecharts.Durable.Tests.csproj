@@ -13,7 +13,6 @@
     <PackageReference Include="Testcontainers.PostgreSql" />
     <PackageReference Include="Npgsql" />
     <PackageReference Include="Microsoft.EntityFrameworkCore" />
-    <PackageReference Include="Newtonsoft.Json" />
     <PackageReference Include="EphemeralMongo" />
     <PackageReference Include="MongoDB.Driver" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />

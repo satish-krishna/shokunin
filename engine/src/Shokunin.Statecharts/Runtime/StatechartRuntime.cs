@@ -1,11 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
-using Newtonsoft.Json.Linq;
 using Shokunin.Statecharts.Definition;
 using Shokunin.Statecharts.Diagnostics;
 using Shokunin.Workflows.Binding;
+using Shokunin.Workflows.Json;
 
 namespace Shokunin.Statecharts.Runtime;
 
@@ -34,7 +35,7 @@ public sealed class StatechartRuntime
         _logger = logger ?? NullLogger<StatechartRuntime>.Instance;
     }
 
-    public EntityInstance Create(string id, JObject initialData)
+    public EntityInstance Create(string id, JsonObject initialData)
     {
         _validator.Validate(initialData);
         var state = _def.States[_def.Initial];
@@ -108,8 +109,8 @@ public sealed class StatechartRuntime
             var entity = _store.Load(entityId) ?? throw new InvalidOperationException($"Entity '{entityId}' not found.");
             var state = _def.States[entity.State];
 
-            var merged = (JObject)entity.Data.DeepClone();
-            if (evt.Payload is not null) merged.Merge(evt.Payload, new JsonMergeSettings { MergeArrayHandling = MergeArrayHandling.Replace });
+            var merged = entity.Data.DeepClone().AsObject();
+            if (evt.Payload is not null) JsonNodeMerge.MergeReplaceArrays(merged, evt.Payload);
 
             // Both calls take `merged` RAW (unwrapped) -- Resolve wraps it internally as
             // {"data": merged} for guard evaluation (ADR-0017); do not wrap it here too.

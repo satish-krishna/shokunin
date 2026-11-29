@@ -1,6 +1,8 @@
 # 3. Carry workflow data as a JObject
 
-Status: accepted
+Status: superseded by ADR-0035
+
+Superseded by [ADR-0035](0035-system-text-json-and-string-enums.md), which replaces `Newtonsoft.Json.Linq.JObject` with `System.Text.Json.Nodes.JsonObject` across the engine and service while keeping JSON as the canonical workflow-data carrier.
 
 ## Context
 

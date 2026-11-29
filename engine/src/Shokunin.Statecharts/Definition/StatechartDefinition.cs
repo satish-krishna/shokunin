@@ -1,15 +1,15 @@
 using System.Collections.Generic;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 
 namespace Shokunin.Statecharts.Definition;
 
 public sealed class StatechartDefinition
 {
-    [JsonProperty("entityType", Required = Required.Always)] public string EntityType { get; set; } = default!;
-    [JsonProperty("version", Required = Required.Always)] public int Version { get; set; }
-    [JsonProperty("dataSchema")] public JObject? DataSchema { get; set; }
-    [JsonProperty("initial", Required = Required.Always)] public string Initial { get; set; } = default!;
-    [JsonProperty("states", Required = Required.Always)] public IReadOnlyDictionary<string, StateDefinition> States { get; set; }
+    [JsonRequired] public string EntityType { get; set; } = default!;
+    [JsonRequired] public int Version { get; set; }
+    public JsonObject? DataSchema { get; set; }
+    [JsonRequired] public string Initial { get; set; } = default!;
+    [JsonRequired] public IReadOnlyDictionary<string, StateDefinition> States { get; set; }
         = new Dictionary<string, StateDefinition>();
 }

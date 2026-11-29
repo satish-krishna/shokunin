@@ -3,7 +3,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Shokunin.Workflows.Binding;
 using Shokunin.Workflows.ErrorHandling;
 using Shokunin.Workflows.Loading;
@@ -29,7 +29,7 @@ namespace Shokunin.Workflows.Tests;
 /// exists in this repo). Reuses the existing <see cref="IItemSink"/>/<see cref="ListItemSink"/>/
 /// <see cref="Unit"/> test scaffolding from <c>SchemaStepItemModeTests</c>, but defines its OWN
 /// body/marker step types below (distinct names from the if/while test files): <c>MarkStep</c>/
-/// <c>AfterStep</c> are PLAIN <c>SchemaStep&lt;JObject, Unit&gt;</c>s (whole-document bind, no
+/// <c>AfterStep</c> are PLAIN <c>SchemaStep&lt;JsonObject, Unit&gt;</c>s (whole-document bind, no
 /// write-back -- a parallel branch step is side-effect-only, unlike an if/while body which may write
 /// Data).
 /// </remarks>
@@ -70,7 +70,7 @@ public class LoaderParallelTests
         host.Start();
         try
         {
-            var data = new JObject { ["untouched"] = "x" };
+            var data = new JsonObject { ["untouched"] = "x" };
             var wfId = await host.StartWorkflow("fan", data);
             var instance = await WaitForCompletionOrTimeout(persistence, wfId, TimeSpan.FromSeconds(15));
 
@@ -79,7 +79,7 @@ public class LoaderParallelTests
             sink.Recorded.Where(x => x as string == "mark").Should().HaveCount(3);
             sink.Recorded.Should().Contain("__after__");
             // side-effect-only: branches did not write Data
-            ((JObject)instance.Data).Properties().Select(p => p.Name).Should().Equal("untouched");
+            ((JsonObject)instance.Data).Select(p => p.Key).Should().Equal("untouched");
         }
         finally { host.Stop(); }
     }
@@ -261,11 +261,11 @@ public class LoaderParallelTests
 /// from Data (read-only) and its output is discarded (<see cref="SchemaStepOutputMode.Discarded"/> is
 /// applied by <see cref="Shokunin.Workflows.Loading.Shapes.ParallelStrategy"/>, not here).
 /// </summary>
-public sealed class MarkStep : SchemaStep<JObject, Unit>
+public sealed class MarkStep : SchemaStep<JsonObject, Unit>
 {
     private readonly IItemSink _sink;
     public MarkStep(IItemSink sink) => _sink = sink;
-    protected override Task<Unit> Execute(JObject input, IStepExecutionContext ctx)
+    protected override Task<Unit> Execute(JsonObject input, IStepExecutionContext ctx)
     {
         _sink.Record("mark");
         return Task.FromResult(Unit.Value);
@@ -276,11 +276,11 @@ public sealed class MarkStep : SchemaStep<JObject, Unit>
 /// A PLAIN marker step for the parallel container's `next` continuation -- proves the container
 /// joins all branches and advances past itself rather than dead-ending.
 /// </summary>
-public sealed class AfterStep : SchemaStep<JObject, Unit>
+public sealed class AfterStep : SchemaStep<JsonObject, Unit>
 {
     private readonly IItemSink _sink;
     public AfterStep(IItemSink sink) => _sink = sink;
-    protected override Task<Unit> Execute(JObject input, IStepExecutionContext ctx)
+    protected override Task<Unit> Execute(JsonObject input, IStepExecutionContext ctx)
     {
         _sink.Record("__after__");
         return Task.FromResult(Unit.Value);

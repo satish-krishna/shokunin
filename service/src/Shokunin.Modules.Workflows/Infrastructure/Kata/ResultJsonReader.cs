@@ -1,20 +1,17 @@
 using System;
 using System.IO;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace Shokunin.Modules.Workflows.Infrastructure.Kata;
 
-/// <summary>Reads the kata verdict convention (<c>&lt;workdir&gt;/result.json</c>, see the
-/// kata-orchestration design doc) into a <see cref="JObject"/>. A missing file, a malformed
-/// file, or a file whose top-level shape is not a JSON object is a DEFINED failure mode: this
-/// returns null and reports why via <paramref name="error"/> -- it NEVER throws for any of
-/// those cases and never blocks. <see cref="InProcessKataLauncher"/> maps a null result to the
-/// "error" outcome; a workflow parked on a kata run must always be resumed with *some* outcome,
-/// never left hanging on an unhandled exception in a background task nobody awaits.</summary>
+/// <summary>Reads the kata verdict convention (<c>&lt;workdir&gt;/result.json</c>) into a
+/// <see cref="JsonObject"/>. A missing file, a malformed file, or a file whose top-level shape is
+/// not a JSON object is a DEFINED failure mode: returns null and reports why via
+/// <paramref name="error"/> -- never throws and never blocks.</summary>
 public static class ResultJsonReader
 {
-    public static JObject? Read(string workdir, out string? error)
+    public static JsonObject? Read(string workdir, out string? error)
     {
         if (string.IsNullOrWhiteSpace(workdir))
         {
@@ -41,10 +38,10 @@ public static class ResultJsonReader
             return null;
         }
 
-        JToken token;
+        JsonNode? node;
         try
         {
-            token = JToken.Parse(text);
+            node = JsonNode.Parse(text);
         }
         catch (JsonException ex)
         {
@@ -52,9 +49,10 @@ public static class ResultJsonReader
             return null;
         }
 
-        if (token is not JObject obj)
+        if (node is not JsonObject obj)
         {
-            error = $"result.json at '{path}' must contain a JSON object at its root, found {token.Type}.";
+            var foundKind = node is null ? "Null" : node.GetValueKind().ToString();
+            error = $"result.json at '{path}' must contain a JSON object at its root, found {foundKind}.";
             return null;
         }
 

@@ -4,7 +4,7 @@ using System.Linq.Expressions;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Shokunin.Workflows.Binding;
 using Shokunin.Persistence.Mongo;
 using Shokunin.Workflows.Steps;
@@ -19,7 +19,7 @@ namespace Shokunin.Workflows.Tests;
 /// (no ctor-resolved <c>IBinderRegistry</c> -- each hand-built step below sets its own
 /// <see cref="SchemaStep{TInput, TOutput}.Binder"/> directly, mirroring what
 /// <c>ShokuninDefinitionLoader</c> does for a JSON-loaded workflow; see <c>LoaderLeafTests</c>/
-/// <c>LoaderBranchingTests</c> for the loader-injected end-to-end proof), a guarded <c>JObject</c>
+/// <c>LoaderBranchingTests</c> for the loader-injected end-to-end proof), a guarded <c>JsonObject</c>
 /// cast, and <c>OutputPath</c> always JSONPath regardless of the read <c>Binder</c>'s language.
 ///
 /// <para>
@@ -69,7 +69,7 @@ public class SchemaStepTests : IClassFixture<MongoFixture>
         {
             Id = id,
             Version = 1,
-            DataType = typeof(JObject),
+            DataType = typeof(JsonObject),
         };
 
         for (var i = 0; i < stepBodyTypes.Length; i++)
@@ -128,7 +128,7 @@ public class SchemaStepTests : IClassFixture<MongoFixture>
 
     public record ScoreOut(int Value);
 
-    public class OutputPathStep : SchemaStep<JObject, ScoreOut>
+    public class OutputPathStep : SchemaStep<JsonObject, ScoreOut>
     {
         public OutputPathStep()
         {
@@ -136,7 +136,7 @@ public class SchemaStepTests : IClassFixture<MongoFixture>
             OutputPath = "$.score";
         }
 
-        protected override Task<ScoreOut> Execute(JObject input, IStepExecutionContext ctx)
+        protected override Task<ScoreOut> Execute(JsonObject input, IStepExecutionContext ctx)
         {
             return Task.FromResult(new ScoreOut(99));
         }
@@ -158,17 +158,17 @@ public class SchemaStepTests : IClassFixture<MongoFixture>
         host.Start();
         try
         {
-            var seed = new JObject { ["other"] = "untouched" };
+            var seed = new JsonObject { ["other"] = "untouched" };
             var workflowId = await host.StartWorkflow(definitionId, seed);
 
             var instance = await WaitForCompletionOrTimeout(persistence, workflowId, TimeSpan.FromSeconds(10));
             instance.Status.Should().Be(WorkflowStatus.Complete);
 
             var persisted = await persistence.GetWorkflowInstance(workflowId);
-            var data = persisted.Data.Should().BeOfType<JObject>().Subject;
+            var data = persisted.Data.Should().BeOfType<JsonObject>().Subject;
 
-            data["score"]!["Value"]!.Value<int>().Should().Be(99);
-            data["other"]!.Value<string>().Should().Be("untouched");
+            data["score"]!["value"]!.GetValue<int>().Should().Be(99);
+            data["other"]!.GetValue<string>().Should().Be("untouched");
         }
         finally
         {
@@ -184,16 +184,16 @@ public class SchemaStepTests : IClassFixture<MongoFixture>
 
     public record DecisionOut(string Decision);
 
-    public class OutcomeFromStep : SchemaStep<JObject, DecisionOut>
+    public class OutcomeFromStep : SchemaStep<JsonObject, DecisionOut>
     {
         public OutcomeFromStep()
         {
             Binder = new JsonPathBinder();
             OutputPath = "$.score";
-            OutcomeFrom = "$.score.Decision";
+            OutcomeFrom = "$.score.decision";
         }
 
-        protected override Task<DecisionOut> Execute(JObject input, IStepExecutionContext ctx)
+        protected override Task<DecisionOut> Execute(JsonObject input, IStepExecutionContext ctx)
         {
             return Task.FromResult(new DecisionOut("approve"));
         }
@@ -205,7 +205,7 @@ public class SchemaStepTests : IClassFixture<MongoFixture>
         var step = new OutcomeFromStep();
         var ctx = new StepExecutionContext
         {
-            Workflow = new WorkflowInstance { Data = new JObject() },
+            Workflow = new WorkflowInstance { Data = new JsonObject() },
         };
 
         var result = await step.RunAsync(ctx);
@@ -215,8 +215,8 @@ public class SchemaStepTests : IClassFixture<MongoFixture>
 
         // OutputPath still landed the output DTO at $.score before OutcomeFrom read it back out --
         // proves OutcomeFrom evaluates over the POST-output data, not the pre-output input.
-        var data = (JObject)ctx.Workflow.Data;
-        data["score"]!["Decision"]!.Value<string>().Should().Be("approve");
+        var data = (JsonObject)ctx.Workflow.Data;
+        data["score"]!["decision"]!.GetValue<string>().Should().Be("approve");
     }
 
     // ------------------------------------------------------------------------------------------
@@ -260,17 +260,17 @@ public class SchemaStepTests : IClassFixture<MongoFixture>
         host.Start();
         try
         {
-            var seed = new JObject { ["order"] = new JObject { ["total"] = 100 } };
+            var seed = new JsonObject { ["order"] = new JsonObject { ["total"] = 100 } };
             var workflowId = await host.StartWorkflow(definitionId, seed);
 
             var instance = await WaitForCompletionOrTimeout(persistence, workflowId, TimeSpan.FromSeconds(10));
             instance.Status.Should().Be(WorkflowStatus.Complete);
 
             var persisted = await persistence.GetWorkflowInstance(workflowId);
-            var data = persisted.Data.Should().BeOfType<JObject>().Subject;
+            var data = persisted.Data.Should().BeOfType<JsonObject>().Subject;
 
-            data["result"]!["Doubled"]!.Value<int>().Should().Be(200);
-            data["order"]!["total"]!.Value<int>().Should().Be(100);
+            data["result"]!["doubled"]!.GetValue<int>().Should().Be(200);
+            data["order"]!["total"]!.GetValue<int>().Should().Be(100);
         }
         finally
         {
@@ -279,34 +279,34 @@ public class SchemaStepTests : IClassFixture<MongoFixture>
     }
 
     // ------------------------------------------------------------------------------------------
-    // Caveat 3: the guarded JObject cast, exercised directly against RunAsync (no host needed).
+    // Caveat 3: the guarded JsonObject cast, exercised directly against RunAsync (no host needed).
     // ------------------------------------------------------------------------------------------
 
-    public class GuardedCastStep : SchemaStep<JObject, JObject>
+    public class GuardedCastStep : SchemaStep<JsonObject, JsonObject>
     {
-        protected override Task<JObject> Execute(JObject input, IStepExecutionContext ctx)
+        protected override Task<JsonObject> Execute(JsonObject input, IStepExecutionContext ctx)
         {
             return Task.FromResult(input);
         }
     }
 
-    private sealed record NotAJObject(int Value);
+    private sealed record NotAJsonObject(int Value);
 
     [Fact]
-    public async Task RunAsync_throws_a_diagnostic_naming_the_actual_type_when_workflow_data_is_not_a_JObject()
+    public async Task RunAsync_throws_a_diagnostic_naming_the_actual_type_when_workflow_data_is_not_a_JsonObject()
     {
-        // No Binder set -- irrelevant here: RunAsync's JObject guard throws before ReadInput ever
+        // No Binder set -- irrelevant here: RunAsync's JsonObject guard throws before ReadInput ever
         // calls ResolveReadBinder(), so this step never needs one.
         var step = new GuardedCastStep();
         var ctx = new StepExecutionContext
         {
-            Workflow = new WorkflowInstance { Data = new NotAJObject(1) },
+            Workflow = new WorkflowInstance { Data = new NotAJsonObject(1) },
         };
 
         var act = () => step.RunAsync(ctx);
 
         var exception = await act.Should().ThrowAsync<InvalidOperationException>();
-        exception.Which.Message.Should().Contain(typeof(NotAJObject).FullName!);
+        exception.Which.Message.Should().Contain(typeof(NotAJsonObject).FullName!);
         exception.Which.Message.Should().Contain("ADR-0003");
     }
 
@@ -314,7 +314,7 @@ public class SchemaStepTests : IClassFixture<MongoFixture>
     // ReadInput no-match diagnostic (names the path).
     // ------------------------------------------------------------------------------------------
 
-    public class MissingPathStep : SchemaStep<JObject, JObject>
+    public class MissingPathStep : SchemaStep<JsonObject, JsonObject>
     {
         public MissingPathStep()
         {
@@ -322,7 +322,7 @@ public class SchemaStepTests : IClassFixture<MongoFixture>
             InputPath = "$.nonexistent.path";
         }
 
-        protected override Task<JObject> Execute(JObject input, IStepExecutionContext ctx)
+        protected override Task<JsonObject> Execute(JsonObject input, IStepExecutionContext ctx)
         {
             return Task.FromResult(input);
         }
@@ -334,7 +334,7 @@ public class SchemaStepTests : IClassFixture<MongoFixture>
         var step = new MissingPathStep();
         var ctx = new StepExecutionContext
         {
-            Workflow = new WorkflowInstance { Data = new JObject() },
+            Workflow = new WorkflowInstance { Data = new JsonObject() },
         };
 
         var act = () => step.RunAsync(ctx);

@@ -6,7 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Shokunin.Locking.Postgres;
 using Shokunin.Persistence.EntityFramework;
 using Shokunin.Persistence.Postgres;
@@ -184,7 +184,7 @@ public class ActivitySweepRecoveryTests : IClassFixture<PostgresFixture>
                 DefinitionVersion = 1,
                 State = "build",
                 Status = EntityStatus.InProgress,
-                Data = new JObject { ["title"] = "SSO login", ["riskLevel"] = "high" },
+                Data = new JsonObject { ["title"] = "SSO login", ["riskLevel"] = "high" },
                 Seq = launchEpoch,
                 CreatedUtc = DateTime.UtcNow,
             };
@@ -297,7 +297,7 @@ public class ActivitySweepRecoveryTests : IClassFixture<PostgresFixture>
                 DefinitionVersion = 1,
                 State = "working",
                 Status = EntityStatus.InProgress,
-                Data = new JObject(),
+                Data = new JsonObject(),
                 Seq = launchEpoch,
                 CreatedUtc = DateTime.UtcNow,
             };

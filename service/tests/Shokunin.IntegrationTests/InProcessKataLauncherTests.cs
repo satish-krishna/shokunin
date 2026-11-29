@@ -9,7 +9,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Shokunin.Modules.Workflows.Domain;
 using Shokunin.Modules.Workflows.Infrastructure.Kata;
 using Shokunin.Modules.Workflows.Persistence.Postgres;
@@ -93,13 +93,13 @@ public class InProcessKataLauncherTests(KeycloakFixture keycloak)
             var client = factory.CreateAuthenticatedClient(await keycloak.ServiceTokenAsync(Scopes.All));
             var host = factory.Services.GetRequiredService<IWorkflowHost>();
 
-            var seed = new JObject
+            var seed = new JsonObject
             {
-                ["spec"] = new JObject
+                ["spec"] = new JsonObject
                 {
                     ["task"] = "triage-alert",
                     ["workdir"] = workdir,
-                    ["skills"] = new JArray("triage-alert"),
+                    ["skills"] = new JsonArray("triage-alert"),
                     ["maxTurns"] = 8,
                     ["timeoutSecs"] = 600,
                 },
@@ -143,10 +143,10 @@ public class InProcessKataLauncherTests(KeycloakFixture keycloak)
             // shape actually happened, end to end -- not just in the unit-tested writer).
             var runSpecPath = Path.Combine(workdir, ".shokunin-run-spec.json");
             File.Exists(runSpecPath).Should().BeTrue();
-            var runSpec = JObject.Parse(File.ReadAllText(runSpecPath));
-            runSpec["schema"]!.Value<int>().Should().Be(1);
-            runSpec["task"]!.Value<string>().Should().Be("triage-alert");
-            runSpec["workdir"]!.Value<string>().Should().Be(workdir);
+            var runSpec = JsonNode.Parse(File.ReadAllText(runSpecPath))!.AsObject();
+            runSpec["schema"]!.GetValue<int>().Should().Be(1);
+            runSpec["task"]!.GetValue<string>().Should().Be("triage-alert");
+            runSpec["workdir"]!.GetValue<string>().Should().Be(workdir);
 
             using var db = new TriageDbContext(
                 new DbContextOptionsBuilder<TriageDbContext>().UseNpgsql(factory.ConnectionString).Options);
@@ -260,13 +260,13 @@ public class InProcessKataLauncherTests(KeycloakFixture keycloak)
         host.Start();
         try
         {
-            var seed = new JObject
+            var seed = new JsonObject
             {
-                ["spec"] = new JObject
+                ["spec"] = new JsonObject
                 {
                     ["task"] = "triage-alert",
                     ["workdir"] = Path.GetTempPath(),
-                    ["skills"] = new JArray("triage-alert"),
+                    ["skills"] = new JsonArray("triage-alert"),
                     ["maxTurns"] = 8,
                     ["timeoutSecs"] = 600,
                 },
@@ -278,9 +278,11 @@ public class InProcessKataLauncherTests(KeycloakFixture keycloak)
             // Never hung: the instance resumed and completed, it did not park forever.
             instance.Status.Should().Be(WorkflowStatus.Complete);
 
-            var data = instance.Data.Should().BeOfType<JObject>().Subject;
-            data["outcome"]!["exit"]!.Value<string>().Should().Be("error");
-            data["outcome"]!["verdict"]!.Type.Should().Be(JTokenType.Null);
+            var data = instance.Data.Should().BeOfType<JsonObject>().Subject;
+            var outcome = data["outcome"]!.AsObject();
+            outcome["exit"]!.GetValue<string>().Should().Be("error");
+            outcome.ContainsKey("verdict").Should().BeTrue();
+            outcome["verdict"].Should().BeNull();
         }
         finally
         {

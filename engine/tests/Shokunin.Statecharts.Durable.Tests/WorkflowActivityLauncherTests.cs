@@ -6,7 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Shokunin.Persistence.EntityFramework;
 using Shokunin.Persistence.Postgres;
 using Shokunin.Statecharts.Runtime;
@@ -123,7 +123,7 @@ public class WorkflowActivityLauncherTests : IClassFixture<PostgresFixture>
                 DefinitionVersion = 1,
                 State = "build",
                 Status = EntityStatus.InProgress,
-                Data = new JObject { ["title"] = "x" },
+                Data = new JsonObject { ["title"] = "x" },
                 Seq = 3,
                 CreatedUtc = DateTime.UtcNow,
             };
@@ -136,8 +136,8 @@ public class WorkflowActivityLauncherTests : IClassFixture<PostgresFixture>
                 TestTimeouts.ToFinish(TimeSpan.FromSeconds(15)));
 
             inst.Should().NotBeNull();
-            var seed = inst!.Data as JObject ?? JObject.FromObject(inst.Data);
-            seed["entityId"]!.Value<string>().Should().Be("f1");
+            var seed = inst!.Data.Should().BeOfType<JsonObject>().Subject;
+            seed["entityId"]!.GetValue<string>().Should().Be("f1");
         }
         finally
         {

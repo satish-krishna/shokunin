@@ -1,4 +1,4 @@
-using Newtonsoft.Json;
+using System.Text.Json.Serialization;
 
 namespace Shokunin.Statecharts.Definition;
 
@@ -14,9 +14,9 @@ namespace Shokunin.Statecharts.Definition;
 /// </summary>
 public sealed class DeadlineDefinition
 {
-    [JsonProperty("after", Required = Required.Always)]
+    [JsonRequired]
     public string After { get; set; } = default!;
 
-    [JsonProperty("emit", Required = Required.Always)]
+    [JsonRequired]
     public string Emit { get; set; } = default!;
 }

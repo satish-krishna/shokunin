@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Shokunin.Workflows.Binding;
 using Shokunin.Workflows.ErrorHandling;
 using Shokunin.Workflows.Loading;
@@ -22,9 +22,9 @@ namespace Shokunin.Workflows.Tests;
 /// (and is even parameterless-Activator-constructible with none at all, per
 /// <c>StepValidation.ValidateStepConstructible</c>).
 /// </summary>
-public sealed class NoopStep : SchemaStep<JObject, Unit>
+public sealed class NoopStep : SchemaStep<JsonObject, Unit>
 {
-    protected override Task<Unit> Execute(JObject input, IStepExecutionContext ctx) => Task.FromResult(Unit.Value);
+    protected override Task<Unit> Execute(JsonObject input, IStepExecutionContext ctx) => Task.FromResult(Unit.Value);
 }
 
 /// <summary>

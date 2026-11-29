@@ -2,7 +2,7 @@ using System;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Shokunin.Workflows.Loading;
 using Shokunin.Workflows.Steps;
 using WorkflowCore.Interface;
@@ -160,14 +160,14 @@ public class LoaderRecurTests
             // Seed MUST include "done": false -- PredicateCondition.ToBool throws on a non-boolean
             // (including an absent/null) resolution, and StopCondition is evaluated BEFORE the body
             // has run even once.
-            var seed = new JObject { ["count"] = 0, ["done"] = false };
+            var seed = new JsonObject { ["count"] = 0, ["done"] = false };
             var wfId = await host.StartWorkflow("wf-recur-stop", seed);
             var instance = await WaitForCompletionOrTimeout(persistence, wfId, TimeSpan.FromSeconds(15));
 
             instance.Status.Should().Be(WorkflowStatus.Complete);
-            var data = (JObject)instance.Data;
-            data["count"]!.Value<int>().Should().Be(3, "the body must run exactly 3 times before StopCondition flips true");
-            data["done"]!.Value<bool>().Should().BeTrue();
+            var data = (JsonObject)instance.Data;
+            data["count"]!.GetValue<int>().Should().Be(3, "the body must run exactly 3 times before StopCondition flips true");
+            data["done"]!.GetValue<bool>().Should().BeTrue();
         }
         finally
         {
@@ -205,12 +205,12 @@ public class LoaderRecurTests
 /// exactly like the while-loop counterpart's data-mutating body, is how the loop makes progress toward
 /// <c>until</c>).
 /// </summary>
-public sealed class IncrementRecurCountStep : SchemaStep<JObject, Unit>
+public sealed class IncrementRecurCountStep : SchemaStep<JsonObject, Unit>
 {
-    protected override Task<Unit> Execute(JObject input, IStepExecutionContext ctx)
+    protected override Task<Unit> Execute(JsonObject input, IStepExecutionContext ctx)
     {
-        var data = (JObject)ctx.Workflow.Data;
-        var count = (data["count"]?.Value<int>() ?? 0) + 1;
+        var data = (JsonObject)ctx.Workflow.Data;
+        var count = (data["count"]?.GetValue<int>() ?? 0) + 1;
         data["count"] = count;
         if (count >= 3)
         {

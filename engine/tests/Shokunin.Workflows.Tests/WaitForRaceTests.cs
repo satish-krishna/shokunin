@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Shokunin.Workflows.Binding;
 using Shokunin.Workflows.ErrorHandling;
 using Shokunin.Workflows.Loading;
@@ -94,9 +94,9 @@ public class WaitForRaceTests : IClassFixture<MongoFixture>
     /// <summary>The delay/waitFor steps in the JSON below use the shared "noop" stepType -- <see cref="TimerTestHarness.NoopStep"/>.</summary>
 
     /// <summary>Marks completion at the step's declared <c>outputPath</c> -- mirrors <c>LoaderWaitForTests.MarkDoneStep</c>.</summary>
-    public sealed class MarkDoneStep : SchemaStep<JObject, bool>
+    public sealed class MarkDoneStep : SchemaStep<JsonObject, bool>
     {
-        protected override Task<bool> Execute(JObject input, IStepExecutionContext ctx) => Task.FromResult(true);
+        protected override Task<bool> Execute(JsonObject input, IStepExecutionContext ctx) => Task.FromResult(true);
     }
 
     private const string Json = """
@@ -134,18 +134,18 @@ public class WaitForRaceTests : IClassFixture<MongoFixture>
         host.Start();
         try
         {
-            var id = await host.StartWorkflow("waitfor-race", new JObject());
+            var id = await host.StartWorkflow("waitfor-race", new JsonObject());
 
             // Publish IMMEDIATELY -- the instance is still parked on the 3s delay, has not
             // subscribed to the event yet. This forces the adversarial "publish before subscribe"
             // ordering the whole no-deadline design depends on tolerating.
-            await host.PublishEvent("kata.done", "race-key", new JObject { ["severity"] = "high" });
+            await host.PublishEvent("kata.done", "race-key", new JsonObject { ["severity"] = "high" });
 
             // If workflow-core drops an event with no matching subscriber at publish time, this
             // hangs and times out -- that would be the architectural wall per ADR-0002.
             var done = await WaitForCompletionOrTimeout(persistence, id, TimeSpan.FromSeconds(20));
             done.Status.Should().Be(WorkflowStatus.Complete);
-            ((JObject)done.Data)["outcome"]!["severity"]!.Value<string>().Should().Be("high");
+            ((JsonObject)done.Data)["outcome"]!["severity"]!.GetValue<string>().Should().Be("high");
         }
         finally
         {

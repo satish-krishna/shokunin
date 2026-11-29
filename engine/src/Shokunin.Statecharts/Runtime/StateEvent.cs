@@ -1,4 +1,4 @@
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 
 namespace Shokunin.Statecharts.Runtime;
 
@@ -11,4 +11,4 @@ namespace Shokunin.Statecharts.Runtime;
 /// <see cref="Shokunin.Statecharts.Runtime.StatechartRuntime"/> (Plan 1, in-memory) does not read
 /// this field at all -- it has no epoch gate.
 /// </summary>
-public sealed record StateEvent(string Type, JObject? Payload = null, string? By = null, long? ArmedSeq = null);
+public sealed record StateEvent(string Type, JsonObject? Payload = null, string? By = null, long? ArmedSeq = null);

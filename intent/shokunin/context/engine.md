@@ -92,7 +92,7 @@ Each rule carries one provenance tag: `seen in code`, `confirmed by engineer`, o
 
 ## Systems and integrations
 
-- **Open-source workflow library (workflow-core 3.14.0):** runs workflows, timers, parked waits and resumption after restarts. Used unmodified, through its public extension points only.
+- **Open-source workflow library (workflow-core 3.22.0):** runs workflows, timers, parked waits and resumption after restarts. Used unmodified, through its public extension points only.
 - **Postgres:** default store for entities, transition history and the workflow library's own tables, and the default lock provider.
 - **MongoDB:** alternative store and lock provider. Committing an entity change and its history together needs a replica set.
 - **In-memory store:** tests only.

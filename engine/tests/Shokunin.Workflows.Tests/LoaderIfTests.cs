@@ -4,7 +4,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Shokunin.Workflows.Binding;
 using Shokunin.Workflows.ErrorHandling;
 using Shokunin.Workflows.Loading;
@@ -32,7 +32,7 @@ namespace Shokunin.Workflows.Tests;
 /// types below: <c>RecordItemStep</c> (from that same file) is ITEM-mode
 /// (<c>SchemaStep&lt;ItemDto, Unit&gt;</c> bound via <c>BindsFromItem</c>), which an if body never
 /// sets -- unsuitable here. <c>RecordIfBodyStep</c>/<c>AfterIfStep</c> below are PLAIN
-/// <c>SchemaStep&lt;JObject, Unit&gt;</c>s (whole-document bind, the shape an if/while body and its
+/// <c>SchemaStep&lt;JsonObject, Unit&gt;</c>s (whole-document bind, the shape an if/while body and its
 /// `next` continuation actually get).
 /// </remarks>
 public class LoaderIfTests
@@ -74,7 +74,7 @@ public class LoaderIfTests
         host.Start();
         try
         {
-            var data = new JObject { ["run"] = run };
+            var data = new JsonObject { ["run"] = run };
             var wfId = await host.StartWorkflow("maybe", data);
             var instance = await WaitForCompletionOrTimeout(persistence, wfId, TimeSpan.FromSeconds(10));
 
@@ -106,7 +106,7 @@ public class LoaderIfTests
         host.Start();
         try
         {
-            var data = new JObject { ["run"] = 42 }; // a number, not a boolean
+            var data = new JsonObject { ["run"] = 42 }; // a number, not a boolean
             var wfId = await host.StartWorkflow("maybe", data);
             var instance = await WaitForCompletionOrTimeout(persistence, wfId, TimeSpan.FromSeconds(10));
             instance.Status.Should().Be(WorkflowStatus.Terminated);
@@ -153,11 +153,11 @@ public class LoaderIfTests
 /// <c>BindsFromItem</c> (contrast the foreach body steps in <c>LoaderForeachTests</c>), so
 /// <c>RecordItemStep</c> (bound from <c>ctx.Item</c>) is the wrong shape for this container.
 /// </summary>
-public sealed class RecordIfBodyStep : SchemaStep<JObject, Unit>
+public sealed class RecordIfBodyStep : SchemaStep<JsonObject, Unit>
 {
     private readonly IItemSink _sink;
     public RecordIfBodyStep(IItemSink sink) => _sink = sink;
-    protected override Task<Unit> Execute(JObject input, IStepExecutionContext ctx)
+    protected override Task<Unit> Execute(JsonObject input, IStepExecutionContext ctx)
     {
         _sink.Record("body");
         return Task.FromResult(Unit.Value);
@@ -168,11 +168,11 @@ public sealed class RecordIfBodyStep : SchemaStep<JObject, Unit>
 /// A PLAIN marker step for the if container's `next` continuation -- proves the container always
 /// advances past itself (true or false) rather than dead-ending when the predicate is false.
 /// </summary>
-public sealed class AfterIfStep : SchemaStep<JObject, Unit>
+public sealed class AfterIfStep : SchemaStep<JsonObject, Unit>
 {
     private readonly IItemSink _sink;
     public AfterIfStep(IItemSink sink) => _sink = sink;
-    protected override Task<Unit> Execute(JObject input, IStepExecutionContext ctx)
+    protected override Task<Unit> Execute(JsonObject input, IStepExecutionContext ctx)
     {
         _sink.Record("__after__");
         return Task.FromResult(Unit.Value);

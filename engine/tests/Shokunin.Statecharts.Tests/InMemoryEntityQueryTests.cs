@@ -4,7 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Shokunin.Statecharts.Runtime;
 using Xunit;
 
@@ -34,7 +34,7 @@ public class InMemoryEntityQueryTests
                 DefinitionVersion = 1,
                 State = s.State,
                 Status = s.Status,
-                Data = new JObject(),
+                Data = new JsonObject(),
                 Seq = 0,
                 CreatedUtc = Base.AddMinutes(s.MinutesOld)
             });

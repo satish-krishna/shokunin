@@ -2,7 +2,7 @@ using System.Threading.Tasks;
 using Flurl.Http;
 using Flurl.Http.Testing;
 using FluentAssertions;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Shokunin.Workflows.Binding;
 using Shokunin.Workflows.Http;
 using WorkflowCore.Models;
@@ -33,9 +33,9 @@ public class HttpCallStepTests
             OutputPath = "$.response",
         };
 
-        var data = new JObject
+        var data = new JsonObject
         {
-            ["request"] = new JObject
+            ["request"] = new JsonObject
             {
                 ["url"] = "http://bonsai.test/assess",
                 ["method"] = "GET",
@@ -49,8 +49,8 @@ public class HttpCallStepTests
 
         await step.RunAsync(ctx);
 
-        ((int)data["response"]!["status"]!).Should().Be(200);
-        data["response"]!["body"]!["status"]!.Value<string>().Should().Be("ready");
+        data["response"]!["status"]!.GetValue<int>().Should().Be(200);
+        data["response"]!["body"]!["status"]!.GetValue<string>().Should().Be("ready");
     }
 
     [Fact]
@@ -66,9 +66,9 @@ public class HttpCallStepTests
             OutputPath = "$.response",
         };
 
-        var data = new JObject
+        var data = new JsonObject
         {
-            ["request"] = new JObject
+            ["request"] = new JsonObject
             {
                 ["url"] = "http://bonsai.test/missing",
                 ["method"] = "GET",
@@ -83,8 +83,8 @@ public class HttpCallStepTests
         var act = () => step.RunAsync(ctx);
 
         await act.Should().NotThrowAsync();
-        ((int)data["response"]!["status"]!).Should().Be(404);
-        data["response"]!["body"]!["error"]!.Value<string>().Should().Be("not found");
+        data["response"]!["status"]!.GetValue<int>().Should().Be(404);
+        data["response"]!["body"]!["error"]!.GetValue<string>().Should().Be("not found");
     }
 
     [Fact]
@@ -100,14 +100,14 @@ public class HttpCallStepTests
             OutputPath = "$.response",
         };
 
-        var data = new JObject
+        var data = new JsonObject
         {
-            ["request"] = new JObject
+            ["request"] = new JsonObject
             {
                 ["url"] = "http://bonsai.test/submit",
                 ["method"] = "POST",
-                ["body"] = new JObject { ["name"] = "bonsai" },
-                ["headers"] = new JObject { ["X-Test-Header"] = "abc" },
+                ["body"] = new JsonObject { ["name"] = "bonsai" },
+                ["headers"] = new JsonObject { ["X-Test-Header"] = "abc" },
             },
         };
 
@@ -118,7 +118,7 @@ public class HttpCallStepTests
 
         await step.RunAsync(ctx);
 
-        ((int)data["response"]!["status"]!).Should().Be(201);
+        data["response"]!["status"]!.GetValue<int>().Should().Be(201);
         httpTest.ShouldHaveCalled("http://bonsai.test/submit")
             .WithVerb(System.Net.Http.HttpMethod.Post)
             .WithHeader("X-Test-Header", "abc")

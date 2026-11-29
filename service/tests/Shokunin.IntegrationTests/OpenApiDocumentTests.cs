@@ -30,7 +30,7 @@ public class OpenApiDocumentTests(KeycloakFixture keycloak) : IAsyncLifetime
     {
         var client = _client;
 
-        var response = await client.GetAsync("/swagger/v1/swagger.json");
+        var response = await client.GetAsync("/openapi/v1.json");
         var body = await response.Content.ReadAsStringAsync();
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
@@ -52,7 +52,7 @@ public class OpenApiDocumentTests(KeycloakFixture keycloak) : IAsyncLifetime
     {
         using var anonymous = _factory.CreateClient();
 
-        var response = await anonymous.GetAsync("/swagger/v1/swagger.json");
+        var response = await anonymous.GetAsync("/openapi/v1.json");
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
     }
@@ -67,7 +67,7 @@ public class OpenApiDocumentTests(KeycloakFixture keycloak) : IAsyncLifetime
     private static async Task<HashSet<string>> DeclaredSuccessStatuses(
         HttpClient client, string path, string method)
     {
-        var document = await client.GetFromJsonAsync<JsonElement>("/swagger/v1/swagger.json");
+        var document = await client.GetFromJsonAsync<JsonElement>("/openapi/v1.json");
         var responses = document.GetProperty("paths").GetProperty(path).GetProperty(method).GetProperty("responses");
 
         return responses.EnumerateObject()

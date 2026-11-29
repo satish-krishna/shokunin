@@ -2,7 +2,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Shokunin.Statecharts.Definition;
 using Shokunin.Statecharts.Runtime;
 using Shokunin.Workflows.Binding;
@@ -74,7 +74,7 @@ public class StatechartRuntimeTelemetryTests
         var store = new InMemoryEntityStore();
         var logSink = new ConcurrentQueue<(LogLevel Level, string Message)>();
         var rt = Runtime(store, new ListLogger<StatechartRuntime>(logSink));
-        rt.Create(id, new JObject());
+        rt.Create(id, new JsonObject());
 
         var spans = new ConcurrentQueue<Activity>();
         using var listener = new ActivityListener
@@ -103,7 +103,7 @@ public class StatechartRuntimeTelemetryTests
         var store = new InMemoryEntityStore();
         var logSink = new ConcurrentQueue<(LogLevel Level, string Message)>();
         var rt = Runtime(store, new ListLogger<StatechartRuntime>(logSink));
-        rt.Create(id, new JObject());
+        rt.Create(id, new JsonObject());
 
         var spans = new ConcurrentQueue<Activity>();
         using var listener = new ActivityListener

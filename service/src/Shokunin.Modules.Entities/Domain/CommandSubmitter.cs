@@ -1,14 +1,14 @@
 using System;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
-using Newtonsoft.Json.Linq;
 using Shokunin.SharedKernel;
 using Shokunin.Statecharts.Durable;
 using Shokunin.Statecharts.Runtime;
 
 namespace Shokunin.Modules.Entities.Domain;
 
-public sealed record SubmitCommandCommand(string? CommandId, string EntityId, string? EventType, JObject? Payload);
+public sealed record SubmitCommandCommand(string? CommandId, string EntityId, string? EventType, JsonObject? Payload);
 
 /// <summary>
 /// HTTP command intake: record the submission durably, dispatch it inline, and resolve the row to a
@@ -147,7 +147,7 @@ public sealed class CommandSubmitter(
     /// returns the winner's row rather than dispatching a second time.
     /// </summary>
     private async Task<Result<CommandRecord>> ClaimAndDispatch(
-        CommandRecord record, JObject? payload, CancellationToken ct)
+        CommandRecord record, JsonObject? payload, CancellationToken ct)
     {
         var now = clock().UtcDateTime;
         var claimed = await commands.TryClaim(record.CommandId, now, now - StaleClaimThreshold, ct);
@@ -169,7 +169,7 @@ public sealed class CommandSubmitter(
     }
 
     private async Task<Result<CommandRecord>> DispatchAndResolve(
-        CommandRecord record, JObject? payload, CancellationToken ct)
+        CommandRecord record, JsonObject? payload, CancellationToken ct)
     {
         DispatchOutcome outcome;
         try

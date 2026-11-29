@@ -1,5 +1,5 @@
 using FluentAssertions;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Shokunin.Modules.Entities.Domain;
 using Xunit;
 
@@ -14,8 +14,8 @@ public class CommandFingerprintTests
     [Fact]
     public void Is_stable_for_the_same_request()
     {
-        var a = CommandFingerprint.Of("E1", "prd.approved", JObject.Parse("""{"note":"ok"}"""));
-        var b = CommandFingerprint.Of("E1", "prd.approved", JObject.Parse("""{"note":"ok"}"""));
+        var a = CommandFingerprint.Of("E1", "prd.approved", JsonNode.Parse("""{"note":"ok"}""")!.AsObject());
+        var b = CommandFingerprint.Of("E1", "prd.approved", JsonNode.Parse("""{"note":"ok"}""")!.AsObject());
 
         a.Should().Be(b);
     }
@@ -25,8 +25,8 @@ public class CommandFingerprintTests
     {
         // A proxy or a differently-configured serializer may reorder keys on a retry. Treating that as
         // a different request would 409 the exact retry idempotency exists to serve.
-        var a = CommandFingerprint.Of("E1", "e", JObject.Parse("""{"x":1,"y":2}"""));
-        var b = CommandFingerprint.Of("E1", "e", JObject.Parse("""{"y":2,"x":1}"""));
+        var a = CommandFingerprint.Of("E1", "e", JsonNode.Parse("""{"x":1,"y":2}""")!.AsObject());
+        var b = CommandFingerprint.Of("E1", "e", JsonNode.Parse("""{"y":2,"x":1}""")!.AsObject());
 
         a.Should().Be(b);
     }
@@ -34,8 +34,8 @@ public class CommandFingerprintTests
     [Fact]
     public void Ignores_whitespace()
     {
-        var a = CommandFingerprint.Of("E1", "e", JObject.Parse("""{"x":1}"""));
-        var b = CommandFingerprint.Of("E1", "e", JObject.Parse("{\n  \"x\" : 1\n}"));
+        var a = CommandFingerprint.Of("E1", "e", JsonNode.Parse("""{"x":1}""")!.AsObject());
+        var b = CommandFingerprint.Of("E1", "e", JsonNode.Parse("{\n  \"x\" : 1\n}")!.AsObject());
 
         a.Should().Be(b);
     }
@@ -43,8 +43,8 @@ public class CommandFingerprintTests
     [Fact]
     public void Ignores_nested_property_order_too()
     {
-        var a = CommandFingerprint.Of("E1", "e", JObject.Parse("""{"o":{"x":1,"y":2}}"""));
-        var b = CommandFingerprint.Of("E1", "e", JObject.Parse("""{"o":{"y":2,"x":1}}"""));
+        var a = CommandFingerprint.Of("E1", "e", JsonNode.Parse("""{"o":{"x":1,"y":2}}""")!.AsObject());
+        var b = CommandFingerprint.Of("E1", "e", JsonNode.Parse("""{"o":{"y":2,"x":1}}""")!.AsObject());
 
         a.Should().Be(b);
     }
@@ -54,8 +54,8 @@ public class CommandFingerprintTests
     {
         // Arrays are ordered by meaning; sorting them would make two genuinely different payloads
         // indistinguishable and let a reused key silently pass as a replay.
-        var a = CommandFingerprint.Of("E1", "e", JObject.Parse("""{"a":[1,2]}"""));
-        var b = CommandFingerprint.Of("E1", "e", JObject.Parse("""{"a":[2,1]}"""));
+        var a = CommandFingerprint.Of("E1", "e", JsonNode.Parse("""{"a":[1,2]}""")!.AsObject());
+        var b = CommandFingerprint.Of("E1", "e", JsonNode.Parse("""{"a":[2,1]}""")!.AsObject());
 
         a.Should().NotBe(b);
     }
@@ -70,7 +70,7 @@ public class CommandFingerprintTests
 
     [Fact]
     public void Distinguishes_an_absent_payload_from_an_empty_one() =>
-        CommandFingerprint.Of("E1", "e", null).Should().NotBe(CommandFingerprint.Of("E1", "e", new JObject()));
+        CommandFingerprint.Of("E1", "e", null).Should().NotBe(CommandFingerprint.Of("E1", "e", new JsonObject()));
 
     [Fact]
     public void Framing_keeps_a_shifted_component_boundary_distinct()
@@ -88,4 +88,17 @@ public class CommandFingerprintTests
     [Fact]
     public void Fits_the_stored_column() =>
         CommandFingerprint.Of("E1", "e", null).Length.Should().Be(64, "SHA-256 as lowercase hex");
+
+    [Fact]
+    public void Golden_hash_preserves_relaxed_escaping_for_html_and_unicode_characters()
+    {
+        // Pins UnsafeRelaxedJsonEscaping: default STJ escaping would turn <, >, &, ', +, and
+        // non-ASCII Greek letters into \uXXXX escapes, silently invalidating stored idempotency
+        // fingerprints for replays containing HTML or Unicode characters.
+        // Material: 2:E11:e37:{"html":"<a>&'b'+c","uni":"οδυσσευς"}
+        var payload = JsonNode.Parse("""{"uni":"οδυσσευς","html":"<a>&'b'+c"}""")!.AsObject();
+
+        CommandFingerprint.Of("E1", "e", payload)
+            .Should().Be("be19e222e2e5ce3d7a605db70c55293a0f9872d308021d425d18362f31227d66");
+    }
 }

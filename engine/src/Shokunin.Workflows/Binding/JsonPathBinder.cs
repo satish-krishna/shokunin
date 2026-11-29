@@ -1,17 +1,17 @@
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
+using Corvus.Text.Json.JsonPath;
 
 namespace Shokunin.Workflows.Binding;
 
 /// <summary>
-/// Binds input by selecting a token from workflow data using JSONPath expressions, via
-/// Newtonsoft.Json's built-in <see cref="JToken.SelectToken(string)"/> -- no external package, no
-/// JSON string round-trip.
+/// Binds input by selecting a value from workflow data using RFC 9535 JSONPath expressions via
+/// <c>Corvus.Text.Json.JsonPath</c>.
 /// </summary>
 public class JsonPathBinder : IPathBinder
 {
     /// <summary>
     /// Evaluates a JSONPath <paramref name="expression"/> (e.g. <c>"$.order.total"</c>) against
-    /// <paramref name="data"/> via <see cref="JToken.SelectToken(string)"/>.
+    /// <paramref name="data"/> via <see cref="JsonPathEvaluator.Default"/>.
     /// </summary>
     /// <param name="data">The JSON workflow data.</param>
     /// <param name="expression">
@@ -19,25 +19,39 @@ public class JsonPathBinder : IPathBinder
     /// returned (whole-object bind).
     /// </param>
     /// <returns>
-    /// The selected token, the whole <paramref name="data"/> if <paramref name="expression"/> is
-    /// null/empty, or null if the path does not exist in <paramref name="data"/>.
+    /// <see cref="PathSelection.Match"/> with the selected node (or whole <paramref name="data"/>
+    /// when <paramref name="expression"/> is null/empty), or <see cref="PathSelection.Missing"/> if
+    /// the path does not exist in <paramref name="data"/>.
     /// </returns>
     /// <remarks>
-    /// <b>Absent vs. present-null:</b> <c>SelectToken</c> distinguishes "path absent" (returns a
-    /// real C# null) from "path present but its JSON value is literally null" (returns a non-null
-    /// <see cref="JToken"/> of <see cref="JTokenType.Null"/>). This is the opposite of
-    /// <see cref="JmesPathBinder"/>, which collapses both cases to a real C# null -- see its
-    /// <see cref="JmesPathBinder.Select"/> XML doc for the contrast.
+    /// <b>Absent vs. present-null:</b> RFC 9535 JSONPath distinguishes "path absent" (0 matched
+    /// nodes -&gt; <see cref="PathSelection.Missing"/>) from "path present with JSON null value"
+    /// (1 matched null node -&gt; <c>PathSelection(Found: true, Value: null)</c>). This contrasts
+    /// with <see cref="JmesPathBinder"/>, which collapses both cases to
+    /// <see cref="PathSelection.Missing"/>.
     /// </remarks>
-    public JToken? Select(JObject data, string? expression)
+    public PathSelection Select(JsonObject data, string? expression)
     {
-        // If no expression or empty expression, return whole object (whole-object bind).
         if (string.IsNullOrEmpty(expression))
         {
-            return data;
+            return PathSelection.Match(data);
         }
 
-        // Newtonsoft's built-in JSONPath via SelectToken.
-        return data.SelectToken(expression);
+        using var doc = CorvusJsonHelper.Parse(data);
+        var root = doc.RootElement;
+        using var result = JsonPathEvaluator.Default.QueryNodes(expression, root);
+
+        if (result.Count == 0)
+        {
+            return PathSelection.Missing;
+        }
+
+        if (result.Count > 1)
+        {
+            throw new JsonPathException(
+                $"Path '{expression}' returned multiple nodes ({result.Count}).");
+        }
+
+        return PathSelection.Match(CorvusJsonHelper.ToJsonNode(result[0]));
     }
 }

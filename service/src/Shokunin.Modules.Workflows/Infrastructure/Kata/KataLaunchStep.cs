@@ -1,5 +1,4 @@
 using System.Threading.Tasks;
-using Newtonsoft.Json;
 using Shokunin.Workflows.Steps;
 using WorkflowCore.Interface;
 
@@ -16,15 +15,12 @@ public sealed class KataLaunchIn
     public int TimeoutSecs { get; set; }
 }
 
-/// <summary>The output DTO KataLaunchStep writes to Data at its outputPath. The
-/// <see cref="JsonProperty"/> attribute is REQUIRED: SchemaStep writes output via
-/// <c>JToken.FromObject</c>, which defaults to PascalCase property names, but the downstream
-/// <c>waitFor</c> step reads the key at the case-sensitive JSONPath <c>$.kata.correlationKey</c>
-/// (camelCase). Without the attribute the key lands at <c>$.kata.CorrelationKey</c> and the
-/// downstream step silently never finds it -- no exception, just a wait that never resumes.</summary>
+/// <summary>The output DTO KataLaunchStep writes to Data at its outputPath.
+/// <c>ShokuninJsonOptions.Default</c> applies <c>camelCase</c> globally, so
+/// <see cref="CorrelationKey"/> lands at <c>$.kata.correlationKey</c> without explicit naming
+/// attributes.</summary>
 public sealed class KataLaunchOut
 {
-    [JsonProperty("correlationKey")]
     public string CorrelationKey { get; set; } = "";
 }
 
@@ -43,10 +39,6 @@ public sealed class KataLaunchStep : SchemaStep<KataLaunchIn, KataLaunchOut>
 
     protected override Task<KataLaunchOut> Execute(KataLaunchIn input, IStepExecutionContext ctx)
     {
-        // Deterministic per instance+step: a recovery re-run (e.g. after a host crash between the
-        // launcher call and the output write) recomputes the SAME key. At-least-once launch is
-        // therefore inherent to this design -- slice-1 katas are read-only, so a double-launch is
-        // tolerable; it is not idempotent, just harmless here.
         var key = $"{ctx.Workflow.Id}::{ctx.Step.ExternalId}";
 
         _launcher.Launch(

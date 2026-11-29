@@ -3,7 +3,7 @@ using System.Diagnostics;
 using System.Threading;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Shokunin.Persistence.EntityFramework;
 using Shokunin.Persistence.Postgres;
 using Shokunin.Statecharts.Definition;
@@ -86,7 +86,7 @@ public class ActivityContextFlowProbeTests : IClassFixture<PostgresFixture>
                 DefinitionVersion = 1,
                 State = "build",
                 Status = EntityStatus.InProgress,
-                Data = new JObject { ["title"] = "SSO login", ["riskLevel"] = "high" },
+                Data = new JsonObject { ["title"] = "SSO login", ["riskLevel"] = "high" },
                 Seq = 0,
                 CreatedUtc = DateTime.UtcNow,
             });
@@ -117,7 +117,7 @@ public class ActivityContextFlowProbeTests : IClassFixture<PostgresFixture>
             using var root = source.StartActivity("test.dispatch");
             root.Should().NotBeNull("the listener must sample the source for the probe to be meaningful");
 
-            await syncRunner.RunWorkflowSync(
+            await syncRunner.RunWorkflowSync<object>(
                 TransitionWorkflow.Id, 1, input, reference: null,
                 timeOut: TestTimeouts.ToFinish(TimeSpan.FromSeconds(30)), persistSate: true);
 

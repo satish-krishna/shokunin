@@ -5,7 +5,7 @@ using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Shokunin.Persistence.EntityFramework;
 using Shokunin.Persistence.Postgres;
 using Shokunin.Statecharts.Definition;
@@ -101,7 +101,7 @@ public abstract class SyncTransitionRunTests
                 DefinitionVersion = 1,
                 State = "build",
                 Status = EntityStatus.InProgress,
-                Data = new JObject { ["title"] = "SSO login", ["riskLevel"] = "high" },
+                Data = new JsonObject { ["title"] = "SSO login", ["riskLevel"] = "high" },
                 Seq = 0,
                 CreatedUtc = DateTime.UtcNow,
             });
@@ -117,7 +117,7 @@ public abstract class SyncTransitionRunTests
             var syncRunner = provider.GetRequiredService<ISyncWorkflowRunner>();
             var input = StateEventInput.Seed("f1", "build.failed", by: "user:a");
 
-            var instance = await syncRunner.RunWorkflowSync(
+            var instance = await syncRunner.RunWorkflowSync<object>(
                 TransitionWorkflow.Id, 1, input, reference: null, timeOut: TestTimeouts.ToFinish(TimeSpan.FromSeconds(30)), persistSate: true);
 
             // (1) It ran to completion synchronously -- the returned instance is Complete.

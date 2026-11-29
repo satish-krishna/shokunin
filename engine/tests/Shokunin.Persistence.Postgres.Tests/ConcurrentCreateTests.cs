@@ -3,7 +3,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Shokunin.Persistence.EntityFramework;
 using Shokunin.Statecharts.Runtime;
 using Xunit;
@@ -61,7 +61,7 @@ public class ConcurrentCreateTests : IClassFixture<PostgresFixture>
                     DefinitionVersion = 1,
                     State = "build",
                     Status = EntityStatus.InProgress,
-                    Data = new JObject(),
+                    Data = new JsonObject(),
                     Seq = 0,
                     CreatedUtc = DateTime.UtcNow,
                 });

@@ -4,7 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Shokunin.Workflows.Binding;
 using Shokunin.Workflows.ErrorHandling;
 using Shokunin.Workflows.Loading;
@@ -246,7 +246,7 @@ public class ErrorHandlingTests : IClassFixture<MongoFixture>
         host.Start();
         try
         {
-            var workflowId = await host.StartWorkflow("error-handling-max-retries-suspend", new JObject());
+            var workflowId = await host.StartWorkflow("error-handling-max-retries-suspend", new JsonObject());
 
             var instance = await WaitForStatusOrTimeout(
                 persistence, workflowId, TimeSpan.FromSeconds(15), WorkflowStatus.Suspended);
@@ -328,7 +328,7 @@ public class ErrorHandlingTests : IClassFixture<MongoFixture>
         host.Start();
         try
         {
-            var workflowId = await host.StartWorkflow("error-handling-max-retries-terminate", new JObject());
+            var workflowId = await host.StartWorkflow("error-handling-max-retries-terminate", new JsonObject());
 
             var instance = await WaitForStatusOrTimeout(
                 persistence, workflowId, TimeSpan.FromSeconds(15), WorkflowStatus.Terminated);
@@ -406,17 +406,17 @@ public class ErrorHandlingTests : IClassFixture<MongoFixture>
         host.Start();
         try
         {
-            var workflowId = await host.StartWorkflow("error-handling-max-retries-compensate", new JObject());
+            var workflowId = await host.StartWorkflow("error-handling-max-retries-compensate", new JsonObject());
 
             // Compensation does not itself complete/terminate the workflow (same as
             // Compensate_behavior_runs_the_named_compensation_step) -- poll for the marker showing up
             // in Mongo instead of a terminal status.
             var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(15);
-            JObject? data = null;
+            JsonObject? data = null;
             while (DateTime.UtcNow < deadline)
             {
                 var persisted = await persistence.GetWorkflowInstance(workflowId);
-                data = persisted.Data as JObject;
+                data = persisted.Data as JsonObject;
                 if (data?["compensation"] is not null)
                 {
                     break;
@@ -427,7 +427,7 @@ public class ErrorHandlingTests : IClassFixture<MongoFixture>
             data.Should().NotBeNull();
             data!["compensation"].Should().NotBeNull(
                 "the compensateWith step should have run once maxRetries was exhausted");
-            data["compensation"]!["Marker"]!.Value<string>().Should().Be("compensated");
+            data["compensation"]!["marker"]!.GetValue<string>().Should().Be("compensated");
 
             // Primary evidence: ACTUAL poison-step executions before it escalated to compensation.
             // maxRetries: 1 -> exactly 1 initial attempt + 1 retry == 2 executions.
@@ -483,7 +483,7 @@ public class ErrorHandlingTests : IClassFixture<MongoFixture>
         host.Start();
         try
         {
-            var workflowId = await host.StartWorkflow("error-handling-terminate", new JObject());
+            var workflowId = await host.StartWorkflow("error-handling-terminate", new JsonObject());
 
             var instance = await WaitForStatusOrTimeout(
                 persistence, workflowId, TimeSpan.FromSeconds(10), WorkflowStatus.Terminated);
@@ -541,16 +541,16 @@ public class ErrorHandlingTests : IClassFixture<MongoFixture>
         host.Start();
         try
         {
-            var workflowId = await host.StartWorkflow("error-handling-compensate", new JObject());
+            var workflowId = await host.StartWorkflow("error-handling-compensate", new JsonObject());
 
             // Compensation does not itself complete/terminate the workflow -- poll for the marker
             // showing up in Mongo instead of a terminal status.
             var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
-            JObject? data = null;
+            JsonObject? data = null;
             while (DateTime.UtcNow < deadline)
             {
                 var persisted = await persistence.GetWorkflowInstance(workflowId);
-                data = persisted.Data as JObject;
+                data = persisted.Data as JsonObject;
                 if (data?["compensation"] is not null)
                 {
                     break;
@@ -560,7 +560,7 @@ public class ErrorHandlingTests : IClassFixture<MongoFixture>
 
             data.Should().NotBeNull();
             data!["compensation"].Should().NotBeNull("the compensateWith step should have run");
-            data["compensation"]!["Marker"]!.Value<string>().Should().Be("compensated");
+            data["compensation"]!["marker"]!.GetValue<string>().Should().Be("compensated");
         }
         finally
         {
