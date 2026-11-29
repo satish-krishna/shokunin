@@ -4,7 +4,7 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Shokunin.Workflows.Binding;
 using Shokunin.Workflows.ErrorHandling;
 using Shokunin.Workflows.Loading;
@@ -254,7 +254,7 @@ public class DiConstructedStepTests : IClassFixture<MongoFixture>
         host.Start();
         try
         {
-            var seed = new JObject { ["seed"] = new JObject { ["Value"] = 41 } };
+            var seed = new JsonObject { ["seed"] = new JsonObject { ["value"] = 41 } };
             var workflowId = await host.StartWorkflow("di-constructed-step", seed);
 
             var instance = await WaitForCompletionOrTimeout(persistence, workflowId, TimeSpan.FromSeconds(10));
@@ -269,9 +269,9 @@ public class DiConstructedStepTests : IClassFixture<MongoFixture>
             // Fresh read from Mongo -- proves the loader's per-instance Inputs (Binder/inputPath/
             // outputPath) were applied AFTER DI construction: the typed output landed at outputPath.
             var persisted = await persistence.GetWorkflowInstance(workflowId);
-            var data = persisted.Data.Should().BeOfType<JObject>().Subject;
+            var data = persisted.Data.Should().BeOfType<JsonObject>().Subject;
 
-            data["result"]!["Value"]!.Value<int>().Should().Be(42);
+            data["result"]!["value"]!.GetValue<int>().Should().Be(42);
         }
         finally
         {

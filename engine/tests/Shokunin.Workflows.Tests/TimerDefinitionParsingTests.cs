@@ -1,5 +1,6 @@
+using System.Text.Json;
 using FluentAssertions;
-using Newtonsoft.Json;
+using Shokunin.Workflows.Json;
 using Shokunin.Workflows.Loading;
 using Xunit;
 
@@ -21,7 +22,7 @@ public class TimerDefinitionParsingTests
         }
         """;
 
-        var def = JsonConvert.DeserializeObject<ShokuninDefinition>(json)!;
+        var def = JsonSerializer.Deserialize<ShokuninDefinition>(json, ShokuninJsonOptions.DefinitionLoader)!;
 
         def.Steps[0].Delay.Should().Be("00:05:00");
         def.Steps[1].Schedule.Should().Be("01:00:00");

@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq.Expressions;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using WorkflowCore.Interface;
 using WorkflowCore.Models;
 
@@ -35,27 +35,6 @@ namespace Shokunin.Statecharts.Durable;
 /// Both steps here now do the same: <c>apply.ErrorBehavior = Terminate</c> and
 /// <c>enter.ErrorBehavior = Terminate</c>.
 /// </para>
-/// <para>
-/// For <see cref="ApplyTransitionStep"/> specifically, a bounded, re-resolving retry
-/// (reload the entity against its NEW state and re-attempt <c>Resolve</c>) was considered for its
-/// <see cref="Runtime.ConcurrencyException"/> case -- a genuine concurrent event racing this one may
-/// legitimately apply next. It was rejected for v1: workflow-core's native
-/// <see cref="WorkflowStep.ErrorBehavior"/> is a per-STEP setting, not per-exception-type, so a native
-/// <c>Retry</c> here would retry EVERY exception this step can throw, including
-/// <see cref="Runtime.DataValidationException"/> and genuine bugs -- exactly the outcomes the task
-/// brief calls out as "should Terminate, not retry." Building a bounded, exception-discriminating
-/// retry loop INSIDE the step body was also rejected: it adds real branching complexity to the one
-/// path that performs the single <c>seq</c>-fenced write, for a race window Plan 3's fenced lock
-/// closes properly (serializing writers instead of racing them). <c>Terminate</c> is the safe,
-/// uniform choice for v1: the losing transition ends cleanly, the winner's write already landed, and
-/// the entity is never left torn -- see <c>ConcurrentEventsSerializeTests</c> for the proof. The
-/// dropped event is not silently lost in practice either -- callers dispatch through
-/// <see cref="IStatechartDispatcher"/>, and a caller/retry-policy above the workflow layer can
-/// re-dispatch the same event; that re-dispatch starts a FRESH <see cref="TransitionWorkflow"/>
-/// instance that loads the entity's now-current state, which is exactly the "reload and re-resolve"
-/// behavior a bounded in-step retry would have done, just one layer up and not bounded by this step's
-/// own error handling.
-/// </para>
 /// </remarks>
 public static class TransitionWorkflow
 {
@@ -69,16 +48,10 @@ public static class TransitionWorkflow
         {
             Id = Id,
             Version = 1,
-            // The instance data is a JObject, never a POCO. ADR-0003's convention is that workflow
-            // data is always a JObject, and the Mongo adapter enforces it: its
-            // ScopedWorkflowDataSerialization amends WorkflowInstance.Data's Bson member serializer to
-            // one that throws NotSupportedException for any value that is not a JObject. A POCO here
-            // therefore works silently on the EF/Postgres adapter -- which stores Data as a JSON blob
-            // that Json.NET round-trips natively -- and fails EVERY dispatch on Mongo, inside
-            // MongoPersistenceProvider.CreateNewWorkflow. StateEventInput is a typed POCO serialized
-            // INTO this JObject at the dispatch boundary and deserialized back out in each step body
-            // (issue #30); it is never itself the persisted shape.
-            DataType = typeof(JObject),
+            // The instance data is a JsonObject, never a POCO (ADR-0003). StateEventInput is a
+            // typed POCO serialized into this JsonObject at the dispatch boundary and deserialized
+            // back out in each step body; it is never itself the persisted shape.
+            DataType = typeof(JsonObject),
         };
 
         var apply = new WorkflowStep<ApplyTransitionStep>

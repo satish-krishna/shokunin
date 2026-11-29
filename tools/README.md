@@ -32,7 +32,7 @@ If you bump `Microsoft.CodeAnalysis.CSharp`, check `Directory.Packages.props`'s 
 
 ## The codegen pipeline
 
-`bun run codegen` runs `tools/codegen/dump-spec.ts`, which builds and boots the real `Shokunin.Host`, pulls `/swagger/v1/swagger.json`, and writes it to `tools/codegen/openapi.json`; then `@openapi-codegen/cli` (configured in `openapi-codegen.config.ts`) turns that spec into `clients/typescript/`. Both outputs are committed.
+`bun run codegen` runs `tools/codegen/dump-spec.ts`, which builds and boots the real `Shokunin.Host`, pulls `/openapi/v1.json`, and writes it to `tools/codegen/openapi.json`; then `@openapi-codegen/cli` (configured in `openapi-codegen.config.ts`) turns that spec into `clients/typescript/`. Both outputs are committed.
 
 **Requires a live Postgres**, because `Program.cs` reads `Workflows:ConnectionString` and calls `EnsureCreated()` before `builder.Build()` — the host cannot boot at all without a reachable database, so the spec cannot be dumped without one either. Run `docker compose up -d` first; CI's `codegen-drift` job supplies a `postgres` service container instead.
 

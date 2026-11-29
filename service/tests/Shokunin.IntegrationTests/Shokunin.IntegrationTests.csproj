@@ -10,7 +10,6 @@
     <PackageReference Include="FluentAssertions" />
     <PackageReference Include="EphemeralMongo" />
     <PackageReference Include="MongoDB.Driver" />
-    <PackageReference Include="Newtonsoft.Json" />
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
     <PackageReference Include="Testcontainers.PostgreSql" />
     <PackageReference Include="Testcontainers.Keycloak" />

@@ -4,7 +4,7 @@ using System.Diagnostics;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Shokunin.Persistence.EntityFramework;
 using Shokunin.Persistence.Postgres;
 using Shokunin.Statecharts.Definition;
@@ -115,7 +115,7 @@ public class EscalationTelemetryTests : IClassFixture<PostgresFixture>
         host.Start();
         try
         {
-            await dispatcher.Create("f1", TestCatalog.DefinitionId, TestCatalog.Version, new JObject { ["title"] = "Some feature", ["riskLevel"] = "low" });
+            await dispatcher.Create("f1", TestCatalog.DefinitionId, TestCatalog.Version, new JsonObject { ["title"] = "Some feature", ["riskLevel"] = "low" });
             await dispatcher.Dispatch("f1", new StateEvent("prd.approved", By: "user:pm"));
 
             // plan -> build -> deploy: entering deploy arms the escalation timer+bridge.

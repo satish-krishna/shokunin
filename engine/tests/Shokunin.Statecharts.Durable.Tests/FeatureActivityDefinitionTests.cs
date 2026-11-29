@@ -5,7 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Shokunin.Persistence.EntityFramework;
 using Shokunin.Persistence.Postgres;
 using Shokunin.TestSupport;
@@ -99,10 +99,10 @@ public class FeatureActivityDefinitionTests : IClassFixture<PostgresFixture>
         host.Start();
         try
         {
-            var id = await host.StartWorkflow(workflowId, new JObject { ["entityId"] = "f1" });
+            var id = await host.StartWorkflow(workflowId, new JsonObject { ["entityId"] = "f1" });
             var instance = await Poll.UntilComplete(persistence, id, TestTimeouts.ToFinish(TimeSpan.FromSeconds(20)));
             instance.Status.Should().Be(WorkflowStatus.Complete);
-            ((JObject)instance.Data)["event"]!.Value<string>().Should().Be(expectedEvent);
+            ((JsonObject)instance.Data)["event"]!.GetValue<string>().Should().Be(expectedEvent);
         }
         finally
         {

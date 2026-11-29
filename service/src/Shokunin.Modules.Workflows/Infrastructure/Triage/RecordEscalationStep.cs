@@ -9,11 +9,8 @@ using WorkflowCore.Interface;
 namespace Shokunin.Modules.Workflows.Infrastructure.Triage;
 
 /// <summary>The nested verdict DTO both record steps bind, from <c>$.outcome.verdict</c> --
-/// <see cref="KataOutcome"/> hand-builds that JObject with literal camelCase keys ("severity",
-/// "recommendedAction"), and Newtonsoft's default deserializer matches JSON property names to CLR
-/// property names case-insensitively (the same convention <c>KataLaunchStep</c>'s <c>KataLaunchIn</c>
-/// relies on for reading, distinct from the WRITE side which needs an explicit
-/// <c>[JsonProperty]</c> -- see that type's remarks), so no attribute is needed here.</summary>
+/// <see cref="KataOutcome"/> builds that <c>JsonObject</c> with <c>camelCase</c> keys
+/// ("severity", "recommendedAction"), matching <c>ShokuninJsonOptions.Default</c>.</summary>
 public sealed class TriageVerdict
 {
     public string Severity { get; set; } = "";

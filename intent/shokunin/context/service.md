@@ -35,7 +35,7 @@ The Shokunin service is the deployable back end that lets other software define,
 
 All business endpoints live under `/v1`. Any unmatched path also requires sign-in.
 
-- **Anyone, no sign-in:** check liveness (`GET /health/live`) and browse the API documentation (`/swagger`, `/scalar`).
+- **Anyone, no sign-in:** check liveness (`GET /health/live`) and browse the API documentation (`/openapi`, `/scalar`).
 - **Definition publishers (`definitions:publish`):** publish a definition (`POST /v1/definitions`: 201 for a new version, 200 when identical to the latest) and deprecate a version (`DELETE /v1/definitions/{id}/versions/{version}`).
 - **Definition readers (`definitions:read`):** list the latest version of each definition, filtered by kind, name fragment and deprecated status, sorted and paged (`GET /v1/definitions`); read the latest active version (`GET /v1/definitions/{id}`); read one exact version, even a deprecated one (`GET /v1/definitions/{id}/versions/{version}`).
 - **Entity writers (`entities:write`):** create an entity against a definition, optionally naming a version (`POST /v1/entities`).

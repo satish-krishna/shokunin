@@ -2,7 +2,7 @@ using System;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Shokunin.Workflows.Loading;
 using Shokunin.Workflows.Steps;
 using WorkflowCore.Interface;
@@ -151,7 +151,7 @@ public class LoaderScheduleTests
         try
         {
             var startedAt = DateTime.UtcNow;
-            var workflowId = await host.StartWorkflow("wf-schedule-fanout", new JObject());
+            var workflowId = await host.StartWorkflow("wf-schedule-fanout", new JsonObject());
 
             TimeSpan? mainContinuedAt = null;
             TimeSpan? scheduledAt = null;
@@ -159,12 +159,12 @@ public class LoaderScheduleTests
             while (DateTime.UtcNow < deadline && (mainContinuedAt is null || scheduledAt is null))
             {
                 var snapshot = await persistence.GetWorkflowInstance(workflowId);
-                var data = (JObject)snapshot.Data;
-                if (mainContinuedAt is null && data["mainContinued"]?.Value<bool>() == true)
+                var data = (JsonObject)snapshot.Data;
+                if (mainContinuedAt is null && data["mainContinued"]?.GetValue<bool>() == true)
                 {
                     mainContinuedAt = DateTime.UtcNow - startedAt;
                 }
-                if (scheduledAt is null && data["scheduled"]?.Value<bool>() == true)
+                if (scheduledAt is null && data["scheduled"]?.GetValue<bool>() == true)
                 {
                     scheduledAt = DateTime.UtcNow - startedAt;
                 }
@@ -219,21 +219,21 @@ public class LoaderScheduleTests
 /// it, so mutating <see cref="IStepExecutionContext.Workflow"/>'s Data directly, rather than returning
 /// a write-back DTO, is how it records having run).
 /// </summary>
-public sealed class MarkScheduledBodyStep : SchemaStep<JObject, Unit>
+public sealed class MarkScheduledBodyStep : SchemaStep<JsonObject, Unit>
 {
-    protected override Task<Unit> Execute(JObject input, IStepExecutionContext ctx)
+    protected override Task<Unit> Execute(JsonObject input, IStepExecutionContext ctx)
     {
-        ((JObject)ctx.Workflow.Data)["scheduled"] = true;
+        ((JsonObject)ctx.Workflow.Data)["scheduled"] = true;
         return Task.FromResult(Unit.Value);
     }
 }
 
 /// <summary>The `next` (main-continuation) step -- a plain leaf, whole-document bind.</summary>
-public sealed class MarkMainContinuedBodyStep : SchemaStep<JObject, Unit>
+public sealed class MarkMainContinuedBodyStep : SchemaStep<JsonObject, Unit>
 {
-    protected override Task<Unit> Execute(JObject input, IStepExecutionContext ctx)
+    protected override Task<Unit> Execute(JsonObject input, IStepExecutionContext ctx)
     {
-        ((JObject)ctx.Workflow.Data)["mainContinued"] = true;
+        ((JsonObject)ctx.Workflow.Data)["mainContinued"] = true;
         return Task.FromResult(Unit.Value);
     }
 }

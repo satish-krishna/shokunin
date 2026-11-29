@@ -1,7 +1,7 @@
 using System;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
-using Newtonsoft.Json.Linq;
 using Shokunin.Modules.Definitions.Contracts;
 using Shokunin.SharedKernel;
 using Shokunin.Statecharts.Definition;
@@ -10,7 +10,7 @@ using Shokunin.Statecharts.Runtime;
 
 namespace Shokunin.Modules.Entities.Domain;
 
-public sealed record CreateEntityCommand(string? Id, string DefinitionId, int? Version, JObject Data);
+public sealed record CreateEntityCommand(string? Id, string DefinitionId, int? Version, JsonObject Data);
 
 /// <summary>Resolves the pinned definition, guards the id, and creates the entity through the durable
 /// dispatcher. Every expected failure is a modeled Error, never an exception reaching transport.</summary>

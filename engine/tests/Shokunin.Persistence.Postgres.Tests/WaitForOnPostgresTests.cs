@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Shokunin.Workflows.Binding;
 using Shokunin.Workflows.ErrorHandling;
 using Shokunin.Workflows.Loading;
@@ -99,15 +99,15 @@ public class WaitForOnPostgresTests : IClassFixture<PostgresFixture>
     }
 
     /// <summary>Side-effect-free filler leaf -- mirrors <c>Shokunin.Workflows.Tests.NoopStep</c>.</summary>
-    public sealed class NoopStep : SchemaStep<JObject, Unit>
+    public sealed class NoopStep : SchemaStep<JsonObject, Unit>
     {
-        protected override Task<Unit> Execute(JObject input, IStepExecutionContext ctx) => Task.FromResult(Unit.Value);
+        protected override Task<Unit> Execute(JsonObject input, IStepExecutionContext ctx) => Task.FromResult(Unit.Value);
     }
 
     /// <summary>Marks completion at the step's declared <c>outputPath</c> -- mirrors <c>WaitForDurabilityTests.MarkDoneStep</c>.</summary>
-    public sealed class MarkDoneStep : SchemaStep<JObject, bool>
+    public sealed class MarkDoneStep : SchemaStep<JsonObject, bool>
     {
-        protected override Task<bool> Execute(JObject input, IStepExecutionContext ctx) => Task.FromResult(true);
+        protected override Task<bool> Execute(JsonObject input, IStepExecutionContext ctx) => Task.FromResult(true);
     }
 
     /// <summary>
@@ -154,14 +154,14 @@ public class WaitForOnPostgresTests : IClassFixture<PostgresFixture>
             host1.Start();
             try
             {
-                workflowId = await host1.StartWorkflow("waitfor-restart", new JObject());
+                workflowId = await host1.StartWorkflow("waitfor-restart", new JsonObject());
 
                 // Let it reach and persist the parked wait, then check the state before killing the host.
                 await Task.Delay(1000);
 
                 var parked = await persistence1.GetWorkflowInstance(workflowId);
                 parked.Status.Should().Be(WorkflowStatus.Runnable);
-                ((JObject)parked.Data)["outcome"].Should().BeNull();
+                ((JsonObject)parked.Data)["outcome"].Should().BeNull();
             }
             finally
             {
@@ -182,15 +182,15 @@ public class WaitForOnPostgresTests : IClassFixture<PostgresFixture>
         host2.Start();
         try
         {
-            // Publish the event with a JObject payload to the fresh host.
-            await host2.PublishEvent("kata.done", "restart-key", new JObject { ["severity"] = "medium" });
+            // Publish the event with a JsonObject payload to the fresh host.
+            await host2.PublishEvent("kata.done", "restart-key", new JsonObject { ["severity"] = "medium" });
 
             // Wait for the instance to reach Complete status with the event payload landed.
             var completed = await WaitForCompletionOrTimeout(persistence2, workflowId, TimeSpan.FromSeconds(15));
 
             completed.Status.Should().Be(WorkflowStatus.Complete);
-            ((JObject)completed.Data)["outcome"]!["severity"]!.Value<string>().Should().Be("medium");
-            ((JObject)completed.Data)["done"].Should().NotBeNull();
+            ((JsonObject)completed.Data)["outcome"]!["severity"]!.GetValue<string>().Should().Be("medium");
+            ((JsonObject)completed.Data)["done"].Should().NotBeNull();
         }
         finally
         {

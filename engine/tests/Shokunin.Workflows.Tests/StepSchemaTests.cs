@@ -1,10 +1,12 @@
 using System;
 using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using System.Threading.Tasks;
 using FluentAssertions;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Converters;
-using Newtonsoft.Json.Linq;
+using Shokunin.Workflows.Binding;
+using Shokunin.Workflows.Json;
 using Shokunin.Workflows.Schemas;
 using Shokunin.Workflows.Steps;
 using WorkflowCore.Interface;
@@ -13,26 +15,15 @@ using Xunit;
 namespace Shokunin.Workflows.Tests;
 
 /// <summary>
-/// Tests for <see cref="StepSchemaProvider"/>: the step-owned JSON-schema mechanism derived
-/// from a concrete <see cref="SchemaStep{TInput, TOutput}"/> subtype's DTOs. The inputPath/outputPath
-/// and branch-exhaustiveness validations that CONSUME these schemas live elsewhere -- this class
-/// only proves the schema mechanism itself, including THE
-/// CONSISTENCY RULE: a generated enum's schema values must match what <c>OutcomeFrom</c> actually emits
-/// at runtime, resolved the same way <c>SchemaStep.RunAsync</c> resolves it -- relative to
-/// <c>OutputPath</c>, against the FULL post-output document, not against the bare <c>TOutput</c> schema
-/// (see <see cref="Decision_enum_schema_values_match_the_actual_runtime_emitted_JSON_at_the_nested_OutputPath_location"/>).
+/// Tests for <see cref="StepSchemaProvider"/> on .NET's built-in <c>JsonSchemaExporter</c>
+/// sharing <see cref="ShokuninJsonOptions.Default"/> (global <c>camelCase</c> + strict string-only
+/// enums).
 /// </summary>
 public class StepSchemaTests
 {
-    // ------------------------------------------------------------------------------------------
-    // Test DTOs: TOutput has a routing enum ("Decision") marked string-serialized -- the v1
-    // contract StepSchema's remarks document (see the consistency rule). The step
-    // uses the CANONICAL nested pattern: OutputPath = "$.score", OutcomeFrom = "$.score.Decision".
-    // ------------------------------------------------------------------------------------------
-
     public record ApprovalInput(string OrderId, int Amount);
 
-    [JsonConverter(typeof(StringEnumConverter))]
+    // Unattributed enum: automatically serialized as camelCase strings by ShokuninJsonOptions.Default.
     public enum ApprovalDecision
     {
         Approve,
@@ -47,7 +38,7 @@ public class StepSchemaTests
         public ApprovalStep()
         {
             OutputPath = "$.score";
-            OutcomeFrom = "$.score.Decision";
+            OutcomeFrom = "$.score.decision";
         }
 
         protected override Task<ApprovalOutput> Execute(ApprovalInput input, IStepExecutionContext ctx)
@@ -56,37 +47,47 @@ public class StepSchemaTests
         }
     }
 
-    // A second TOutput whose routing enum is NOT attributed -- Newtonsoft's default serializer emits
-    // it numerically. Used to prove IsRoutingEnumStringSerialized/EnumValuesForOutcome correctly
-    // distinguish this case rather than lying about it (Important finding I1 from the review).
-    public enum UnattributedDecision
+    // Explicitly overridden to numeric serialization via a custom converter -- proves
+    // IsRoutingEnumStringSerialized / EnumValuesForOutcome still detect and reject numeric enums
+    // even when global string-enum conversion is active.
+    private sealed class NumericDecisionConverter : JsonConverter<ExplicitNumericDecision>
+    {
+        public override ExplicitNumericDecision Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+            (ExplicitNumericDecision)reader.GetInt32();
+
+        public override void Write(Utf8JsonWriter writer, ExplicitNumericDecision value, JsonSerializerOptions options) =>
+            writer.WriteNumberValue((int)value);
+    }
+
+    public enum ExplicitNumericDecision
     {
         Approve,
         Reject,
     }
 
-    public record NumericOutput(UnattributedDecision Decision, string? Reason);
+    public record NumericOutput(
+        [property: JsonConverter(typeof(NumericDecisionConverter))] ExplicitNumericDecision Decision,
+        string? Reason);
 
     public class NumericDecisionStep : SchemaStep<ApprovalInput, NumericOutput>
     {
         public NumericDecisionStep()
         {
             OutputPath = "$.score";
-            OutcomeFrom = "$.score.Decision";
+            OutcomeFrom = "$.score.decision";
         }
 
         protected override Task<NumericOutput> Execute(ApprovalInput input, IStepExecutionContext ctx)
         {
-            return Task.FromResult(new NumericOutput(UnattributedDecision.Approve, "looks fine"));
+            return Task.FromResult(new NumericOutput(ExplicitNumericDecision.Approve, "looks fine"));
         }
     }
 
-    // A root-merge step (no OutputPath) -- OutcomeFrom resolves directly against TOutput's root.
     public class RootMergeStep : SchemaStep<ApprovalInput, ApprovalOutput>
     {
         public RootMergeStep()
         {
-            OutcomeFrom = "$.Decision";
+            OutcomeFrom = "$.decision";
         }
 
         protected override Task<ApprovalOutput> Execute(ApprovalInput input, IStepExecutionContext ctx)
@@ -95,32 +96,25 @@ public class StepSchemaTests
         }
     }
 
-    // A Type that is NOT a SchemaStep<,> subtype at all.
     private sealed class NotAStep
     {
     }
 
-    // ------------------------------------------------------------------------------------------
-    // Input/output shape.
-    // ------------------------------------------------------------------------------------------
-
     [Fact]
-    public void GetSchema_reflects_TInput_and_TOutput_shape_from_the_concrete_step_type()
+    public void GetSchema_reflects_TInput_and_TOutput_shape_in_camelCase()
     {
         var provider = new StepSchemaProvider();
 
         var schema = provider.GetSchema(typeof(ApprovalStep));
 
-        schema.Input.ActualProperties.Keys.Should().BeEquivalentTo("OrderId", "Amount");
-        schema.Input.ActualProperties["OrderId"].ActualTypeSchema.Type.Should().Be(NJsonSchema.JsonObjectType.String);
-        schema.Input.ActualProperties["Amount"].ActualTypeSchema.Type.Should().Be(NJsonSchema.JsonObjectType.Integer);
+        var inputProps = schema.Input["properties"]!.AsObject();
+        inputProps.Select(p => p.Key).Should().BeEquivalentTo("orderId", "amount");
+        inputProps["orderId"]!["type"]!.GetValue<string>().Should().Be("string");
+        inputProps["amount"]!["type"]!.GetValue<string>().Should().Be("integer");
 
-        schema.Output.ActualProperties.Keys.Should().BeEquivalentTo("Decision", "Reason");
+        var outputProps = schema.Output["properties"]!.AsObject();
+        outputProps.Select(p => p.Key).Should().BeEquivalentTo("decision", "reason");
     }
-
-    // ------------------------------------------------------------------------------------------
-    // EnumValuesAt: resolves DIRECTLY against Output's root (no OutputPath awareness).
-    // ------------------------------------------------------------------------------------------
 
     [Fact]
     public void EnumValuesAt_resolves_the_routing_enum_property_directly_against_Output_root()
@@ -129,12 +123,10 @@ public class StepSchemaTests
 
         var schema = provider.GetSchema(typeof(ApprovalStep));
 
-        // NOT the step's actual OutcomeFrom ("$.score.Decision") -- EnumValuesAt has no OutputPath
-        // awareness, so it resolves directly against the bare TOutput schema where Decision is root.
-        var values = schema.EnumValuesAt("$.Decision");
+        var values = schema.EnumValuesAt("$.decision");
 
         values.Should().NotBeNull();
-        values!.Should().BeEquivalentTo("Approve", "Reject", "Escalate");
+        values!.Should().BeEquivalentTo("approve", "reject", "escalate");
     }
 
     [Fact]
@@ -144,11 +136,7 @@ public class StepSchemaTests
 
         var schema = provider.GetSchema(typeof(ApprovalStep));
 
-        // This is the exact bug the review caught: EnumValuesAt("$.score.Decision") does NOT resolve,
-        // because Output's schema has Decision at ROOT, not nested under "score" -- that nesting only
-        // exists in the post-WriteOutput workflow document, not in the bare TOutput schema. This is why
-        // EnumValuesForOutcome exists.
-        schema.EnumValuesAt("$.score.Decision").Should().BeNull();
+        schema.EnumValuesAt("$.score.decision").Should().BeNull();
     }
 
     [Fact]
@@ -158,7 +146,7 @@ public class StepSchemaTests
 
         var schema = provider.GetSchema(typeof(ApprovalStep));
 
-        schema.EnumValuesAt("$.Reason").Should().BeNull();
+        schema.EnumValuesAt("$.reason").Should().BeNull();
     }
 
     [Fact]
@@ -168,7 +156,7 @@ public class StepSchemaTests
 
         var schema = provider.GetSchema(typeof(ApprovalStep));
 
-        schema.EnumValuesAt("$.NoSuchProperty").Should().BeNull();
+        schema.EnumValuesAt("$.noSuchProperty").Should().BeNull();
     }
 
     [Fact]
@@ -183,21 +171,16 @@ public class StepSchemaTests
             .WithMessage("*selects the whole document*");
     }
 
-    // ------------------------------------------------------------------------------------------
-    // EnumValuesForOutcome / IsRoutingEnumStringSerialized: relativize against OutputPath -- the
-    // method actually called at load time.
-    // ------------------------------------------------------------------------------------------
-
     [Fact]
     public void EnumValuesForOutcome_resolves_the_canonical_nested_OutputPath_OutcomeFrom_pattern()
     {
         var provider = new StepSchemaProvider();
         var schema = provider.GetSchema(typeof(ApprovalStep));
 
-        var values = schema.EnumValuesForOutcome("$.score", "$.score.Decision");
+        var values = schema.EnumValuesForOutcome("$.score", "$.score.decision");
 
         values.Should().NotBeNull();
-        values!.Should().BeEquivalentTo("Approve", "Reject", "Escalate");
+        values!.Should().BeEquivalentTo("approve", "reject", "escalate");
     }
 
     [Fact]
@@ -206,10 +189,10 @@ public class StepSchemaTests
         var provider = new StepSchemaProvider();
         var schema = provider.GetSchema(typeof(RootMergeStep));
 
-        var values = schema.EnumValuesForOutcome(null, "$.Decision");
+        var values = schema.EnumValuesForOutcome(null, "$.decision");
 
         values.Should().NotBeNull();
-        values!.Should().BeEquivalentTo("Approve", "Reject", "Escalate");
+        values!.Should().BeEquivalentTo("approve", "reject", "escalate");
     }
 
     [Fact]
@@ -218,9 +201,7 @@ public class StepSchemaTests
         var provider = new StepSchemaProvider();
         var schema = provider.GetSchema(typeof(ApprovalStep));
 
-        // OutcomeFrom reads a field entirely outside this step's own output region -- correctly
-        // unvalidatable against this step's output schema.
-        schema.EnumValuesForOutcome("$.score", "$.somethingElse.Decision").Should().BeNull();
+        schema.EnumValuesForOutcome("$.score", "$.somethingElse.decision").Should().BeNull();
     }
 
     [Fact]
@@ -229,8 +210,6 @@ public class StepSchemaTests
         var provider = new StepSchemaProvider();
         var schema = provider.GetSchema(typeof(ApprovalStep));
 
-        // OutcomeFrom selects the whole TOutput object, not a property within it -- nothing enum-shaped
-        // to resolve.
         schema.EnumValuesForOutcome("$.score", "$.score").Should().BeNull();
     }
 
@@ -240,9 +219,7 @@ public class StepSchemaTests
         var provider = new StepSchemaProvider();
         var schema = provider.GetSchema(typeof(NumericDecisionStep));
 
-        // Decision resolves and IS an enum, but it's numeric-serialized -- EnumValuesForOutcome must
-        // not hand back string names that won't match the runtime's numeric emission.
-        schema.EnumValuesForOutcome("$.score", "$.score.Decision").Should().BeNull();
+        schema.EnumValuesForOutcome("$.score", "$.score.decision").Should().BeNull();
     }
 
     [Fact]
@@ -251,24 +228,14 @@ public class StepSchemaTests
         var provider = new StepSchemaProvider();
 
         var stringSchema = provider.GetSchema(typeof(ApprovalStep));
-        stringSchema.IsRoutingEnumStringSerialized("$.score", "$.score.Decision").Should().BeTrue();
+        stringSchema.IsRoutingEnumStringSerialized("$.score", "$.score.decision").Should().BeTrue();
 
         var numericSchema = provider.GetSchema(typeof(NumericDecisionStep));
-        numericSchema.IsRoutingEnumStringSerialized("$.score", "$.score.Decision").Should().BeFalse();
+        numericSchema.IsRoutingEnumStringSerialized("$.score", "$.score.decision").Should().BeFalse();
 
-        // Reason is not an enum at all -- nothing to report.
-        stringSchema.IsRoutingEnumStringSerialized("$.score", "$.score.Reason").Should().BeNull();
-
-        // Outside the OutputPath region entirely.
-        stringSchema.IsRoutingEnumStringSerialized("$.score", "$.elsewhere.Decision").Should().BeNull();
+        stringSchema.IsRoutingEnumStringSerialized("$.score", "$.score.reason").Should().BeNull();
+        stringSchema.IsRoutingEnumStringSerialized("$.score", "$.elsewhere.decision").Should().BeNull();
     }
-
-    // ------------------------------------------------------------------------------------------
-    // THE CONSISTENCY RULE: the schema's enum values, resolved the way the loader will actually
-    // resolve them (EnumValuesForOutcome, relative to OutputPath), must equal the ACTUAL runtime-emitted string
-    // -- computed the same way SchemaStep.WriteOutput + OutcomeFrom does: JObject.FromObject(output) at
-    // OutputPath, then select OutcomeFrom off the FULL resulting document.
-    // ------------------------------------------------------------------------------------------
 
     [Fact]
     public void Decision_enum_schema_values_match_the_actual_runtime_emitted_JSON_at_the_nested_OutputPath_location()
@@ -278,26 +245,21 @@ public class StepSchemaTests
 
         var output = new ApprovalOutput(ApprovalDecision.Approve, "looks fine");
 
-        // Reproduces exactly what SchemaStep does for this step (OutputPath = "$.score", OutcomeFrom =
-        // "$.score.Decision"): WriteOutput places the output DTO at "$.score" via JToken.FromObject
-        // (no explicit serializer -- Newtonsoft's default), then OutcomeFrom selects "$.score.Decision"
-        // off the FULL post-output document.
-        var data = new JObject();
-        data["score"] = JToken.FromObject(output);
-        var runtimeEmitted = data.SelectToken("score.Decision")!;
-        runtimeEmitted.Type.Should().Be(JTokenType.String);
-        var runtimeEmittedValue = runtimeEmitted.Value<string>();
+        var data = new JsonObject
+        {
+            ["score"] = JsonSerializer.SerializeToNode(output, ShokuninJsonOptions.Default),
+        };
+        var selected = new JsonPathBinder().Select(data, "$.score.decision");
+        selected.Found.Should().BeTrue();
+        selected.Value!.GetValueKind().Should().Be(JsonValueKind.String);
+        var runtimeEmittedValue = selected.Value.GetValue<string>();
 
-        var schemaEnumValues = schema.EnumValuesForOutcome("$.score", "$.score.Decision");
+        var schemaEnumValues = schema.EnumValuesForOutcome("$.score", "$.score.decision");
 
         schemaEnumValues.Should().NotBeNull();
         schemaEnumValues.Should().Contain(runtimeEmittedValue);
-        runtimeEmittedValue.Should().Be("Approve");
+        runtimeEmittedValue.Should().Be("approve");
     }
-
-    // ------------------------------------------------------------------------------------------
-    // Fail-fast for a non-SchemaStep Type; caching.
-    // ------------------------------------------------------------------------------------------
 
     [Fact]
     public void GetSchema_throws_naming_the_type_when_it_is_not_a_SchemaStep_subtype()
@@ -311,7 +273,7 @@ public class StepSchemaTests
     }
 
     [Fact]
-    public void GetSchema_caches_and_returns_the_same_instance_on_repeat_calls()
+    public void GetSchema_caches_the_generated_StepSchema_per_type()
     {
         var provider = new StepSchemaProvider();
 

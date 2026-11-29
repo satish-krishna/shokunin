@@ -1,9 +1,9 @@
 using System;
 using System.Diagnostics;
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Newtonsoft.Json.Linq;
 using Shokunin.Statecharts.Definition;
 using Shokunin.Statecharts.Diagnostics;
 using Shokunin.Statecharts.Runtime;
@@ -103,17 +103,17 @@ public sealed class EnterStateStep : StepBodyAsync
             // deadline fires (EscalationCancellation.CancelArmedPair).
             try
             {
-                await _host.StartWorkflow(EscalationBridgeWorkflow.Id, new JObject
+                await _host.StartWorkflow(EscalationBridgeWorkflow.Id, new JsonObject
                 {
                     ["entityId"] = input.EntityId,
                     ["correlationKey"] = correlationKey,
                 }, reference: correlationKey).ConfigureAwait(false);
 
-                await _host.StartWorkflow(EscalationTimerWorkflow.Id, new JObject
+                await _host.StartWorkflow(EscalationTimerWorkflow.Id, new JsonObject
                 {
                     ["after"] = target.Deadline.After,
                     ["correlationKey"] = correlationKey,
-                    ["timeoutPayload"] = new JObject
+                    ["timeoutPayload"] = new JsonObject
                     {
                         ["type"] = target.Deadline.Emit,
                         ["armedSeq"] = armedSeq,

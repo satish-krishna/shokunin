@@ -6,7 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Shokunin.Locking.Postgres;
 using Shokunin.Persistence.EntityFramework;
 using Shokunin.Persistence.Postgres;
@@ -157,7 +157,7 @@ public class FeatureOnRealActivitiesTests : IClassFixture<PostgresFixture>
         try
         {
             // Create: sits in 'plan' (no activity) waiting on human PRD approval.
-            await dispatcher.Create("f1", TestCatalog.DefinitionId, TestCatalog.Version, new JObject { ["title"] = "SSO login", ["riskLevel"] = "high" });
+            await dispatcher.Create("f1", TestCatalog.DefinitionId, TestCatalog.Version, new JsonObject { ["title"] = "SSO login", ["riskLevel"] = "high" });
 
             // The ONLY manual Dispatch in this test. Every hop after this one is driven entirely by a
             // real activity completing and the subscriber routing that completion back through
@@ -230,7 +230,7 @@ public class FeatureOnRealActivitiesTests : IClassFixture<PostgresFixture>
         try
         {
             // Create: "start" has no activity -> WaitingOnHuman.
-            await dispatcher.Create("w1", TestCatalog.DefinitionId, TestCatalog.Version, new JObject());
+            await dispatcher.Create("w1", TestCatalog.DefinitionId, TestCatalog.Version, new JsonObject());
 
             // "go" -> "working", whose activity (fail-wf) throws and terminates. The subscriber's
             // WorkflowTerminated (or WorkflowError, if that fires instead -- see the class remarks and

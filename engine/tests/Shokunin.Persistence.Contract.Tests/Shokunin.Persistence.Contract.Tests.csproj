@@ -17,7 +17,6 @@
   <ItemGroup>
     <PackageReference Include="xunit" />
     <PackageReference Include="FluentAssertions" />
-    <PackageReference Include="Newtonsoft.Json" />
   </ItemGroup>
 
   <ItemGroup>

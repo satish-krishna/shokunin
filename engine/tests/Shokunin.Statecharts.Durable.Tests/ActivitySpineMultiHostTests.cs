@@ -6,7 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Shokunin.Locking.Postgres;
 using Shokunin.Persistence.EntityFramework;
 using Shokunin.Persistence.Postgres;
@@ -182,7 +182,7 @@ public abstract class ActivitySpineMultiHostTests
             // RUNS each build-wf/test-wf/deploy-wf activity instance, and which host's subscriber
             // observes its completion, is entirely workflow-core's non-deterministic choice -- do not
             // try to steer it.
-            await dispatcher1.Create("f1", TestCatalog.DefinitionId, TestCatalog.Version, new JObject { ["title"] = "SSO login", ["riskLevel"] = "high" });
+            await dispatcher1.Create("f1", TestCatalog.DefinitionId, TestCatalog.Version, new JsonObject { ["title"] = "SSO login", ["riskLevel"] = "high" });
             await dispatcher1.Dispatch("f1", new StateEvent("prd.approved", By: "user:pm"));
 
             EntityInstance? loaded = null;
@@ -252,7 +252,7 @@ public abstract class ActivitySpineMultiHostTests
                 DefinitionVersion = 1,
                 State = "build",
                 Status = EntityStatus.InProgress,
-                Data = new JObject { ["title"] = "SSO login", ["riskLevel"] = "high" },
+                Data = new JsonObject { ["title"] = "SSO login", ["riskLevel"] = "high" },
                 Seq = launchEpoch,
                 CreatedUtc = DateTime.UtcNow,
             };

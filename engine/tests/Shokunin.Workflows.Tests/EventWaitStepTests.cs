@@ -1,5 +1,5 @@
 using FluentAssertions;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
 using Shokunin.Workflows.Loading;
 using Shokunin.Workflows.Steps;
@@ -17,7 +17,7 @@ public class EventWaitStepTests
         {
             Id = "eventwait-inmemory",
             Version = 1,
-            DataType = typeof(JObject),
+            DataType = typeof(JsonObject),
         };
 
         var stepType = typeof(WorkflowStep<>).MakeGenericType(typeof(EventWaitStep));
@@ -53,20 +53,20 @@ public class EventWaitStepTests
         host.Start();
         try
         {
-            var id = await host.StartWorkflow("eventwait-inmemory", new JObject());
+            var id = await host.StartWorkflow("eventwait-inmemory", new JsonObject());
 
             // It must PARK (not complete) until the event is published.
             await Task.Delay(500);
             var parked = await persistence.GetWorkflowInstance(id);
             parked.Status.Should().Be(WorkflowStatus.Runnable);
-            ((JObject)parked.Data)["outcome"].Should().BeNull();
+            ((JsonObject)parked.Data)["outcome"].Should().BeNull();
 
             // Publish the event the step is waiting on.
-            await host.PublishEvent("kata.done", "corr-1", new JObject { ["severity"] = "high" });
+            await host.PublishEvent("kata.done", "corr-1", new JsonObject { ["severity"] = "high" });
 
             var done = await WaitForCompletionOrTimeout(persistence, id, TimeSpan.FromSeconds(10));
             done.Status.Should().Be(WorkflowStatus.Complete);
-            ((JObject)done.Data)["outcome"]!["severity"]!.Value<string>().Should().Be("high");
+            ((JsonObject)done.Data)["outcome"]!["severity"]!.GetValue<string>().Should().Be("high");
         }
         finally { host.Stop(); }
     }

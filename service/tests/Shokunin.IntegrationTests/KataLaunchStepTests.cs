@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Shokunin.Modules.Workflows.Infrastructure.Kata;
 using Shokunin.Workflows.Binding;
 using Shokunin.Workflows.ErrorHandling;
@@ -108,13 +108,13 @@ public class KataLaunchStepTests
         host.Start();
         try
         {
-            var seed = new JObject
+            var seed = new JsonObject
             {
-                ["spec"] = new JObject
+                ["spec"] = new JsonObject
                 {
                     ["task"] = "triage",
                     ["workdir"] = "/repo",
-                    ["skills"] = new JArray("triage-alert"),
+                    ["skills"] = new JsonArray("triage-alert"),
                     ["maxTurns"] = 8,
                     ["timeoutSecs"] = 600,
                 },
@@ -124,7 +124,7 @@ public class KataLaunchStepTests
             var instance = await WaitForCompletionOrTimeout(persistence, workflowId, TimeSpan.FromSeconds(10));
             instance.Status.Should().Be(WorkflowStatus.Complete);
 
-            var data = instance.Data.Should().BeOfType<JObject>().Subject;
+            var data = instance.Data.Should().BeOfType<JsonObject>().Subject;
 
             // The recording launcher captured the bound spec, correctly.
             launcher.LastSpec.Should().NotBeNull();
@@ -137,7 +137,7 @@ public class KataLaunchStepTests
             // The key landed at camelCase $.kata.correlationKey -- the exact casing Task 9's waitFor
             // step reads via JSONPath (case-sensitive). Without the [JsonProperty] fix this would be
             // PascalCase $.kata.CorrelationKey and this assertion would fail.
-            var correlationKey = data["kata"]!["correlationKey"]!.Value<string>();
+            var correlationKey = data["kata"]!["correlationKey"]!.GetValue<string>();
             correlationKey.Should().NotBeNullOrEmpty();
 
             // Same key reached both the launcher call and Data -- one computation, one truth.

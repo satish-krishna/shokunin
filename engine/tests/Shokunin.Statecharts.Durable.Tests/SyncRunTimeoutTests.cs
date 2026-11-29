@@ -4,7 +4,7 @@ using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Shokunin.Statecharts.Durable;
 using Shokunin.Statecharts.Locking;
 using Shokunin.Statecharts.Runtime;
@@ -157,7 +157,7 @@ public class SyncRunTimeoutTests
         /// </summary>
         private static WorkflowInstance TimedOut<TData>(TData data)
         {
-            var seeded = data as JObject ?? new JObject();
+            var seeded = data as JsonObject ?? new JsonObject();
             seeded["outcome"] = nameof(DispatchOutcome.Transitioned);
             seeded["postWriteSeq"] = 1;
 

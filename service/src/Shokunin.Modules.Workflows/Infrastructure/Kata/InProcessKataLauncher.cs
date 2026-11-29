@@ -1,10 +1,10 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using Newtonsoft.Json.Linq;
 using WorkflowCore.Interface;
 
 namespace Shokunin.Modules.Workflows.Infrastructure.Kata;
@@ -59,7 +59,7 @@ public sealed class InProcessKataLauncher : IKataLauncher
     private async Task RunAsync(KataRunSpec spec, string correlationKey)
     {
         var exit = "error";
-        JObject? verdict = null;
+        JsonObject? verdict = null;
 
         try
         {

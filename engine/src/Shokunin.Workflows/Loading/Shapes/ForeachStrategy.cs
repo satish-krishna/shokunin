@@ -3,8 +3,8 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Linq.Expressions;
+using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
 using Shokunin.Workflows.Binding;
 using Shokunin.Workflows.ErrorHandling;
 using Shokunin.Workflows.Schemas;
@@ -58,10 +58,31 @@ internal sealed class ForeachStrategy(
             stepTypes, errorPolicyStore, schemaProvider, spis, ctx.PendingGuards);
     }
 
+    public static IEnumerable SelectCollection(PathSelection selection)
+    {
+        if (!selection.Found || selection.Value is null)
+        {
+            return Array.Empty<object>();
+        }
+
+        if (selection.Value is JsonArray array)
+        {
+            var items = new object?[array.Count];
+            for (var i = 0; i < array.Count; i++)
+            {
+                items[i] = array[i]?.DeepClone();
+            }
+
+            return items;
+        }
+
+        return (IEnumerable)selection.Value;
+    }
+
     /// <summary>
     /// Builds a <c>foreach</c> container step -- a stock <see cref="WorkflowCore.Primitives.Foreach"/>
-    /// <see cref="WorkflowStep{TStepBody}"/> whose <c>Collection</c> is wired via the spike's
-    /// <c>Expression.Call(binder.Select)</c> delegate (reading <see cref="StepDefinition.Foreach"/>
+    /// <see cref="WorkflowStep{TStepBody}"/> whose <c>Collection</c> is wired via
+    /// <c>Expression.Call(binder.Select)</c> (reading <see cref="StepDefinition.Foreach"/>
     /// from the PARENT document, never item-mode), plus its <see cref="StepDefinition.Do"/> body
     /// steps -- normal <c>SchemaStep</c>-based <see cref="WorkflowStep"/>s built via the existing
     /// <see cref="SchemaStepBuilder.BuildStep"/>, with <c>BindsFromItem=true</c>/<c>OutputMode=Discarded</c> layered on
@@ -91,25 +112,20 @@ internal sealed class ForeachStrategy(
             ExternalId = stepDefinition.Id,
         };
 
-        // Collection: (object data) => (IEnumerable)binder.Select((JObject)data, "<foreach expr>") ??
-        // Array.Empty<object>(). Both IPathBinder implementations (JsonPathBinder, JmesPathBinder)
-        // return a real C# null for a no-match path at runtime -- an absent/missing collection is an
-        // everyday case, not an error, and stock Foreach.Run's `Collection.Cast<object>()` throws a
-        // NullReferenceException on a null Collection. With no `onError` declared that NRE runs under
-        // native workflow-core's UNCAPPED retry (ADR-0009): a silent stall, never Complete, never
-        // Terminated. Coalescing to an empty IEnumerable makes a missing/empty array iterate zero
-        // times instead, matching a leaf's "no items to process" the same way an empty array already
-        // does.
+        // Collection: (object data) => ForeachStrategy.SelectCollection(binder.Select((JsonObject)data, "<foreach expr>"))
+        // Coalescing a miss/null to Array.Empty<object>() makes a missing/empty array iterate zero
+        // times instead of throwing NullReferenceException inside Foreach.Run under uncapped retry.
         var selectMethod = typeof(IPathBinder).GetMethod(nameof(IPathBinder.Select))!;
+        var selectCollectionMethod = typeof(ForeachStrategy).GetMethod(nameof(SelectCollection))!;
         var dataParam = Expression.Parameter(typeof(object), "data");
         var selectCall = Expression.Call(
             Expression.Constant(resolvedBinder, typeof(IPathBinder)),
             selectMethod,
-            Expression.Convert(dataParam, typeof(JObject)),
+            Expression.Convert(dataParam, typeof(JsonObject)),
             Expression.Constant(stepDefinition.Foreach, typeof(string)));
-        var collectionOrNull = Expression.Convert(selectCall, typeof(IEnumerable));
-        var emptyFallback = Expression.Constant(Array.Empty<object>(), typeof(IEnumerable));
-        var collectionSource = Expression.Lambda(Expression.Coalesce(collectionOrNull, emptyFallback), dataParam);
+        var collectionSource = Expression.Lambda(
+            Expression.Call(selectCollectionMethod, selectCall),
+            dataParam);
         var collectionTarget = (Expression<Func<Foreach, IEnumerable>>)(x => x.Collection);
         container.Inputs.Add(new MemberMapParameter(collectionSource, collectionTarget));
 

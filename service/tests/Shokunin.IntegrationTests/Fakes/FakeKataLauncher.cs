@@ -1,6 +1,6 @@
 using System;
 using System.Threading.Tasks;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Shokunin.Modules.Workflows.Infrastructure.Kata;
 using WorkflowCore.Interface;
 
@@ -19,7 +19,7 @@ public sealed class FakeKataLauncher : IKataLauncher
 
     /// <summary>The optional verdict object to include in the outcome. If null, the outcome
     /// will have a null verdict field.</summary>
-    public JObject? Verdict { get; set; }
+    public JsonObject? Verdict { get; set; }
 
     public FakeKataLauncher(IWorkflowHost host)
     {

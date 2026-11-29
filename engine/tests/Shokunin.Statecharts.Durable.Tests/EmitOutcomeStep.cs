@@ -1,5 +1,5 @@
 using System.Threading.Tasks;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Shokunin.Workflows.Steps;
 using WorkflowCore.Interface;
 
@@ -28,7 +28,7 @@ namespace Shokunin.Statecharts.Durable.Tests;
 /// transforming that expression against arbitrary input data returns the literal JSON object every
 /// time. So each activity JSON declares <c>"inputLanguage": "jmespath"</c> and an <c>inputPath</c> that
 /// is a JMESPath literal carrying that activity's constant <c>{ event, payload }</c> shape --
-/// <see cref="Execute"/> is then a pure pass-through of the bound <see cref="JObject"/>. This needed
+/// <see cref="Execute"/> is then a pure pass-through of the bound <see cref="JsonObject"/>. This needed
 /// ZERO changes to <see cref="Loading.ShokuninDefinitionLoader"/> or any shape strategy -- it is a
 /// literal-binding trick riding entirely on the already-registered "jmespath" <c>IPathBinder</c>, not a
 /// new loader capability.
@@ -42,7 +42,7 @@ namespace Shokunin.Statecharts.Durable.Tests;
 /// workflow's Data root, which is exactly what the sketch intended.
 /// </para>
 /// </remarks>
-public sealed class EmitOutcomeStep : SchemaStep<JObject, JObject>
+public sealed class EmitOutcomeStep : SchemaStep<JsonObject, JsonObject>
 {
-    protected override Task<JObject> Execute(JObject input, IStepExecutionContext ctx) => Task.FromResult(input);
+    protected override Task<JsonObject> Execute(JsonObject input, IStepExecutionContext ctx) => Task.FromResult(input);
 }

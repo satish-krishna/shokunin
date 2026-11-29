@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq.Expressions;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Shokunin.Workflows.Steps;
 using WorkflowCore.Interface;
 using WorkflowCore.Models;
@@ -31,8 +31,8 @@ public static class EscalationBridgeWorkflow
 
     /// <summary>
     /// Builds the two-step definition. <see cref="WorkflowDefinition.DataType"/> is
-    /// <see cref="JObject"/> -- <c>EventWaitStep</c> hard-casts <c>ctx.Workflow.Data</c> to
-    /// <see cref="JObject"/> (ADR-0003), and <see cref="EscalationDispatchStep"/> reads the same
+    /// <see cref="JsonObject"/> -- <c>EventWaitStep</c> hard-casts <c>ctx.Workflow.Data</c> to
+    /// <see cref="JsonObject"/> (ADR-0003), and <see cref="EscalationDispatchStep"/> reads the same
     /// document at <c>entityId</c>/<c>landed</c>.
     /// </summary>
     public static WorkflowDefinition Build()
@@ -41,7 +41,7 @@ public static class EscalationBridgeWorkflow
         {
             Id = Id,
             Version = 1,
-            DataType = typeof(JObject),
+            DataType = typeof(JsonObject),
         };
 
         var wait = new WorkflowStep<EventWaitStep>

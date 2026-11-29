@@ -3,8 +3,8 @@ using System.Linq;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Shokunin.Workflows.Binding;
 using Shokunin.Workflows.ErrorHandling;
 using Shokunin.Workflows.Loading;
@@ -30,8 +30,8 @@ namespace Shokunin.Workflows.Tests;
 /// -- no shared harness exists in this repo). Reuses the existing <see cref="IItemSink"/>/
 /// <see cref="ListItemSink"/>/<see cref="Unit"/> test scaffolding from <c>SchemaStepItemModeTests</c>,
 /// but defines its OWN body/marker step types below (distinct names from <c>LoaderIfTests</c>'s
-/// <c>RecordIfBodyStep</c>/<c>AfterIfStep</c>): a while body is PLAIN (<c>SchemaStep&lt;JObject,
-/// JObject&gt;</c> for the data-mutating counter, whole-document bind and write-back), never
+/// <c>RecordIfBodyStep</c>/<c>AfterIfStep</c>): a while body is PLAIN (<c>SchemaStep&lt;JsonObject,
+/// JsonObject&gt;</c> for the data-mutating counter, whole-document bind and write-back), never
 /// item-mode.
 /// </remarks>
 public class LoaderWhileTests
@@ -73,12 +73,12 @@ public class LoaderWhileTests
         host.Start();
         try
         {
-            var data = new JObject { ["count"] = 0 };
+            var data = new JsonObject { ["count"] = 0 };
             var wfId = await host.StartWorkflow("counter", data);
             var instance = await WaitForCompletionOrTimeout(persistence, wfId, TimeSpan.FromSeconds(15));
 
             instance.Status.Should().Be(WorkflowStatus.Complete);
-            ((JObject)instance.Data)["count"]!.Value<int>().Should().Be(3); // body ran exactly 3x then predicate false
+            ((JsonObject)instance.Data)["count"]!.GetValue<int>().Should().Be(3); // body ran exactly 3x then predicate false
             sink.Recorded.Count(x => (string)x == "tick").Should().Be(3);
             sink.Recorded.Should().Contain("__after__"); // continues to `next` once the loop exits
         }
@@ -119,7 +119,7 @@ public class LoaderWhileTests
         host.Start();
         try
         {
-            var data = new JObject { ["count"] = 42 }; // a number, not a boolean
+            var data = new JsonObject { ["count"] = 42 }; // a number, not a boolean
             var wfId = await host.StartWorkflow("bad-predicate", data);
             var instance = await WaitForCompletionOrTimeout(persistence, wfId, TimeSpan.FromSeconds(10));
             instance.Status.Should().Be(WorkflowStatus.Terminated);
@@ -267,7 +267,7 @@ public class LoaderWhileTests
 /// </summary>
 /// <remarks>
 /// <see cref="JsonProperty"/>("count") pins the WRITE-side JSON key to lowercase <c>count</c> --
-/// <c>SchemaStep.WriteOutput</c>'s root merge (<c>JObject.FromObject(output)</c>) serializes with
+/// <c>SchemaStep.WriteOutput</c>'s root merge (<c>JsonObject.FromObject(output)</c>) serializes with
 /// Newtonsoft's DEFAULT contract resolver, which is case-PRESERVING on write (unlike its
 /// case-INSENSITIVE match on read via <c>token.ToObject&lt;TInput&gt;()</c>): without this attribute
 /// the property would serialize as PascalCase <c>"Count"</c>, merging a SECOND sibling key into Data
@@ -278,7 +278,6 @@ public class LoaderWhileTests
 /// </remarks>
 public sealed class CountDto
 {
-    [JsonProperty("count")]
     public int Count { get; set; }
 }
 
@@ -297,11 +296,11 @@ public sealed class IncrementCountStep : SchemaStep<CountDto, CountDto>
 /// A PLAIN marker step for the while container's `next` continuation -- proves the container
 /// advances past itself once the loop's condition finally evaluates false, rather than dead-ending.
 /// </summary>
-public sealed class AfterLoopStep : SchemaStep<JObject, Unit>
+public sealed class AfterLoopStep : SchemaStep<JsonObject, Unit>
 {
     private readonly IItemSink _sink;
     public AfterLoopStep(IItemSink sink) => _sink = sink;
-    protected override Task<Unit> Execute(JObject input, IStepExecutionContext ctx)
+    protected override Task<Unit> Execute(JsonObject input, IStepExecutionContext ctx)
     {
         _sink.Record("__after__");
         return Task.FromResult(Unit.Value);

@@ -1,6 +1,7 @@
 using System;
 using System.Linq.Expressions;
-using Newtonsoft.Json.Linq;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Shokunin.Workflows.Binding;
 using WorkflowCore.Models;
 
@@ -25,9 +26,8 @@ internal static class EventKeyBinding
         var dataParam = Expression.Parameter(typeof(object), "data");
         var selectCall = Expression.Call(
             Expression.Constant(binder, typeof(IPathBinder)), selectMethod,
-            Expression.Convert(dataParam, typeof(JObject)),
+            Expression.Convert(dataParam, typeof(JsonObject)),
             Expression.Constant(rawValue, typeof(string)));
-        // JToken -> string via Coerce; a null match throws a clear diagnostic at runtime.
         var coerceCall = Expression.Call(
             typeof(EventKeyBinding).GetMethod(nameof(Coerce))!,
             selectCall, Expression.Constant(workflowId), Expression.Constant(stepId), Expression.Constant(rawValue));
@@ -42,13 +42,16 @@ internal static class EventKeyBinding
         step.Inputs.Add(new MemberMapParameter(source, target));
     }
 
-    public static string Coerce(JToken? token, string workflowId, string stepId, string expr)
+    public static string Coerce(PathSelection selection, string workflowId, string stepId, string expr)
     {
-        if (token is null || token.Type == JTokenType.Null)
+        if (!selection.Found || selection.Value is null)
         {
             throw new InvalidOperationException(
                 $"Workflow '{workflowId}': waitFor step '{stepId}' event key path '{expr}' matched no value in Data.");
         }
-        return token.ToObject<string>()!;
+
+        return selection.Value is JsonValue val && val.GetValueKind() == JsonValueKind.String
+            ? val.GetValue<string>()
+            : selection.Value.ToJsonString();
     }
 }

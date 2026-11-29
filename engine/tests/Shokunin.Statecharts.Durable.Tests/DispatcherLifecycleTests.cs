@@ -5,7 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Shokunin.Persistence.EntityFramework;
 using Shokunin.Persistence.Postgres;
 using Shokunin.Locking.Postgres;
@@ -138,7 +138,7 @@ public class DispatcherLifecycleTests : IClassFixture<PostgresFixture>
         try
         {
             // Create: sits in 'plan' (no activity) waiting on human PRD approval -- Plan 1 parity.
-            await dispatcher.Create("f1", TestCatalog.DefinitionId, TestCatalog.Version, new JObject { ["title"] = "SSO login", ["riskLevel"] = "high" });
+            await dispatcher.Create("f1", TestCatalog.DefinitionId, TestCatalog.Version, new JsonObject { ["title"] = "SSO login", ["riskLevel"] = "high" });
 
             using (var seedCheckScope = provider.CreateScope())
             {

@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Shokunin.Workflows.Binding;
 using Shokunin.Workflows.ErrorHandling;
 using Shokunin.Workflows.Loading;
@@ -84,14 +84,14 @@ public class FanOutOnPostgresTests : IClassFixture<PostgresFixture>
     }
 
     private static async Task<WorkflowInstance> WaitUntil(
-        IPersistenceProvider persistence, string workflowId, Func<JObject, bool> predicate, TimeSpan timeout)
+        IPersistenceProvider persistence, string workflowId, Func<JsonObject, bool> predicate, TimeSpan timeout)
     {
         var deadline = DateTime.UtcNow + timeout;
         WorkflowInstance? instance = null;
         while (DateTime.UtcNow < deadline)
         {
             instance = await persistence.GetWorkflowInstance(workflowId);
-            if (instance.Data is JObject data && predicate(data))
+            if (instance.Data is JsonObject data && predicate(data))
             {
                 return instance;
             }
@@ -118,27 +118,27 @@ public class FanOutOnPostgresTests : IClassFixture<PostgresFixture>
         public static readonly Unit Value = new();
     }
 
-    public sealed class NoopStep : SchemaStep<JObject, Unit>
+    public sealed class NoopStep : SchemaStep<JsonObject, Unit>
     {
-        protected override Task<Unit> Execute(JObject input, IStepExecutionContext ctx) => Task.FromResult(Unit.Value);
+        protected override Task<Unit> Execute(JsonObject input, IStepExecutionContext ctx) => Task.FromResult(Unit.Value);
     }
 
     /// <summary>The deferred (schedule) branch's body -- mirrors <c>LoaderScheduleTests.MarkScheduledBodyStep</c>.</summary>
-    public sealed class MarkScheduledBodyStep : SchemaStep<JObject, Unit>
+    public sealed class MarkScheduledBodyStep : SchemaStep<JsonObject, Unit>
     {
-        protected override Task<Unit> Execute(JObject input, IStepExecutionContext ctx)
+        protected override Task<Unit> Execute(JsonObject input, IStepExecutionContext ctx)
         {
-            ((JObject)ctx.Workflow.Data)["scheduled"] = true;
+            ((JsonObject)ctx.Workflow.Data)["scheduled"] = true;
             return Task.FromResult(Unit.Value);
         }
     }
 
     /// <summary>The `next` (main-continuation) branch's body -- mirrors <c>LoaderScheduleTests.MarkMainContinuedBodyStep</c>.</summary>
-    public sealed class MarkMainContinuedBodyStep : SchemaStep<JObject, Unit>
+    public sealed class MarkMainContinuedBodyStep : SchemaStep<JsonObject, Unit>
     {
-        protected override Task<Unit> Execute(JObject input, IStepExecutionContext ctx)
+        protected override Task<Unit> Execute(JsonObject input, IStepExecutionContext ctx)
         {
-            ((JObject)ctx.Workflow.Data)["mainContinued"] = true;
+            ((JsonObject)ctx.Workflow.Data)["mainContinued"] = true;
             return Task.FromResult(Unit.Value);
         }
     }
@@ -189,13 +189,13 @@ public class FanOutOnPostgresTests : IClassFixture<PostgresFixture>
             try
             {
                 startedAt = DateTime.UtcNow;
-                workflowId = await host1.StartWorkflow(definitionId, new JObject());
+                workflowId = await host1.StartWorkflow(definitionId, new JsonObject());
 
                 // The main branch must continue essentially immediately -- confirms detachment holds
                 // on the Postgres-backed host too, not just in-memory/Mongo.
                 var afterMain = await WaitUntil(
                     persistence1, workflowId,
-                    data => data["mainContinued"]?.Value<bool>() == true,
+                    data => data["mainContinued"]?.GetValue<bool>() == true,
                     TimeSpan.FromSeconds(10));
                 var mainContinuedElapsed = DateTime.UtcNow - startedAt;
                 mainContinuedElapsed.Should().BeLessThan(
@@ -204,7 +204,7 @@ public class FanOutOnPostgresTests : IClassFixture<PostgresFixture>
                 // Not scheduled yet -- parked on the schedule branch. The whole INSTANCE has not yet
                 // reached Complete, because the schedule branch's pointer -- and its
                 // ControlPersistenceData fan-out state -- is still parked.
-                ((JObject)afterMain.Data)["scheduled"].Should().BeNull();
+                ((JsonObject)afterMain.Data)["scheduled"].Should().BeNull();
                 afterMain.Status.Should().Be(WorkflowStatus.Runnable);
 
                 // Give the Schedule step's own sleep-persistence a moment to land before simulating
@@ -234,9 +234,9 @@ public class FanOutOnPostgresTests : IClassFixture<PostgresFixture>
             var elapsed = DateTime.UtcNow - startedAt;
 
             completed.Status.Should().Be(WorkflowStatus.Complete);
-            var data = (JObject)completed.Data;
-            data["mainContinued"]!.Value<bool>().Should().BeTrue();
-            data["scheduled"]!.Value<bool>().Should().BeTrue();
+            var data = (JsonObject)completed.Data;
+            data["mainContinued"]!.GetValue<bool>().Should().BeTrue();
+            data["scheduled"]!.GetValue<bool>().Should().BeTrue();
 
             // The timer actually waited out its full interval across the restart -- it didn't fire
             // early just because a fresh host picked the instance back up.

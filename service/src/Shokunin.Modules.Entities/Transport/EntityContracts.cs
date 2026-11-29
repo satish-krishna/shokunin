@@ -1,6 +1,6 @@
 using System;
 using System.Text.Json;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Shokunin.Statecharts.Runtime;
 
 namespace Shokunin.Modules.Entities.Transport;
@@ -42,9 +42,8 @@ public sealed class EntityResponse
         ClosedAt = e.ClosedAt,
     };
 
-    // Bridged once, at the boundary, the same way GetInstanceStatusEndpoint.ToJsonElement does.
-    private static JsonElement? ToJsonElement(JObject? data) =>
-        data is null ? null : JsonDocument.Parse(data.ToString()).RootElement.Clone();
+    private static JsonElement? ToJsonElement(JsonObject? data) =>
+        data is null ? null : JsonSerializer.SerializeToElement(data);
 }
 
 public sealed class GetEntityRequest

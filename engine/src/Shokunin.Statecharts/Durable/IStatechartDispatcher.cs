@@ -1,5 +1,5 @@
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
-using Newtonsoft.Json.Linq;
 using Shokunin.Statecharts.Runtime;
 
 namespace Shokunin.Statecharts.Durable;
@@ -20,7 +20,7 @@ public interface IStatechartDispatcher
     /// life: every later transition resolves that exact version, never a later publish against the same
     /// id (ADR-0031).
     /// </summary>
-    Task<string> Create(string id, string definitionId, int definitionVersion, JObject data);
+    Task<string> Create(string id, string definitionId, int definitionVersion, JsonObject data);
 
     /// <summary>
     /// Applies one event to <paramref name="entityId"/> by starting a single

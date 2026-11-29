@@ -5,7 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Shokunin.Persistence.EntityFramework;
 using Shokunin.Persistence.Postgres;
 using Shokunin.Locking.Postgres;
@@ -145,7 +145,7 @@ public abstract class DoubleLaunchSerializeTests
         try
         {
             // Seed in "plan" (human-gated, no activity) -- Create() is a single unraced write.
-            await dispatcher.Create("f1", TestCatalog.DefinitionId, TestCatalog.Version, new JObject { ["title"] = "Some feature", ["riskLevel"] = "high" });
+            await dispatcher.Create("f1", TestCatalog.DefinitionId, TestCatalog.Version, new JsonObject { ["title"] = "Some feature", ["riskLevel"] = "high" });
 
             // The double-submit: TWO concurrent "prd.approved" dispatches resolving the SAME single
             // plan->build entry. Un-awaited on purpose -- this is what forces genuine contention at

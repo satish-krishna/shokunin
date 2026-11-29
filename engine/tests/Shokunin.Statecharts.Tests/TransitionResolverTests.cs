@@ -1,5 +1,5 @@
 using FluentAssertions;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Shokunin.Statecharts.Definition;
 using Shokunin.Statecharts.Runtime;
 using Shokunin.Workflows.Binding;
@@ -26,20 +26,20 @@ public class TransitionResolverTests
     [Fact]
     public void First_matching_guard_wins()
     {
-        var data = new JObject { ["riskLevel"] = "high" };
+        var data = new JsonObject { ["riskLevel"] = "high" };
         Resolver().Resolve(State(), "build.succeeded", data)!.To.Should().Be("test");
     }
 
     [Fact]
     public void Falls_through_to_the_unconditional_default()
     {
-        var data = new JObject { ["riskLevel"] = "low" };
+        var data = new JsonObject { ["riskLevel"] = "low" };
         Resolver().Resolve(State(), "build.succeeded", data)!.To.Should().Be("deploy");
     }
 
     [Fact]
     public void Unhandled_event_resolves_to_null()
     {
-        Resolver().Resolve(State(), "unknown.event", new JObject()).Should().BeNull();
+        Resolver().Resolve(State(), "unknown.event", new JsonObject()).Should().BeNull();
     }
 }

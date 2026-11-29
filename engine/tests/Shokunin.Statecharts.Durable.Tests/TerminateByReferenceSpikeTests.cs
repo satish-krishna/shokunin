@@ -4,7 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Shokunin.Persistence.EntityFramework;
 using Shokunin.Persistence.Postgres;
 using Shokunin.Statecharts.Runtime;
@@ -70,7 +70,7 @@ public class TerminateByReferenceSpikeTests : IClassFixture<PostgresFixture>
     // This double exists purely to satisfy DI construction of that step type.
     private sealed class NoopDispatcher : IStatechartDispatcher
     {
-        public Task<string> Create(string id, string definitionId, int definitionVersion, JObject data) =>
+        public Task<string> Create(string id, string definitionId, int definitionVersion, JsonObject data) =>
             Task.FromResult(id);
         public Task<DispatchOutcome> Dispatch(string entityId, StateEvent evt) =>
             Task.FromResult(DispatchOutcome.Transitioned);
@@ -112,7 +112,7 @@ public class TerminateByReferenceSpikeTests : IClassFixture<PostgresFixture>
         host.Start();
         try
         {
-            var startedId = await host.StartWorkflow(EscalationBridgeWorkflow.Id, new JObject
+            var startedId = await host.StartWorkflow(EscalationBridgeWorkflow.Id, new JsonObject
             {
                 ["entityId"] = "e1",
                 ["correlationKey"] = reference,

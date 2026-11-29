@@ -1,7 +1,8 @@
 using System;
 using System.Linq;
+using System.Text.Json.Nodes;
 using FluentAssertions;
-using Newtonsoft.Json.Linq;
+using Shokunin.Workflows.Binding;
 using Shokunin.Workflows.Loading;
 using WorkflowCore.Models;
 using WorkflowCore.Primitives;
@@ -14,21 +15,21 @@ public class IntervalBindingTests
     [Fact]
     public void ToTimeSpan_parses_a_valid_duration_token()
     {
-        var token = JToken.FromObject("00:00:30");
+        var token = PathSelection.Match(JsonValue.Create("00:00:30"));
         IntervalBinding.ToTimeSpan(token, "wf", "s", "$.x").Should().Be(TimeSpan.FromSeconds(30));
     }
 
     [Fact]
     public void ToTimeSpan_throws_on_null_token()
     {
-        var act = () => IntervalBinding.ToTimeSpan(null, "wf", "s", "$.x");
+        var act = () => IntervalBinding.ToTimeSpan(PathSelection.Missing, "wf", "s", "$.x");
         act.Should().Throw<InvalidOperationException>().WithMessage("*resolved*");
     }
 
     [Fact]
     public void ToTimeSpan_throws_on_non_duration_token()
     {
-        var token = JToken.FromObject("not-a-duration");
+        var token = PathSelection.Match(JsonValue.Create("not-a-duration"));
         var act = () => IntervalBinding.ToTimeSpan(token, "wf", "s", "$.x");
         act.Should().Throw<InvalidOperationException>();
     }
@@ -36,7 +37,7 @@ public class IntervalBindingTests
     [Fact]
     public void ToTimeSpan_throws_on_negative_duration()
     {
-        var token = JToken.FromObject("-00:05:00");
+        var token = PathSelection.Match(JsonValue.Create("-00:05:00"));
         var act = () => IntervalBinding.ToTimeSpan(token, "wf", "s", "$.x");
         act.Should().Throw<InvalidOperationException>().WithMessage("*negative*");
     }
@@ -44,21 +45,21 @@ public class IntervalBindingTests
     [Fact]
     public void ToTimeSpan_parses_an_ISO8601_duration_token()
     {
-        var token = JToken.FromObject("PT30M");
+        var token = PathSelection.Match(JsonValue.Create("PT30M"));
         IntervalBinding.ToTimeSpan(token, "wf", "s", "$.x").Should().Be(TimeSpan.FromMinutes(30));
     }
 
     [Fact]
     public void ToTimeSpan_parses_a_multi_component_ISO8601_duration_token()
     {
-        var token = JToken.FromObject("P1DT2H");
+        var token = PathSelection.Match(JsonValue.Create("P1DT2H"));
         IntervalBinding.ToTimeSpan(token, "wf", "s", "$.x").Should().Be(TimeSpan.FromDays(1) + TimeSpan.FromHours(2));
     }
 
     [Fact]
     public void ToTimeSpan_throws_on_negative_ISO8601_duration()
     {
-        var token = JToken.FromObject("-PT5M");
+        var token = PathSelection.Match(JsonValue.Create("-PT5M"));
         var act = () => IntervalBinding.ToTimeSpan(token, "wf", "s", "$.x");
         act.Should().Throw<InvalidOperationException>().WithMessage("*negative*");
     }

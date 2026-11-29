@@ -4,7 +4,7 @@ using System.Threading;
 using System.Diagnostics;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Shokunin.Persistence.EntityFramework;
 using Shokunin.Persistence.Postgres;
 using Shokunin.Statecharts.Definition;
@@ -106,7 +106,7 @@ public class DispatchTelemetryTests : IClassFixture<PostgresFixture>
                 DefinitionVersion = 1,
                 State = "deploy",
                 Status = EntityStatus.InProgress,
-                Data = new JObject { ["title"] = "Some feature", ["riskLevel"] = "high" },
+                Data = new JsonObject { ["title"] = "Some feature", ["riskLevel"] = "high" },
                 Seq = 5,
                 CreatedUtc = DateTime.UtcNow,
             });
@@ -176,7 +176,7 @@ public class DispatchTelemetryTests : IClassFixture<PostgresFixture>
                 DefinitionVersion = 1,
                 State = "plan",
                 Status = EntityStatus.WaitingOnHuman,
-                Data = new JObject { ["title"] = "Some feature", ["riskLevel"] = "high" },
+                Data = new JsonObject { ["title"] = "Some feature", ["riskLevel"] = "high" },
                 Seq = 0,
                 CreatedUtc = DateTime.UtcNow,
             });
@@ -323,7 +323,7 @@ public class DispatchTelemetryTests : IClassFixture<PostgresFixture>
                 DefinitionVersion = TestCatalog.Version,
                 State = "plan",
                 Status = EntityStatus.WaitingOnHuman,
-                Data = new JObject { ["title"] = "Some feature", ["riskLevel"] = "high" },
+                Data = new JsonObject { ["title"] = "Some feature", ["riskLevel"] = "high" },
                 Seq = 0,
                 CreatedUtc = DateTime.UtcNow,
             });
@@ -393,7 +393,7 @@ public class DispatchTelemetryTests : IClassFixture<PostgresFixture>
                 DefinitionVersion = 1,
                 State = "plan",
                 Status = EntityStatus.WaitingOnHuman,
-                Data = new JObject { ["title"] = "Some feature", ["riskLevel"] = "high" },
+                Data = new JsonObject { ["title"] = "Some feature", ["riskLevel"] = "high" },
                 Seq = 0,
                 CreatedUtc = DateTime.UtcNow,
             });

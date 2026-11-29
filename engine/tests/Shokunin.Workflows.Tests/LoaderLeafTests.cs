@@ -6,7 +6,7 @@ using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Shokunin.Workflows.Binding;
 using Shokunin.Workflows.ErrorHandling;
 using Shokunin.Workflows.Loading;
@@ -179,7 +179,7 @@ public class LoaderLeafTests : IClassFixture<MongoFixture>
         host.Start();
         try
         {
-            var seed = new JObject { ["seed"] = new JObject { ["Value"] = 21 } };
+            var seed = new JsonObject { ["seed"] = new JsonObject { ["value"] = 21 } };
             var workflowId = await host.StartWorkflow("loader-leaf-linear", seed);
 
             var instance = await WaitForCompletionOrTimeout(persistence, workflowId, TimeSpan.FromSeconds(10));
@@ -187,13 +187,13 @@ public class LoaderLeafTests : IClassFixture<MongoFixture>
 
             // Fresh read from Mongo -- not the in-memory instance either step held -- proves the
             // typed round-trip persisted through the loader-built definition, not just that the
-            // same CLR JObject stayed alive.
+            // same CLR JsonObject stayed alive.
             var persisted = await persistence.GetWorkflowInstance(workflowId);
-            var data = persisted.Data.Should().BeOfType<JObject>().Subject;
+            var data = persisted.Data.Should().BeOfType<JsonObject>().Subject;
 
-            data["a"]!["Sum"]!.Value<int>().Should().Be(42);
-            data["b"]!["Sum"]!.Value<int>().Should().Be(42);
-            data["b"]!["Ok"]!.Value<bool>().Should().BeTrue();
+            data["a"]!["sum"]!.GetValue<int>().Should().Be(42);
+            data["b"]!["sum"]!.GetValue<int>().Should().Be(42);
+            data["b"]!["ok"]!.GetValue<bool>().Should().BeTrue();
         }
         finally
         {

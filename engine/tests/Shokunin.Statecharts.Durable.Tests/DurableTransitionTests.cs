@@ -6,7 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Shokunin.Persistence.EntityFramework;
 using Shokunin.Persistence.Postgres;
 using Shokunin.Statecharts.Definition;
@@ -75,9 +75,9 @@ public abstract class DurableTransitionTests
     /// <summary>Side-effect-free filler leaf for the loader's <c>stepType</c> registry entry -- never
     /// actually runs (the <c>waitFor</c> shape replaces the declared body type entirely), mirrors
     /// <c>WaitForOnPostgresTests.NoopStep</c>/<c>HostReentrancyOnPostgresTests.NoopMarkerStep</c>.</summary>
-    public sealed class NoopMarkerStep : SchemaStep<JObject, object>
+    public sealed class NoopMarkerStep : SchemaStep<JsonObject, object>
     {
-        protected override Task<object> Execute(JObject input, IStepExecutionContext ctx) => Task.FromResult<object>(new object());
+        protected override Task<object> Execute(JsonObject input, IStepExecutionContext ctx) => Task.FromResult<object>(new object());
     }
 
     // ------------------------------------------------------------------------------------------
@@ -147,7 +147,7 @@ public abstract class DurableTransitionTests
                 DefinitionVersion = 1,
                 State = "plan",
                 Status = EntityStatus.WaitingOnHuman,
-                Data = new JObject { ["title"] = "Some feature", ["riskLevel"] = "high" },
+                Data = new JsonObject { ["title"] = "Some feature", ["riskLevel"] = "high" },
                 Seq = 0,
                 CreatedUtc = DateTime.UtcNow,
             });
@@ -168,7 +168,7 @@ public abstract class DurableTransitionTests
         {
             // Park the observer BEFORE driving the transition, so it is guaranteed to be listening
             // when ScriptedActivityLauncher publishes.
-            var observerId = await host.StartWorkflow("activity-launch-observer", new JObject());
+            var observerId = await host.StartWorkflow("activity-launch-observer", new JsonObject());
 
             // No dispatcher yet: a bare host.StartWorkflow drives the one transition directly.
             await host.StartWorkflow(TransitionWorkflow.Id, StateEventInput.Seed("f1", "prd.approved", by: "user:pm"));
@@ -210,7 +210,7 @@ public abstract class DurableTransitionTests
             // published outcome landing on the parked observer, not an internal counter.
             var observed = await Poll.UntilComplete(persistence, observerId, TestTimeouts.ToFinish(TimeSpan.FromSeconds(15)));
             observed.Status.Should().Be(WorkflowStatus.Complete);
-            ((JObject)observed.Data)["observed"]!["activityId"]!.Value<string>().Should().Be("build-wf");
+            ((JsonObject)observed.Data)["observed"]!["activityId"]!.GetValue<string>().Should().Be("build-wf");
         }
         finally
         {

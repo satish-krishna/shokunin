@@ -8,7 +8,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Shokunin.IntegrationTests.Fakes;
 using Shokunin.Modules.Workflows.Domain;
 using Shokunin.Modules.Workflows.Infrastructure.Kata;
@@ -54,7 +54,7 @@ public class TriageWorkflowTests(KeycloakFixture keycloak)
                 services.AddSingleton<IKataLauncher>(sp =>
                     new FakeKataLauncher(sp.GetRequiredService<IWorkflowHost>())
                     {
-                        Verdict = new JObject
+                        Verdict = new JsonObject
                         {
                             ["severity"] = Severity,
                             ["recommendedAction"] = RecommendedAction,
@@ -82,13 +82,13 @@ public class TriageWorkflowTests(KeycloakFixture keycloak)
             var client = factory.CreateAuthenticatedClient(await keycloak.ServiceTokenAsync(Scopes.All));
             var host = factory.Services.GetRequiredService<IWorkflowHost>();
 
-            var seed = new JObject
+            var seed = new JsonObject
             {
-                ["spec"] = new JObject
+                ["spec"] = new JsonObject
                 {
                     ["task"] = "triage-alert",
                     ["workdir"] = "/repo",
-                    ["skills"] = new JArray("triage-alert"),
+                    ["skills"] = new JsonArray("triage-alert"),
                     ["maxTurns"] = 8,
                     ["timeoutSecs"] = 600,
                 },

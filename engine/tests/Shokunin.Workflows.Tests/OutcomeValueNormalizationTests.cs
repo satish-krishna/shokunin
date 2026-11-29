@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Shokunin.Workflows.Binding;
 using Shokunin.Workflows.ErrorHandling;
 using Shokunin.Workflows.Loading;
@@ -172,14 +172,14 @@ public class OutcomeValueNormalizationTests : IClassFixture<MongoFixture>
         host.Start();
         try
         {
-            var seed = new JObject
+            var seed = new JsonObject
             {
-                ["body"] = new JObject
+                ["body"] = new JsonObject
                 {
-                    ["results"] = new JArray
+                    ["results"] = new JsonArray
                     {
-                        new JObject { ["kind"] = "secondary", ["status"] = "noise" },
-                        new JObject { ["kind"] = "primary", ["status"] = primaryStatus },
+                        new JsonObject { ["kind"] = "secondary", ["status"] = "noise" },
+                        new JsonObject { ["kind"] = "primary", ["status"] = primaryStatus },
                     },
                 },
             };
@@ -189,7 +189,7 @@ public class OutcomeValueNormalizationTests : IClassFixture<MongoFixture>
             instance.Status.Should().Be(WorkflowStatus.Complete);
 
             var persisted = await persistence.GetWorkflowInstance(workflowId);
-            var data = persisted.Data.Should().BeOfType<JObject>().Subject;
+            var data = persisted.Data.Should().BeOfType<JsonObject>().Subject;
 
             data[expectedMarkerPath].Should().NotBeNull(
                 $"the primary status '{primaryStatus}' should have routed to the step writing '$.{expectedMarkerPath}'");
@@ -247,11 +247,11 @@ public class OutcomeValueNormalizationTests : IClassFixture<MongoFixture>
         host.Start();
         try
         {
-            var seed = new JObject
+            var seed = new JsonObject
             {
-                ["body"] = new JObject
+                ["body"] = new JsonObject
                 {
-                    ["items"] = new JArray { 1, 2, 3 },
+                    ["items"] = new JsonArray { 1, 2, 3 },
                 },
             };
             var workflowId = await host.StartWorkflow("outcome-normalize-numeric-jmespath", seed);
@@ -267,7 +267,7 @@ public class OutcomeValueNormalizationTests : IClassFixture<MongoFixture>
                 "would instead trip the runtime unmatched-outcome guard, terminating the instance");
 
             var persisted = await persistence.GetWorkflowInstance(workflowId);
-            var data = persisted.Data.Should().BeOfType<JObject>().Subject;
+            var data = persisted.Data.Should().BeOfType<JsonObject>().Subject;
 
             data["threeMarker"].Should().NotBeNull("3 items should route to the \"3\" outcomes key");
             data["twoMarker"].Should().BeNull("the \"2\" branch must not also have run");
@@ -281,12 +281,12 @@ public class OutcomeValueNormalizationTests : IClassFixture<MongoFixture>
     // ------------------------------------------------------------------------------------------
     // 3) Bool normalization (the landmine): outcomeFrom resolves to a JMESPath bool (contains(...)),
     //    routed via string outcomes keys "true"/"false". This is the guard against a naive
-    //    JValue.ToString() (which yields the CLR-cased "True"/"False", never matching a JSON-cased
-    //    outcomes key) -- Newtonsoft.Json.Linq.JToken.ToString(Formatting.None) is what actually
+    //    JsonValue.ToString() (which yields the CLR-cased "True"/"False", never matching a JSON-cased
+    //    outcomes key) -- System.Text.Json.Nodes.JsonNode.ToString(Formatting.None) is what actually
     //    yields the JSON form, confirmed empirically (dotnet-script probe against
-    //    Newtonsoft.Json 13.0.3 + JmesPath.Net 1.0.304: JValue(true).ToString() == "True",
-    //    JValue(true).ToString(Formatting.None) == "true"; DevLab.JmesPath's contains(...) itself
-    //    returns a JTokenType.Boolean token whose ToString(Formatting.None) is "true"/"false").
+    //    Newtonsoft.Json 13.0.3 + JmesPath.Net 1.0.304: JsonValue(true).ToString() == "True",
+    //    JsonValue(true).ToString(Formatting.None) == "true"; DevLab.JmesPath's contains(...) itself
+    //    returns a JsonNodeType.Boolean token whose ToString(Formatting.None) is "true"/"false").
     // ------------------------------------------------------------------------------------------
 
     private const string BoolRoutingJson = """
@@ -324,11 +324,11 @@ public class OutcomeValueNormalizationTests : IClassFixture<MongoFixture>
         host.Start();
         try
         {
-            var seed = new JObject
+            var seed = new JsonObject
             {
-                ["body"] = new JObject
+                ["body"] = new JsonObject
                 {
-                    ["tags"] = new JArray { "urgent", "misc" },
+                    ["tags"] = new JsonArray { "urgent", "misc" },
                 },
             };
             var workflowId = await host.StartWorkflow("outcome-normalize-bool-jmespath", seed);
@@ -340,7 +340,7 @@ public class OutcomeValueNormalizationTests : IClassFixture<MongoFixture>
                 "ToString()) would match no key and trip the runtime unmatched-outcome guard instead");
 
             var persisted = await persistence.GetWorkflowInstance(workflowId);
-            var data = persisted.Data.Should().BeOfType<JObject>().Subject;
+            var data = persisted.Data.Should().BeOfType<JsonObject>().Subject;
 
             data["trueMarker"].Should().NotBeNull("a tag list containing 'urgent' should route to the \"true\" outcomes key");
             data["falseMarker"].Should().BeNull("the \"false\" branch must not also have run");

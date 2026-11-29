@@ -1,10 +1,10 @@
 using System;
 using System.Diagnostics;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Newtonsoft.Json.Linq;
 using Shokunin.Statecharts.Definition;
 using Shokunin.Statecharts.Diagnostics;
 using Shokunin.Statecharts.Locking;
@@ -47,7 +47,7 @@ public sealed class StatechartDispatcher : IStatechartDispatcher
         _logger = logger;
     }
 
-    public async Task<string> Create(string id, string definitionId, int definitionVersion, JObject data)
+    public async Task<string> Create(string id, string definitionId, int definitionVersion, JsonObject data)
     {
         var compiled = await _catalog.Get(definitionId, definitionVersion, CancellationToken.None)
             .ConfigureAwait(false);
@@ -188,7 +188,7 @@ public sealed class StatechartDispatcher : IStatechartDispatcher
         WorkflowInstance instance;
         try
         {
-            instance = await _syncRunner.RunWorkflowSync(
+            instance = await _syncRunner.RunWorkflowSync<object>(
                 TransitionWorkflow.Id, 1, input, reference: null,
                 timeOut: TimeSpan.FromSeconds(30), persistSate: true).ConfigureAwait(false);
         }
@@ -268,6 +268,6 @@ public sealed class StatechartDispatcher : IStatechartDispatcher
         // channel PostWriteSeq uses. A null here means ApplyTransitionStep never reached any of its
         // exits, which the checks above should already have caught; Error is the honest answer rather
         // than a cheerful default.
-        return StateEventInput.From((JObject)instance.Data).Outcome ?? DispatchOutcome.Error;
+        return StateEventInput.From((JsonObject)instance.Data).Outcome ?? DispatchOutcome.Error;
     }
 }

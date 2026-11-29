@@ -1,6 +1,6 @@
 using System.Threading;
 using System.Threading.Tasks;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Shokunin.Statecharts.Definition;
 using Shokunin.Workflows.Binding;
 
@@ -28,7 +28,7 @@ internal static class TestCatalog
     /// </summary>
     public static string WithDeadlineAfter(string json, string state, string after)
     {
-        var doc = JObject.Parse(json);
+        var doc = JsonNode.Parse(json);
         doc["states"]![state]!["deadline"]!["after"] = after;
         return doc.ToString();
     }

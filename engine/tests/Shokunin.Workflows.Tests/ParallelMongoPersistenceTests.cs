@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Shokunin.Workflows.Binding;
 using Shokunin.Workflows.ErrorHandling;
 using Shokunin.Workflows.Loading;
@@ -104,29 +104,29 @@ public class ParallelMongoPersistenceTests : IClassFixture<MongoFixture>
     // never reach Data -- see ParallelStrategy / LoaderParallelTests' MarkStep remarks).
     // ------------------------------------------------------------------------------------------
 
-    public sealed class MarkBranchAStep : SchemaStep<JObject, Unit>
+    public sealed class MarkBranchAStep : SchemaStep<JsonObject, Unit>
     {
-        protected override Task<Unit> Execute(JObject input, IStepExecutionContext ctx)
+        protected override Task<Unit> Execute(JsonObject input, IStepExecutionContext ctx)
         {
-            ((JObject)ctx.Workflow.Data)["branchA"] = true;
+            ((JsonObject)ctx.Workflow.Data)["branchA"] = true;
             return Task.FromResult(Unit.Value);
         }
     }
 
-    public sealed class MarkBranchBStep : SchemaStep<JObject, Unit>
+    public sealed class MarkBranchBStep : SchemaStep<JsonObject, Unit>
     {
-        protected override Task<Unit> Execute(JObject input, IStepExecutionContext ctx)
+        protected override Task<Unit> Execute(JsonObject input, IStepExecutionContext ctx)
         {
-            ((JObject)ctx.Workflow.Data)["branchB"] = true;
+            ((JsonObject)ctx.Workflow.Data)["branchB"] = true;
             return Task.FromResult(Unit.Value);
         }
     }
 
-    public sealed class MarkJoinedStep : SchemaStep<JObject, Unit>
+    public sealed class MarkJoinedStep : SchemaStep<JsonObject, Unit>
     {
-        protected override Task<Unit> Execute(JObject input, IStepExecutionContext ctx)
+        protected override Task<Unit> Execute(JsonObject input, IStepExecutionContext ctx)
         {
-            ((JObject)ctx.Workflow.Data)["joined"] = true;
+            ((JsonObject)ctx.Workflow.Data)["joined"] = true;
             return Task.FromResult(Unit.Value);
         }
     }
@@ -169,7 +169,7 @@ public class ParallelMongoPersistenceTests : IClassFixture<MongoFixture>
         host.Start();
         try
         {
-            var workflowId = await host.StartWorkflow(definitionId, new JObject());
+            var workflowId = await host.StartWorkflow(definitionId, new JsonObject());
             var completed = await WaitForCompletionOrTimeout(persistence, workflowId, TimeSpan.FromSeconds(20));
 
             completed.Status.Should().Be(WorkflowStatus.Complete);
@@ -178,10 +178,10 @@ public class ParallelMongoPersistenceTests : IClassFixture<MongoFixture>
             // proves the branch writes actually round-tripped through the ObjectSerializer-guarded
             // Mongo write path, not merely survived in process memory.
             var fresh = await persistence.GetWorkflowInstance(workflowId);
-            var data = (JObject)fresh.Data;
-            data["branchA"]!.Value<bool>().Should().BeTrue("branch A's write must have persisted through Mongo");
-            data["branchB"]!.Value<bool>().Should().BeTrue("branch B's write must have persisted through Mongo");
-            data["joined"]!.Value<bool>().Should().BeTrue("the container must join both branches and continue to next");
+            var data = (JsonObject)fresh.Data;
+            data["branchA"]!.GetValue<bool>().Should().BeTrue("branch A's write must have persisted through Mongo");
+            data["branchB"]!.GetValue<bool>().Should().BeTrue("branch B's write must have persisted through Mongo");
+            data["joined"]!.GetValue<bool>().Should().BeTrue("the container must join both branches and continue to next");
         }
         finally
         {

@@ -1,5 +1,5 @@
 using System.Threading.Tasks;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Shokunin.Statecharts.Durable;
 using Shokunin.Statecharts.Runtime;
 using WorkflowCore.Interface;
@@ -32,7 +32,7 @@ public sealed class ScriptedActivityLauncher : IActivityLauncher
 
     public async Task Launch(string activityId, EntityInstance entity)
     {
-        var payload = new JObject { ["activityId"] = activityId };
+        var payload = new JsonObject { ["activityId"] = activityId };
         await _host.PublishEvent(EventName, entity.Id, payload).ConfigureAwait(false);
     }
 }

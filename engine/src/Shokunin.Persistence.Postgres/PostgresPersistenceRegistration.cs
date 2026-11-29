@@ -1,45 +1,51 @@
+using System;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Shokunin.Persistence.Abstractions;
 using Shokunin.Persistence.EntityFramework;
 using Shokunin.Statecharts.Runtime;
-using System;
 using WorkflowCore.Interface;
+using WorkflowCore.Persistence.EntityFramework.Services;
+using WorkflowCore.Persistence.PostgreSQL;
 
 namespace Shokunin.Persistence.Postgres;
 
 /// <summary>
-/// Wires workflow-core persistence onto PostgreSQL via <c>WorkflowCore.Persistence.PostgreSQL</c>'s
-/// public <see cref="WorkflowOptions"/> extension (<c>UsePostgreSQL</c>) -- never a workflow-core
-/// fork (CLAUDE.md's hard rule). This method owns persistence only: the engine's step-type
-/// registry / binder / schema-provider singletons (<see cref="IBinderRegistry"/>,
-/// <see cref="IStepSchemaProvider"/>, <see cref="IStepErrorPolicyStore"/>,
-/// <see cref="IStepTypeRegistry"/>) are the caller's concern and are deliberately not registered
-/// here, mirroring the non-Mongo half of <c>WorkflowsModule.Register</c>.
+/// Wires workflow-core persistence onto PostgreSQL via stock
+/// <c>WorkflowCore.Persistence.EntityFramework</c> + <c>WorkflowCore.Persistence.PostgreSQL</c>'s
+/// public <see cref="PostgresContextFactory"/> and <c>configureSerializer</c> hook (3.22.0) --
+/// never a workflow-core fork (CLAUDE.md's hard rule). Registers
+/// <see cref="WorkflowCoreJsonNodeSerializer.Configure"/> so <c>System.Text.Json.Nodes.JsonNode</c>
+/// workflow data round-trips natively without double-escaping and with a strict
+/// <c>ISerializationBinder</c> allow-list.
 /// </summary>
 /// <remarks>
-/// It also registers <see cref="StatechartDbContext"/>, its <c>ISchemaInitializer</c>, and
+/// Also registers <see cref="StatechartDbContext"/>, its <c>ISchemaInitializer</c>, and
 /// <c>EfEntityStore</c> for the statechart runtime's entity store.
 /// </remarks>
 public static class PostgresPersistenceRegistration
 {
+    private const string WorkflowCoreSchemaName = "wfc";
+
     public static IServiceCollection AddPostgresPersistence(
         this IServiceCollection services, string connectionString, TimeSpan? pollInterval = null)
     {
         services.AddWorkflow(o =>
         {
-            o.UsePostgreSQL(connectionString, canCreateDB: true, canMigrateDB: true);
+            o.UsePersistence(_ => new EntityFrameworkPersistenceProvider(
+                new PostgresContextFactory(connectionString, WorkflowCoreSchemaName),
+                canCreateDB: true,
+                canMigrateDB: true,
+                configureSerializer: WorkflowCoreJsonNodeSerializer.Configure));
+            o.Services.AddTransient<IWorkflowPurger>(_ =>
+                new WorkflowPurger(new PostgresContextFactory(connectionString, WorkflowCoreSchemaName)));
+
             if (pollInterval.HasValue)
             {
                 o.UsePollInterval(pollInterval.Value);
             }
         });
 
-        // The EF store resource (ADR-0021) for the statechart runtime's IEntityStore, and the
-        // EfEntityStore itself. This context owns only the engine's own tables: since ADR-0029,
-        // a module persistence assembly registers its own DbContext, with its own migrations and
-        // its own history table, against the same physical database rather than binding to this
-        // one.
         services.AddDbContext<StatechartDbContext>(o => o.UseNpgsql(connectionString, npgsql =>
         {
             npgsql.MigrationsAssembly(StatechartSchema.MigrationsAssembly);

@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Shokunin.Workflows.Binding;
 using Shokunin.Workflows.ErrorHandling;
 using Shokunin.Workflows.Loading;
@@ -149,7 +149,7 @@ public class LoaderBranchingTests : IClassFixture<MongoFixture>
           "inputPath": "$.seed",
           "outputPath": "$.decision",
           "outcomes": { "approve": "ship", "reject": "cancel" },
-          "outcomeFrom": "$.decision.Choice",
+          "outcomeFrom": "$.decision.choice",
           "default": "manual-review"
         },
         { "id": "ship", "stepType": "mark-ship", "outputPath": "$.shipped" },
@@ -219,7 +219,7 @@ public class LoaderBranchingTests : IClassFixture<MongoFixture>
         host.Start();
         try
         {
-            var seed = new JObject { ["seed"] = new JObject { ["Choice"] = seedChoice } };
+            var seed = new JsonObject { ["seed"] = new JsonObject { ["choice"] = seedChoice } };
             var workflowId = await host.StartWorkflow("loader-branching-decision", seed);
 
             var instance = await WaitForCompletionOrTimeout(persistence, workflowId, TimeSpan.FromSeconds(10));
@@ -227,12 +227,12 @@ public class LoaderBranchingTests : IClassFixture<MongoFixture>
 
             // Fresh read from Mongo, not the in-memory instance any step held.
             var persisted = await persistence.GetWorkflowInstance(workflowId);
-            var data = persisted.Data.Should().BeOfType<JObject>().Subject;
+            var data = persisted.Data.Should().BeOfType<JsonObject>().Subject;
 
             // The taken branch's own path is present with its expected marker value...
             data[expectedMarkerPath].Should().NotBeNull(
                 $"the '{seedChoice}' branch should have routed to the step writing '$.{expectedMarkerPath}'");
-            data[expectedMarkerPath]!["Marker"]!.Value<string>().Should().Be(expectedMarkerPath switch
+            data[expectedMarkerPath]!["marker"]!.GetValue<string>().Should().Be(expectedMarkerPath switch
             {
                 "shipped" => "ship",
                 "cancelled" => "cancel",
@@ -285,7 +285,7 @@ public class LoaderBranchingTests : IClassFixture<MongoFixture>
           "inputPath": "seed",
           "outputPath": "$.decision",
           "outcomes": { "approve": "ship", "reject": "cancel" },
-          "outcomeFrom": "decision.Choice",
+          "outcomeFrom": "decision.choice",
           "default": "manual-review"
         },
         { "id": "ship", "stepType": "mark-ship", "outputPath": "$.shipped" },
@@ -297,7 +297,7 @@ public class LoaderBranchingTests : IClassFixture<MongoFixture>
 
     /// <summary>
     /// Proves the fix end to end for a <c>jmespath</c> workflow: <c>Load()</c> does NOT throw on
-    /// the bare <c>outcomeFrom</c> ("decision.Choice", no leading "$."), and the loaded definition
+    /// the bare <c>outcomeFrom</c> ("decision.choice", no leading "$."), and the loaded definition
     /// routes each of the three cases (matched-to-first-target, matched-to-second-target,
     /// unmatched-to-default) to its correct distinct terminal step -- exactly mirroring
     /// <see cref="Branching_json_workflow_routes_matched_and_default_outcomes"/>'s jsonpath
@@ -338,18 +338,18 @@ public class LoaderBranchingTests : IClassFixture<MongoFixture>
         host.Start();
         try
         {
-            var seed = new JObject { ["seed"] = new JObject { ["Choice"] = seedChoice } };
+            var seed = new JsonObject { ["seed"] = new JsonObject { ["choice"] = seedChoice } };
             var workflowId = await host.StartWorkflow("loader-branching-decision-jmespath", seed);
 
             var instance = await WaitForCompletionOrTimeout(persistence, workflowId, TimeSpan.FromSeconds(10));
             instance.Status.Should().Be(WorkflowStatus.Complete);
 
             var persisted = await persistence.GetWorkflowInstance(workflowId);
-            var data = persisted.Data.Should().BeOfType<JObject>().Subject;
+            var data = persisted.Data.Should().BeOfType<JsonObject>().Subject;
 
             data[expectedMarkerPath].Should().NotBeNull(
                 $"the '{seedChoice}' branch should have routed to the step writing '$.{expectedMarkerPath}'");
-            data[expectedMarkerPath]!["Marker"]!.Value<string>().Should().Be(expectedMarkerPath switch
+            data[expectedMarkerPath]!["marker"]!.GetValue<string>().Should().Be(expectedMarkerPath switch
             {
                 "shipped" => "ship",
                 "cancelled" => "cancel",

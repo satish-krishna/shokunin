@@ -1,7 +1,8 @@
 using System;
 using System.IO;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using FluentAssertions;
-using Newtonsoft.Json.Linq;
 using Shokunin.Modules.Workflows.Infrastructure.Kata;
 using Xunit;
 
@@ -14,7 +15,7 @@ namespace Shokunin.IntegrationTests;
 /// <c>--timeout</c> flags the original Task 10 implementation invented (a code-review finding;
 /// the fake binary in <c>InProcessKataLauncherTests</c> ignores its arguments entirely, so that
 /// bug was invisible to CI and would only have surfaced against a real kata binary). Asserts on
-/// the actual file written to disk, not just an in-memory JObject, since that file's path is
+/// the actual file written to disk, not just an in-memory JsonObject, since that file's path is
 /// exactly what gets handed to kata on the command line.
 /// </summary>
 public class KataRunSpecWriterTests
@@ -47,15 +48,15 @@ public class KataRunSpecWriterTests
             returnedPath.Should().Be(filePath);
             File.Exists(filePath).Should().BeTrue();
 
-            var written = JObject.Parse(File.ReadAllText(filePath));
+            var written = JsonNode.Parse(File.ReadAllText(filePath))!.AsObject();
 
-            written["schema"]!.Value<int>().Should().Be(1);
-            written["name"]!.Value<string>().Should().NotBeNullOrWhiteSpace();
-            written["task"]!.Value<string>().Should().Be("triage-alert");
-            written["workdir"]!.Value<string>().Should().Be(dir);
-            written["skills"]!.ToObject<string[]>().Should().BeEquivalentTo(new[] { "triage-alert", "read-only" });
-            written["leash"]!["max_turns"]!.Value<int>().Should().Be(8);
-            written["leash"]!["timeout_secs"]!.Value<int>().Should().Be(600);
+            written["schema"]!.GetValue<int>().Should().Be(1);
+            written["name"]!.GetValue<string>().Should().NotBeNullOrWhiteSpace();
+            written["task"]!.GetValue<string>().Should().Be("triage-alert");
+            written["workdir"]!.GetValue<string>().Should().Be(dir);
+            written["skills"]!.Deserialize<string[]>().Should().BeEquivalentTo(new[] { "triage-alert", "read-only" });
+            written["leash"]!["max_turns"]!.GetValue<int>().Should().Be(8);
+            written["leash"]!["timeout_secs"]!.GetValue<int>().Should().Be(600);
 
             // The optional budget field must never appear -- KataRunSpec has no budget to
             // populate it from, and kata's validate requires it be > 0 whenever it IS present.
@@ -74,7 +75,7 @@ public class KataRunSpecWriterTests
 
         var runSpec = KataRunSpecWriter.BuildRunSpec(spec, "/repo", "corr-1");
 
-        runSpec["leash"]!["max_turns"]!.Value<int>().Should().Be(1);
+        runSpec["leash"]!["max_turns"]!.GetValue<int>().Should().Be(1);
     }
 
     [Fact]
@@ -84,7 +85,7 @@ public class KataRunSpecWriterTests
 
         var runSpec = KataRunSpecWriter.BuildRunSpec(spec, "/repo", "corr-1");
 
-        runSpec["skills"]!.ToObject<string[]>().Should().BeEmpty();
+        runSpec["skills"]!.Deserialize<string[]>().Should().BeEmpty();
     }
 
     [Theory]

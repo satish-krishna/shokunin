@@ -11,7 +11,7 @@ dotnet run --project service/src/Shokunin.Host
 
 `docker compose up -d` starts the Postgres instance the host requires — `Program.cs` reads `Workflows:ConnectionString` and calls `EnsureCreated()` on the shared schema **before** `builder.Build()` runs, so the process cannot start at all without a reachable database. There is no in-memory or database-free way to boot this host.
 
-Once running, the OpenAPI document is at `/swagger/v1/swagger.json` and an interactive Scalar UI is at `/scalar`.
+Once running, the OpenAPI document is at `/openapi/v1.json` and an interactive Scalar UI is at `/scalar`.
 
 ## The request flow
 

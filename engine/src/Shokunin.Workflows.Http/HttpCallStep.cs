@@ -1,10 +1,10 @@
 using System.Collections.Generic;
 using System.Net.Http;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Flurl.Http;
 using Flurl.Http.Content;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 using Shokunin.Workflows.Steps;
 using WorkflowCore.Interface;
 
@@ -14,33 +14,23 @@ namespace Shokunin.Workflows.Http;
 /// inputPath: a generic HTTP request spec.</summary>
 public sealed class HttpCallIn
 {
-    [JsonProperty("url")]
     public string Url { get; set; } = "";
 
-    [JsonProperty("method")]
     public string Method { get; set; } = "GET";
 
-    [JsonProperty("body")]
-    public JToken? Body { get; set; }
+    public JsonNode? Body { get; set; }
 
-    [JsonProperty("headers")]
     public Dictionary<string, string>? Headers { get; set; }
 }
 
-/// <summary>The output DTO <see cref="HttpCallStep"/> writes to Data at its outputPath. The
-/// <see cref="JsonProperty"/> attributes are REQUIRED: <c>SchemaStep</c> writes output via
-/// <c>JToken.FromObject</c> (PascalCase by default), but downstream JSON reads camelCase paths
-/// (e.g. an <c>outcomeFrom</c> of <c>"response.body.status"</c>). Without these attributes the
-/// keys land PascalCase and every downstream path silently misses -- the exact
-/// <c>KataLaunchOut</c> footgun documented in
-/// <c>service/src/Shokunin.Modules.Workflows/Infrastructure/Kata/KataLaunchStep.cs</c>.</summary>
+/// <summary>The output DTO <see cref="HttpCallStep"/> writes to Data at its outputPath.
+/// <c>ShokuninJsonOptions.Default</c> applies <c>camelCase</c> globally, so <c>Status</c> and
+/// <c>Body</c> land as <c>status</c> and <c>body</c> without explicit naming attributes.</summary>
 public sealed class HttpCallOut
 {
-    [JsonProperty("status")]
     public int Status { get; set; }
 
-    [JsonProperty("body")]
-    public JToken Body { get; set; } = JValue.CreateNull();
+    public JsonNode? Body { get; set; }
 }
 
 /// <summary>
@@ -82,24 +72,24 @@ public sealed class HttpCallStep : SchemaStep<HttpCallIn, HttpCallOut>
         // time an assertion inspects it, so WithRequestBody(...) silently sees no body at all.
         HttpContent? content = input.Body is null
             ? null
-            : new CapturedStringContent(input.Body.ToString(Formatting.None), "application/json");
+            : new CapturedStringContent(input.Body.ToJsonString(), "application/json");
 
         var response = await request.SendAsync(method, content).ConfigureAwait(false);
         var raw = await response.GetStringAsync().ConfigureAwait(false);
-        var body = string.IsNullOrEmpty(raw) ? JValue.CreateNull() : SafeParse(raw);
+        var body = string.IsNullOrEmpty(raw) ? null : SafeParse(raw);
 
         return new HttpCallOut { Status = response.StatusCode, Body = body };
     }
 
-    private static JToken SafeParse(string raw)
+    private static JsonNode? SafeParse(string raw)
     {
         try
         {
-            return JToken.Parse(raw);
+            return JsonNode.Parse(raw);
         }
-        catch (JsonReaderException)
+        catch (JsonException)
         {
-            return new JValue(raw);
+            return JsonValue.Create(raw);
         }
     }
 }

@@ -2,7 +2,7 @@ using System;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Shokunin.Workflows.Loading;
 using Shokunin.Workflows.Steps;
 using WorkflowCore.Interface;
@@ -91,7 +91,7 @@ public class LoaderDelayTests
         host.Start();
         try
         {
-            var wfId = await host.StartWorkflow("wf-delay-complete", new JObject());
+            var wfId = await host.StartWorkflow("wf-delay-complete", new JsonObject());
             var instance = await WaitForCompletionOrTimeout(persistence, wfId, TimeSpan.FromSeconds(10));
 
             instance.Status.Should().Be(WorkflowStatus.Complete);
@@ -131,7 +131,7 @@ public class LoaderDelayTests
             // `data` has no "missing" key -- the interval delegate's binder.Select resolves to null,
             // IntervalBinding.ToTimeSpan throws, and the container's ErrorBehavior=Terminate must
             // catch that as a Terminate, never a retry/stall.
-            var wfId = await host.StartWorkflow("wf-delay-bad-path", new JObject());
+            var wfId = await host.StartWorkflow("wf-delay-bad-path", new JsonObject());
             var instance = await WaitForCompletionOrTimeout(persistence, wfId, TimeSpan.FromSeconds(10));
 
             instance.Status.Should().Be(WorkflowStatus.Terminated);
@@ -166,13 +166,13 @@ public class LoaderDelayTests
 /// A PLAIN (whole-document-bound) post-delay marker step, test-local: records that it ran into the
 /// shared <see cref="IItemSink"/> harness. Mirrors <c>LoaderIfTests.AfterIfStep</c>'s shape.
 /// </summary>
-public sealed class MarkAfterDelayStep : SchemaStep<JObject, Unit>
+public sealed class MarkAfterDelayStep : SchemaStep<JsonObject, Unit>
 {
     private readonly IItemSink _sink;
 
     public MarkAfterDelayStep(IItemSink sink) => _sink = sink;
 
-    protected override Task<Unit> Execute(JObject input, IStepExecutionContext ctx)
+    protected override Task<Unit> Execute(JsonObject input, IStepExecutionContext ctx)
     {
         _sink.Record("__after-delay__");
         return Task.FromResult(Unit.Value);

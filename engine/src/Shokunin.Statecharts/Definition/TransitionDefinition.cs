@@ -1,9 +1,9 @@
-using Newtonsoft.Json;
+using System.Text.Json.Serialization;
 
 namespace Shokunin.Statecharts.Definition;
 
 public sealed class TransitionDefinition
 {
-    [JsonProperty("when")] public string? When { get; set; }
-    [JsonProperty("to", Required = Required.Always)] public string To { get; set; } = default!;
+    public string? When { get; set; }
+    [JsonRequired] public string To { get; set; } = default!;
 }

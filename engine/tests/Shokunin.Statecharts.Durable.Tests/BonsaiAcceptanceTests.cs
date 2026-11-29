@@ -10,7 +10,7 @@ using System.Threading.Tasks;
 using FluentAssertions;
 using Flurl.Http;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Shokunin.Locking.Postgres;
 using Shokunin.Persistence.EntityFramework;
 using Shokunin.Persistence.Postgres;
@@ -65,7 +65,7 @@ namespace Shokunin.Statecharts.Durable.Tests;
 /// both select the same value; <c>"$"</c> alone selects the whole document; <c>"$a.b"</c>, with no dot,
 /// is a genuine parse error) -- so <c>"$.response.body.status"</c> both satisfies the load-time
 /// JSONPath-shaped check (which then walks <c>HttpCallOut</c>'s schema, finds no enum at that
-/// relativized location since <c>Body</c> is an open <c>JToken</c>, and correctly SKIPS
+/// relativized location since <c>Body</c> is an open <c>JsonNode</c>, and correctly SKIPS
 /// exhaustiveness) AND evaluates identically to the brief's bare form at runtime. This is pure JSON
 /// authoring -- no loader/runtime code changed; see <c>assess-wf.json</c>'s <c>outcomeFrom</c>.
 /// </para>
@@ -252,7 +252,7 @@ public class BonsaiAcceptanceTests : IClassFixture<PostgresFixture>
         try
         {
             // Create: sits in 'seedling' (no activity) waiting on the human "planted" event.
-            await dispatcher.Create("b1", TestCatalog.DefinitionId, TestCatalog.Version, new JObject { ["cultivar"] = "juniper" });
+            await dispatcher.Create("b1", TestCatalog.DefinitionId, TestCatalog.Version, new JsonObject { ["cultivar"] = "juniper" });
 
             using (var seedCheckScope = provider.CreateScope())
             {
@@ -329,15 +329,15 @@ public class BonsaiAcceptanceTests : IClassFixture<PostgresFixture>
         host.Start();
         try
         {
-            var workflowId = await host.StartWorkflow("assess-wf", new JObject());
+            var workflowId = await host.StartWorkflow("assess-wf", new JsonObject());
 
             var instance = await Poll.UntilComplete(persistence, workflowId, TestTimeouts.ToFinish(TimeSpan.FromSeconds(20)));
 
             instance.Status.Should().Be(WorkflowStatus.Complete);
 
-            var data = instance.Data.Should().BeOfType<JObject>().Subject;
+            var data = instance.Data.Should().BeOfType<JsonObject>().Subject;
             data["event"].Should().NotBeNull();
-            data["event"]!.Value<string>().Should().Be(expectedEvent);
+            data["event"]!.GetValue<string>().Should().Be(expectedEvent);
         }
         finally
         {
@@ -409,15 +409,15 @@ public class BonsaiAcceptanceTests : IClassFixture<PostgresFixture>
         host.Start();
         try
         {
-            var workflowId = await host.StartWorkflow("style-wf", new JObject());
+            var workflowId = await host.StartWorkflow("style-wf", new JsonObject());
 
             var instance = await Poll.UntilComplete(persistence, workflowId, TestTimeouts.ToFinish(TimeSpan.FromSeconds(20)));
 
             instance.Status.Should().Be(WorkflowStatus.Complete);
 
-            var data = instance.Data.Should().BeOfType<JObject>().Subject;
+            var data = instance.Data.Should().BeOfType<JsonObject>().Subject;
             data["event"].Should().NotBeNull();
-            data["event"]!.Value<string>().Should().Be("styled");
+            data["event"]!.GetValue<string>().Should().Be("styled");
         }
         finally
         {

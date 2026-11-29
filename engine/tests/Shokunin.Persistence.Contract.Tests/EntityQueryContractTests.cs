@@ -4,7 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Shokunin.Statecharts.Runtime;
 using Xunit;
 
@@ -35,7 +35,7 @@ public abstract class EntityQueryContractTests
                 DefinitionVersion = 1,
                 State = r.State,
                 Status = r.Status,
-                Data = new JObject(),
+                Data = new JsonObject(),
                 Seq = 0,
                 CreatedUtc = Base.AddMinutes(r.MinutesOld)
             });

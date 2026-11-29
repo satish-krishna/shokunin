@@ -12,7 +12,6 @@
     <PackageReference Include="FluentAssertions" />
     <PackageReference Include="EphemeralMongo" />
     <PackageReference Include="MongoDB.Driver" />
-    <PackageReference Include="Newtonsoft.Json" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
     <PackageReference Include="Microsoft.Extensions.Logging" />
   </ItemGroup>

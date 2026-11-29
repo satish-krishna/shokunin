@@ -6,7 +6,7 @@ using System.Linq.Expressions;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Shokunin.Workflows.Binding;
 using Shokunin.Workflows.Steps;
 using WorkflowCore.Interface;
@@ -33,23 +33,23 @@ public partial class SchemaStepItemModeTests
         var registry = provider.GetRequiredService<IWorkflowRegistry>();
         var persistence = provider.GetRequiredService<IPersistenceProvider>();
 
-        var collection = new JArray(
-            new JObject { ["Name"] = "a" },
-            new JObject { ["Name"] = "b" },
-            new JObject { ["Name"] = "c" });
+        var collection = new JsonArray(
+            new JsonObject { ["Name"] = "a" },
+            new JsonObject { ["Name"] = "b" },
+            new JsonObject { ["Name"] = "c" });
         registry.RegisterWorkflow(BuildForeachOverConstant("item-mode", collection, runParallel: false));
 
         host.Start();
         try
         {
-            var data = new JObject { ["untouched"] = "original" };
+            var data = new JsonObject { ["untouched"] = "original" };
             var wfId = await host.StartWorkflow("item-mode", data);
             var instance = await WaitForCompletionOrTimeout(persistence, wfId, TimeSpan.FromSeconds(10));
 
             instance.Status.Should().Be(WorkflowStatus.Complete);
             sink.Recorded.Cast<ItemDto>().Select(d => d.Name).Should().Equal("a", "b", "c");
-            ((JObject)instance.Data)["untouched"]!.Value<string>().Should().Be("original");
-            ((JObject)instance.Data).Properties().Select(p => p.Name).Should().Equal("untouched");
+            ((JsonObject)instance.Data)["untouched"]!.GetValue<string>().Should().Be("original");
+            ((JsonObject)instance.Data).Select(p => p.Key).Should().Equal("untouched");
         }
         finally
         {
@@ -104,9 +104,9 @@ public sealed class RecordItemStep : SchemaStep<ItemDto, Unit>
 public partial class SchemaStepItemModeTests
 {
     // Foreach(constant collection) -> body RecordItemStep(BindsFromItem, Discarded).
-    private static WorkflowDefinition BuildForeachOverConstant(string id, JArray collection, bool runParallel)
+    private static WorkflowDefinition BuildForeachOverConstant(string id, JsonArray collection, bool runParallel)
     {
-        var definition = new WorkflowDefinition { Id = id, Version = 1, DataType = typeof(JObject) };
+        var definition = new WorkflowDefinition { Id = id, Version = 1, DataType = typeof(JsonObject) };
 
         var foreachStep = new WorkflowStep<Foreach> { Id = 0, Name = "ForEach", ExternalId = "ForEach" };
         AddConstantObjectInput(foreachStep, typeof(Foreach), nameof(Foreach.Collection), collection);

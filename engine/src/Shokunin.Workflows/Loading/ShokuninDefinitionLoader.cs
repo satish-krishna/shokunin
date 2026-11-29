@@ -3,11 +3,12 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Linq.Expressions;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 using Shokunin.Workflows.Binding;
 using Shokunin.Workflows.ErrorHandling;
+using Shokunin.Workflows.Json;
 using Shokunin.Workflows.Loading.Shapes;
 using Shokunin.Workflows.Paths;
 using Shokunin.Workflows.Schemas;
@@ -241,10 +242,10 @@ public class ShokuninDefinitionLoader
     {
         ArgumentException.ThrowIfNullOrEmpty(json);
 
-        var parsed = JsonConvert.DeserializeObject<ShokuninDefinition>(json)
+        var parsed = JsonSerializer.Deserialize<ShokuninDefinition>(json, ShokuninJsonOptions.DefinitionLoader)
             ?? throw new InvalidOperationException("The workflow definition JSON deserialized to null.");
 
-        // Required.Always only rejects an absent/null "id" -- an empty or
+        // [JsonRequired] + RespectNullableAnnotations only rejects an absent/null "id" -- an empty or
         // whitespace-only string still deserializes successfully and would otherwise reach
         // IWorkflowRegistry.RegisterWorkflow as a nonsensical empty definition id.
         if (string.IsNullOrWhiteSpace(parsed.Id))
@@ -317,7 +318,7 @@ public class ShokuninDefinitionLoader
         {
             Id = parsed.Id,
             Version = parsed.Version,
-            DataType = typeof(JObject),
+            DataType = typeof(JsonObject),
         };
 
         // Branching steps with no `default` get a synthetic runtime fail-fast guard

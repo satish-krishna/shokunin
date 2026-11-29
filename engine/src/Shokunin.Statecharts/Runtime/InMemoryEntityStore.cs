@@ -72,7 +72,7 @@ public sealed class InMemoryEntityStore : IEntityStore
         Id = e.Id, EntityType = e.EntityType,
         DefinitionId = e.DefinitionId, DefinitionVersion = e.DefinitionVersion,
         State = e.State, Status = e.Status,
-        Data = (Newtonsoft.Json.Linq.JObject)e.Data.DeepClone(), Seq = e.Seq, ClosedAt = e.ClosedAt,
+        Data = e.Data.DeepClone().AsObject(), Seq = e.Seq, ClosedAt = e.ClosedAt,
         CreatedUtc = e.CreatedUtc
     };
 }

@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Shokunin.Workflows.Binding;
 using Shokunin.Workflows.ErrorHandling;
 using Shokunin.Workflows.Loading;
@@ -16,13 +16,13 @@ using Xunit;
 namespace Shokunin.Workflows.Tests;
 
 /// <summary>
-/// Proves <c>JObject</c>-as-<see cref="WorkflowInstance.Data"/> survives a full workflow run on
+/// Proves <c>JsonObject</c>-as-<see cref="WorkflowInstance.Data"/> survives a full workflow run on
 /// workflow-core's DEFAULT in-memory persistence provider (<c>services.AddWorkflow()</c> with no
 /// <c>.UseMongoDB(...)</c>) -- the engine's other, sync-deployment persistence mode. Every other
 /// persistence test in this project (<see cref="LoaderLeafTests"/>, <see cref="SchemaStepTests"/>,
 /// etc.) runs against Mongo, so the in-memory path -- one of the two modes this engine ships -- was
-/// previously completely untested, and its JObject story is different: the scoped Bson serializer
-/// (<c>Shokunin.Persistence.Mongo.ScopedWorkflowDataSerialization</c>, <c>Shokunin.Persistence.Mongo.JObjectBsonSerializer</c>)
+/// previously completely untested, and its JsonObject story is different: the scoped Bson serializer
+/// (<c>Shokunin.Persistence.Mongo.ScopedWorkflowDataSerialization</c>, <c>Shokunin.Persistence.Mongo.JsonObjectBsonSerializer</c>)
 /// is MongoDB.Bson-specific and must NOT be invoked for a non-Mongo host, since its WALL guards would
 /// throw with no Mongo class map registered. This test deliberately never calls
 /// <c>ScopedWorkflowDataSerialization.EnsureRegistered()</c> -- it is Mongo-only machinery that has no
@@ -100,7 +100,7 @@ public class InMemoryPersistenceTests
     }
 
     [Fact]
-    public async Task JObject_workflow_data_survives_a_full_run_on_the_in_memory_provider()
+    public async Task JsonObject_workflow_data_survives_a_full_run_on_the_in_memory_provider()
     {
         const string json = """
         {
@@ -133,21 +133,21 @@ public class InMemoryPersistenceTests
         host.Start();
         try
         {
-            var seed = new JObject { ["seed"] = new JObject { ["Value"] = 21 } };
+            var seed = new JsonObject { ["seed"] = new JsonObject { ["Value"] = 21 } };
             var workflowId = await host.StartWorkflow("in-memory-linear", seed);
 
             var instance = await WaitForCompletionOrTimeout(persistence, workflowId, TimeSpan.FromSeconds(10));
             instance.Status.Should().Be(WorkflowStatus.Complete);
 
             var persisted = await persistence.GetWorkflowInstance(workflowId);
-            var data = persisted.Data.Should().BeOfType<JObject>().Subject;
+            var data = persisted.Data.Should().BeOfType<JsonObject>().Subject;
 
             // Both steps' typed outputs present and intact in Data -- proves step-b genuinely
             // received step-a's output across the in-memory persistence boundary (this provider gives
             // no serialization round-trip to check, so the cross-step data flow is the proof).
-            data["a"]!["Sum"]!.Value<int>().Should().Be(42);
-            data["b"]!["Sum"]!.Value<int>().Should().Be(42);
-            data["b"]!["Ok"]!.Value<bool>().Should().BeTrue();
+            data["a"]!["Sum"]!.GetValue<int>().Should().Be(42);
+            data["b"]!["Sum"]!.GetValue<int>().Should().Be(42);
+            data["b"]!["Ok"]!.GetValue<bool>().Should().BeTrue();
         }
         finally
         {
