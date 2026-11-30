@@ -239,9 +239,11 @@ public abstract class TransitionCrashRecoveryTests
 
         // Pin the crash point: wait until EnterStateStep has actually entered Launch (proof
         // ApplyTransitionStep already finished as its own pointer) but has NOT yet published anything
-        // (BlockingActivityLauncher blocks before that would happen). host1 is abandoned right here --
-        // see the remarks above for why no Stop()/Dispose() follows.
+        // (BlockingActivityLauncher blocks before that would happen). Silence host1's pollers and
+        // non-blocked consumers right here so the "crashed" host cannot keep polling the shared
+        // database and stealing ScheduledCommands or observer events from host2 (issues #52, #60).
         await blockingLauncher.LaunchEntered.WaitAsync(TestTimeouts.ToFinish(TimeSpan.FromSeconds(20)));
+        SilenceAbandonedHost(provider1);
 
         // --- Between hosts: prove the atomic write+log already landed exactly once, with NO host
         // alive at all -- SaveWithLog is a direct EF commit independent of workflow-core's own pointer
@@ -324,8 +326,8 @@ public abstract class TransitionCrashRecoveryTests
     /// returns. Because <c>Dispatch</c> now blocks the calling thread for the run's whole duration,
     /// it is invoked WITHOUT awaiting (a detached call, exactly like <c>DoubleLaunchSerializeTests</c>'
     /// and <c>StaleEnterStateReadTests</c>' own un-awaited dispatches) so the test thread is free to
-    /// wait on the launcher's signal instead. host1 is then abandoned exactly as before -- never
-    /// <c>Stop()</c>ed, its in-flight <c>Dispatch</c> Task never awaited or observed again -- and host2
+    /// wait on the launcher's signal instead. host1 is then silenced/abandoned exactly as before --
+    /// its in-flight <c>Dispatch</c> Task never awaited or observed again -- and host2
     /// is a fresh host/DI container on the SAME Postgres database, with NO dispatcher or lock at all:
     /// recovery is workflow-core's own poll loop resuming the persisted, stalled <c>EnterState</c>
     /// pointer, not a second <c>Dispatch</c> call. See this class's remarks for why host1 uses
@@ -385,9 +387,12 @@ public abstract class TransitionCrashRecoveryTests
         var d1 = dispatcher1.Dispatch("f1", new StateEvent("prd.approved", By: "user:pm"));
 
         // Pin the crash point: identical wait to the test above -- EnterStateStep has entered Launch
-        // (ApplyTransitionStep's pointer already committed) but has not yet published anything. host1
-        // is abandoned right here.
+        // (ApplyTransitionStep's pointer already committed) but has not yet published anything.
+        // Silence host1's pollers and consumers right here so it behaves like a genuinely crashed
+        // process rather than a live second node stealing ScheduledCommands/events from host2
+        // (issues #52, #60).
         await blockingLauncher.LaunchEntered.WaitAsync(TestTimeouts.ToFinish(TimeSpan.FromSeconds(20)));
+        SilenceAbandonedHost(provider1);
 
         // --- Between hosts: the atomic write+log already landed exactly once, with no host alive at
         // all -- identical check to the test above. ---
@@ -451,6 +456,46 @@ public abstract class TransitionCrashRecoveryTests
         finally
         {
             host2.Stop();
+        }
+    }
+
+    /// <summary>
+    /// Stops every <see cref="IBackgroundTask"/> on the "crashed" host except <c>WorkflowConsumer</c>
+    /// (which would block waiting for the in-flight <see cref="BlockingActivityLauncher"/> step).
+    /// Leaving <c>RunnablePoller</c> and <c>EventConsumer</c> alive on the shared database turns the
+    /// abandoned host into a competing node without <c>activity-launch-observer</c> registered: it
+    /// steals <c>ScheduledCommand</c> rows and claims <c>activity.launched</c> events on behalf of an
+    /// observer it cannot execute, stranding the observer in <c>Runnable</c> (issues #52, #60).
+    /// </summary>
+    private static void SilenceAbandonedHost(IServiceProvider provider)
+    {
+        var stopped = new HashSet<object>(ReferenceEqualityComparer.Instance);
+        // Stop RunnablePoller first so no further database polls or ScheduledCommands are enqueued
+        // while the remaining consumers drain.
+        var tasks = new List<IBackgroundTask>(provider.GetServices<IBackgroundTask>());
+        tasks.Sort((a, b) => string.Equals(a.GetType().Name, "RunnablePoller", StringComparison.Ordinal) ? -1
+            : string.Equals(b.GetType().Name, "RunnablePoller", StringComparison.Ordinal) ? 1 : 0);
+
+        foreach (var task in tasks)
+        {
+            if (task is null || !stopped.Add(task))
+            {
+                continue;
+            }
+
+            if (string.Equals(task.GetType().Name, "WorkflowConsumer", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            try
+            {
+                task.Stop();
+            }
+            catch
+            {
+                // Best-effort silence (e.g. non-idempotent LifeCycleEventPublisher shutdown).
+            }
         }
     }
 }

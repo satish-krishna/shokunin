@@ -435,29 +435,26 @@ public abstract class DefinitionStoreContractTests
     /// actually-published row rather than constructed, and paired with an id that sorts after every real
     /// id so it matches no row by coincidence.
     /// </summary>
-    // Quarantined by GitHub issue #44: intermittently returns an empty page where one row is
-    // expected, seen once in three CI runs on the Mongo derivation, failing in 30ms -- an assertion
-    // rather than a deadline. The blocking CI job excludes this trait and the non-blocking
-    // flaky-quarantine job runs it, so the sample keeps growing without a known intermittent gating
-    // unrelated work. Delete this trait when #44 closes.
-    //
-    // The trait sits on the SHARED base method, so it quarantines the Postgres derivation too. That
-    // coverage cost is deliberate; the trait cannot target one derivation without restructuring the
-    // contract-test shape.
-    //
-    // Worth ruling out before anything else: this walks a keyset cursor whose tiebreak is `id`, and
-    // an empty page where a row was expected is the shape a provider sort disagreement produces.
-    // See CLAUDE.md on why definitions.id is declared COLLATE "C".
+    /// <remarks>
+    /// MongoDB BSON DateTime truncates to millisecond precision. Without advancing past the current
+    /// millisecond between publishes, two back-to-back calls can share the exact same stored CreatedUtc
+    /// timestamp T, in which case an absent cursor (T, "zzz-never-published") legitimately sorts AFTER
+    /// the tied row (T, "b") under (CreatedUtc DESC, Id ASC) and returns an empty page (issue #44).
+    /// </remarks>
     [Fact]
-    [Trait("Stability", "Flaky")]
     public async Task A_cursor_naming_an_absent_row_still_advances()
     {
         var store = NewStore();
         await Publish(store, "a");
+        await WaitNextMillisecond();
         await Publish(store, "b");
+        await WaitNextMillisecond();
         await Publish(store, "c");
 
         var unpaged = (await store.List(Query(limit: 50), CancellationToken.None)).Items;
+        unpaged[0].CreatedUtc.Should().BeAfter(unpaged[1].CreatedUtc);
+        unpaged[1].CreatedUtc.Should().BeAfter(unpaged[2].CreatedUtc);
+
         // Default order is CreatedUtc descending, so index 1 is the middle-published row.
         var middle = unpaged[1];
         var absent = new DefinitionKey(middle.CreatedUtc, "zzz-never-published");
@@ -465,6 +462,15 @@ public abstract class DefinitionStoreContractTests
         var page = await store.List(Query(after: absent), CancellationToken.None);
 
         page.Items.Select(s => s.Id).Should().Equal(unpaged[2].Id);
+    }
+
+    private static async Task WaitNextMillisecond()
+    {
+        var startMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        while (DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() <= startMs)
+        {
+            await Task.Delay(1);
+        }
     }
 
     [Fact]
