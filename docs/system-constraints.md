@@ -93,6 +93,12 @@ A no-op publisher is not a workaround: the activity spine subscribes to the same
 
 These are exactly the sort of claim that should be re-checked against the clone before anything depends on them again.
 
+### 1.10 `QueueConsumer.Execute` invokes `ExecuteItem` directly on its single dequeue-loop thread until the first async yield
+
+**Verified — source** (`src/WorkflowCore/Services/BackgroundTasks/QueueConsumer.cs:53,125`, `WorkflowConsumer.cs:49-68`). `QueueConsumer.Start` launches `Execute()` on one `TaskCreationOptions.LongRunning` thread and calls `var task = ExecuteItem(item, waitHandle, activity)` directly without `Task.Run`. When `SingleNodeLockProvider.AcquireLock` (`Task.FromResult(true)`) and `GetWorkflowInstance` both complete synchronously — which happens intermittently on loopback Postgres/Mongo reads — `WorkflowConsumer.ProcessItem` enters `WorkflowExecutor.Execute` and the step's `RunAsync` still on `QueueConsumer.Execute`'s single dequeue-loop thread. Any synchronous blocking work before a step's first real `await` therefore stalls all subsequent workflow dequeues until that step yields.
+
+**Verified — experiment (issue #50):** stack capture inside `RacingGate.MaybeBlock` caught `WorkflowCore.Services.BackgroundTasks.QueueConsumer.Execute()` directly beneath `ApplyTransitionStep.RunAsync` on the failing runs (~1 in 10 on a 2-core machine), deadlocking the two-party barrier until `BarrierBudget` elapsed. Yielding at step entry (`await Task.Yield();`) in `ApplyTransitionStep` and `EnterStateStep` eliminates the deadlock (30/30 consecutive passes on 2 cores).
+
 ---
 
 ## 2. Postgres, locking, and providers
