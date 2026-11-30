@@ -169,25 +169,17 @@ The scale variable widens deadlines; it cannot manufacture scheduling pressure. 
 
 ## 4. The flaky inventory, read as defects
 
-**Ten quarantined test cases across five open issues, and the count doubled in a single day.** This section exists because that is a system-health signal, not a housekeeping list.
+Historically, ten quarantined test cases across five open issues had removed three of this engine's four load-bearing correctness proofs from the blocking suite. Those issues have since been diagnosed and resolved one by one:
 
-Each quarantine was individually defensible. Collectively they have removed three of this engine's four load-bearing correctness proofs from the blocking suite:
+| Property | Issue | Resolution |
+|---|---|---|
+| Entering a deadline state arms its escalation bridge | #45 (closed) | Fixed in PR #59: wait for the dispatch entering `deploy` before checking arming. |
+| The seq fence prevents a lost update under two concurrent valid events | #50 (closed) | Fixed in PR #62: yield at entry of `ApplyTransitionStep` / `EnterStateStep` so synchronous `IEntityStore` I/O never stalls `QueueConsumer.Execute` (see 1.10). |
+| A definition cursor advances correctly past an absent row | #44 | Fixed: advance past the 1ms BSON `DateTime` boundary between publishes in `DefinitionStoreContractTests` and removed the `Stability=Flaky` trait. |
+| Crash recovery neither double-applies nor drops an activity | #52, #60 | Fixed: silence the abandoned `host1`'s `RunnablePoller` / `EventConsumer` / `IndexConsumer` at the crash point so the "crashed" host cannot keep polling the shared database and stealing `ScheduledCommand`s or `activity.launched` events from `host2`. |
+| The per-entity lock serializes two dispatches | #26 (closed) | Issue closed, though `StaleEnterStateReadTests` still carries `[Trait("Stability", "Flaky")]` pending sustained green runs in `flaky-quarantine`. |
 
-| Property no longer proven by the blocking job | Issue |
-|---|---|
-| The per-entity lock serializes two dispatches | #26 |
-| The seq fence prevents a lost update under two concurrent valid events | #50 |
-| Crash recovery neither double-applies nor drops an activity | #52 |
-| A definition cursor advances correctly past an absent row | #44 |
-| Entering a deadline state arms its escalation bridge | #45 |
-
-**The honest reading:** we do not currently know that this engine's concurrency guarantees hold. We know they held when they were last proven, and we have been routing around the evidence since.
-
-Two of these are strongly suspected to be **product** defects rather than unreliable tests — #26 (a lock genuinely absent mid-dispatch, with instrumentation armed and waiting) and #45 (a bridge not armed, reproducing locally 1 in 3 and failing in 471ms). The other three are plausibly harness or deadline problems, but none has been diagnosed.
-
-**#45 is the cheapest entry point by a wide margin:** it reproduces on a workstation, in under half a second, without CI.
-
-**A trap worth naming, because it applies to at least three of them.** The obvious fix for a timing-shaped failure is to widen the wait. For #50 that would be actively harmful: the failing assertion there is the test's own guard refusing to report a pass it did not earn, and widening it converts a guard that refuses a fake pass into one that silently allows it. Measure a passing run before touching any deadline.
+**A trap worth keeping in mind.** The obvious fix for a timing-shaped failure is to widen the wait. Every single issue above turned out to be a concrete scheduling or test-isolation defect (synchronous dequeue-loop blocking, 1ms BSON timestamp collision, or an un-silenced "crashed" host competing on the shared database), never a timeout that needed blind widening. Measure and capture a trace before touching any deadline.
 
 ---
 

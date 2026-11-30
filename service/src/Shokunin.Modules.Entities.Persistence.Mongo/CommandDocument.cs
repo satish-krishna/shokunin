@@ -7,8 +7,8 @@ namespace Shokunin.Modules.Entities.Persistence.Mongo;
 /// The stored shape of a command, kept distinct from the domain record the same way PgCommandStore's
 /// CommandRow is (ADR-0029). Element names are explicit rather than driver-inferred: without them the
 /// domain type IS the persistence schema, and renaming a property silently orphans every stored
-/// document instead of failing. EntityInstance and TransitionRecord are still mapped directly and are
-/// recorded in ROADMAP.md as a known gap -- that is a warning, not a precedent to extend.
+/// document instead of failing. Every Mongo document type in this repository follows this same
+/// explicit-mapping pattern, enforced by <c>MongoDocumentMappingTests</c> (issue #55).
 /// </summary>
 /// <remarks>
 /// The _id is the client-supplied command id, never an ObjectId -- SK0007 fails the build on a member

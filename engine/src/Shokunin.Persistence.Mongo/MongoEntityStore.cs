@@ -27,7 +27,7 @@ namespace Shokunin.Persistence.Mongo;
 /// <see cref="EntityInstance"/>/<see cref="TransitionRecord"/> and the store-owned
 /// <see cref="EntityDocument"/>/<see cref="TransitionDocument"/> shapes, which carry explicit
 /// <c>[BsonElement]</c> names (ADR-0029) -- the Mongo counterpart of the EF adapter's
-/// <c>EntityRow</c>/<c>TransitionLogRow</c> translation. The <c>JObject</c> entity data's Mongo
+/// <c>EntityRow</c>/<c>TransitionLogRow</c> translation. The <c>JsonObject</c> entity data's Mongo
 /// serialization is declared on <see cref="EntityDocument.Data"/>; see that type's remarks for why
 /// <see cref="ScopedWorkflowDataSerialization"/> does not cover the <c>entities</c> collection.
 /// </para>
