@@ -53,6 +53,12 @@ public sealed class ApplyTransitionStep : StepBodyAsync
 
     public override async Task<ExecutionResult> RunAsync(IStepExecutionContext ctx)
     {
+        // Yield before any synchronous IEntityStore I/O: WorkflowCore's QueueConsumer.Execute calls
+        // ExecuteItem directly (not Task.Run), so when GetWorkflowInstance completes synchronously
+        // on loopback I/O, this step enters on the single dequeue-loop thread and would otherwise
+        // block all subsequent workflow dequeues until this step yields (issue #50).
+        await Task.Yield();
+
         var input = StateEventInput.From(ctx);
 
         // Resolve IEntityStore through a fresh scope, never a captured singleton -- EfEntityStore

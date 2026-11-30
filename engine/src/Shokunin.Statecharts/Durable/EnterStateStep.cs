@@ -41,6 +41,11 @@ public sealed class EnterStateStep : StepBodyAsync
 
     public override async Task<ExecutionResult> RunAsync(IStepExecutionContext ctx)
     {
+        // Yield before any synchronous IEntityStore I/O so a synchronously-completed
+        // GetWorkflowInstance in WorkflowCore's QueueConsumer.Execute never runs this step's
+        // blocking store calls on the single dequeue-loop thread (issue #50).
+        await Task.Yield();
+
         // A detached copy, not a view: this step only READS the hand-off, so it never needs a
         // write-back. ApplyTransitionStep's Complete already persisted PostWriteSeq onto the
         // instance data before the split-step's persistence boundary.
