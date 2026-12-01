@@ -72,8 +72,10 @@ public sealed class PersistenceProviderValidationTests
         var root = Path.Combine(Path.GetTempPath(), $"shokunin_di_fs_{Guid.NewGuid():N}");
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddFileSystemEntityPersistence(Path.Combine(root, "entities"));
-        services.AddFileSystemDefinitionTextResolver(Path.Combine(root, "definitions"));
+        services.AddFileSystemPersistence(
+            entitiesDirectory: Path.Combine(root, "entities"),
+            definitionsDirectory: Path.Combine(root, "definitions"),
+            pollInterval: TimeSpan.FromMilliseconds(100));
         services.AddDefinitionsFileSystemPersistence(Path.Combine(root, "definitions"));
 
         var factory = new ValidatingPersistenceServiceProviderFactory(
