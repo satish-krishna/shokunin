@@ -24,9 +24,11 @@
     <ProjectReference Include="..\..\src\Shokunin.Modules.Workflows.Persistence.Mongo\Shokunin.Modules.Workflows.Persistence.Mongo.csproj" />
     <ProjectReference Include="..\..\src\Shokunin.Modules.Definitions.Persistence.Postgres\Shokunin.Modules.Definitions.Persistence.Postgres.csproj" />
     <ProjectReference Include="..\..\src\Shokunin.Modules.Definitions.Persistence.Mongo\Shokunin.Modules.Definitions.Persistence.Mongo.csproj" />
+    <ProjectReference Include="..\..\src\Shokunin.Modules.Definitions.Persistence.FileSystem\Shokunin.Modules.Definitions.Persistence.FileSystem.csproj" />
     <ProjectReference Include="..\..\src\Shokunin.Modules.Entities.Persistence.Postgres\Shokunin.Modules.Entities.Persistence.Postgres.csproj" />
     <ProjectReference Include="..\..\src\Shokunin.Modules.Entities.Persistence.Mongo\Shokunin.Modules.Entities.Persistence.Mongo.csproj" />
     <ProjectReference Include="..\..\..\engine\src\Shokunin.Persistence.EntityFramework\Shokunin.Persistence.EntityFramework.csproj" />
+    <ProjectReference Include="..\..\..\engine\src\Shokunin.Persistence.FileSystem\Shokunin.Persistence.FileSystem.csproj" />
     <!-- TestTimeouts: the ONE scaling helper for completion waits, shared with
          Shokunin.Statecharts.Durable.Tests rather than reimplemented here. -->
     <ProjectReference Include="..\..\..\engine\tests\Shokunin.TestSupport\Shokunin.TestSupport.csproj" />

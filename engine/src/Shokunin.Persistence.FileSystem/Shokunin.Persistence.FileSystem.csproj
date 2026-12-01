@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Shokunin.Statecharts\Shokunin.Statecharts.csproj" />
+    <ProjectReference Include="..\Shokunin.Persistence.Abstractions\Shokunin.Persistence.Abstractions.csproj" />
+  </ItemGroup>
+
+</Project>
