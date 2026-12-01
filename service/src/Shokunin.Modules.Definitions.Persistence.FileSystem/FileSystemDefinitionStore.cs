@@ -47,10 +47,6 @@ public sealed class FileSystemDefinitionStore : IDefinitionStore
 
     public async Task<Result<PublishOutcome>> Publish(DefinitionDraft draft, CancellationToken ct)
     {
-        // Yield once so concurrent async callers actually interleave against the filesystem instead
-        // of completing synchronously before sibling tasks start.
-        await Task.Yield();
-
         var defDir = FileSystemPathGuard.ResolveDefinitionDirectory(RootDirectory, draft.Id);
         var hash = DefinitionContentHash.Of(draft.Text);
 
@@ -59,6 +55,11 @@ public sealed class FileSystemDefinitionStore : IDefinitionStore
             ct.ThrowIfCancellationRequested();
 
             var (latestMeta, maxClaimedVersion) = await ReadLatestMetaForPublish(defDir, ct);
+
+            // Yield between reading the head and claiming the next version file so concurrent
+            // publishes interleave their read and write phases the same way async DB drivers do,
+            // even when an empty directory completes the read synchronously.
+            await Task.Yield();
 
             if (latestMeta is not null
                 && latestMeta.Status == DefinitionStatus.Active
