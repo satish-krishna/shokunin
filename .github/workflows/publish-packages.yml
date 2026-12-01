@@ -1,0 +1,73 @@
+name: publish-packages
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'SemVer version to publish (e.g. 0.1.0 or 0.1.0-beta.1)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve and validate version
+        id: version
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            raw="$INPUT_VERSION"
+          else
+            raw="$REF_NAME"
+          fi
+          ver="${raw#v}"
+          if ! [[ "$ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Invalid SemVer version '$raw' (expected X.Y.Z or X.Y.Z-prerelease)"
+            exit 1
+          fi
+          echo "value=$ver" >> "$GITHUB_OUTPUT"
+          echo "Publishing Shokunin.Workflows $ver"
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Restore
+        run: dotnet restore Shokunin.sln
+
+      - name: Build and test Shokunin.Workflows
+        run: |
+          dotnet build engine/src/Shokunin.Workflows/Shokunin.Workflows.csproj --no-restore --configuration Release -p:Version="${{ steps.version.outputs.value }}" -maxcpucount:1
+          dotnet test engine/tests/Shokunin.Workflows.Tests/Shokunin.Workflows.Tests.csproj --no-restore --configuration Release -maxcpucount:1
+
+      - name: Pack Shokunin.Workflows
+        run: |
+          dotnet pack engine/src/Shokunin.Workflows/Shokunin.Workflows.csproj \
+            --no-restore \
+            --configuration Release \
+            -p:Version="${{ steps.version.outputs.value }}" \
+            -maxcpucount:1
+
+      - name: Push to GitHub Packages
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PACKAGE_VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          dotnet nuget push "artifacts/package/release/Shokunin.Workflows.${PACKAGE_VERSION}.nupkg" \
+            --source "https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json" \
+            --api-key "$GITHUB_TOKEN" \
+            --skip-duplicate
