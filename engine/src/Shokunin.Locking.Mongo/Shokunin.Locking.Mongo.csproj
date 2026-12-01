@@ -5,5 +5,6 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Shokunin.Locking\Shokunin.Locking.csproj" />
+    <ProjectReference Include="..\Shokunin.Persistence.Abstractions\Shokunin.Persistence.Abstractions.csproj" />
   </ItemGroup>
 </Project>

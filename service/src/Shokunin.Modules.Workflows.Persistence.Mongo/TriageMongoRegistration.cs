@@ -20,6 +20,8 @@ public static class TriageMongoRegistration
     /// </summary>
     public static IServiceCollection AddTriageMongoPersistence(this IServiceCollection services)
     {
+        services.EnsureSinglePersistenceProvider(PersistenceProviderNames.Mongo, typeof(ITriageDecisionStore));
+
         services.AddSingleton<ITriageDecisionStore, MongoTriageDecisionStore>();
 
         services.AddScoped<ISchemaInitializer>(sp =>

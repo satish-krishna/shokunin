@@ -17,6 +17,8 @@ public static class EntitiesPostgresRegistration
     public static IServiceCollection AddEntitiesPostgresPersistence(
         this IServiceCollection services, string connectionString)
     {
+        services.EnsureSinglePersistenceProvider(PersistenceProviderNames.Postgres, typeof(ICommandStore));
+
         services.AddDbContext<CommandsDbContext>(o => o.UseNpgsql(connectionString, npgsql =>
         {
             npgsql.MigrationsAssembly(CommandsSchema.MigrationsAssembly);

@@ -17,6 +17,8 @@ public static class DefinitionsPostgresRegistration
     public static IServiceCollection AddDefinitionsPostgresPersistence(
         this IServiceCollection services, string connectionString)
     {
+        services.EnsureSinglePersistenceProvider(PersistenceProviderNames.Postgres, typeof(IDefinitionStore));
+
         services.AddDbContext<DefinitionsDbContext>(o => o.UseNpgsql(connectionString, npgsql =>
         {
             npgsql.MigrationsAssembly(DefinitionsSchema.MigrationsAssembly);
