@@ -8,7 +8,7 @@ Shokunin keeps its workflow and statechart engines provider-agnostic and places 
 |---|---|---|---|
 | **PostgreSQL** | Full host + engine (deployed default) | WorkflowCore (`wfc` schema), `IEntityStore`, `IEntityQuery`, `IDefinitionStore`, `ICommandStore`, `ITriageDecisionStore`, `IEntityLock`, WorkflowCore `IDistributedLockProvider`, `ISchemaInitializer` | Production `Shokunin.Host` deployments and embedded durable hosts |
 | **MongoDB** | Full host + engine | WorkflowCore, `IEntityStore`, `IEntityQuery`, `IDefinitionStore`, `ICommandStore`, `ITriageDecisionStore`, `IEntityLock`, WorkflowCore `IDistributedLockProvider`, `ISchemaInitializer` | Production `Shokunin.Host` deployments and embedded durable hosts |
-| **FileSystem** | Engine entities + definition catalog (partial host) | `IEntityStore`, `IEntityQuery`, `IDefinitionTextResolver`, `IDefinitionStore`, `ISchemaInitializer` | Git-backed statecharts and entities, embedded `Shokunin.Statecharts` hosts, and GitOps tooling |
+| **FileSystem** | Single-process desktop / embedded engine + definitions catalog | WorkflowCore (in-memory), `IEntityStore`, `IEntityQuery`, `IEntityLock` (`InProcessEntityLock`), `IDefinitionTextResolver`, `IDefinitionStore`, `ISchemaInitializer` | Single-user desktop apps, Git-backed statecharts/entities, and GitOps tooling |
 | **In-Memory** | Engine only (test doubles) | `IEntityStore` (`InMemoryEntityStore`), `IEntityQuery` (`InMemoryEntityQuery`) | Single-threaded unit tests only; never for production |
 
 > [!NOTE]
@@ -48,11 +48,13 @@ Each provider exposes explicit `IServiceCollection` extension methods split alon
 | `AddEntitiesMongoPersistence()` | `Shokunin.Modules.Entities.Persistence.Mongo` | `ICommandStore` (`MongoCommandStore`), `ISchemaInitializer` (binds to shared `IMongoDatabase`) |
 | `AddMongoLocking(connectionString, databaseName)` | `Shokunin.Locking.Mongo` | Medallion `IDistributedLockProvider`, `IEntityLock`, WorkflowCore `IDistributedLockProvider` |
 
-### FileSystem (Git-Backed Folders)
+### FileSystem (Workflows In-Memory + Git-Backed Folders)
 
 | Method | Assembly | Registers |
 |---|---|---|
+| `AddFileSystemPersistence(entitiesDirectory, definitionsDirectory?, pollInterval?)` | `Shokunin.Persistence.FileSystem` | Single-call desktop/local-app stack: WorkflowCore in-memory (`MemoryPersistenceProvider` + `SingleNodeLockProvider`), `FileSystemEntityStore` (`IEntityStore`), `FileSystemEntityQuery` (`IEntityQuery`), `InProcessEntityLock` (`IEntityLock`), `ISchemaInitializer`, and optional `FileSystemDefinitionTextResolver` (`IDefinitionTextResolver`) |
 | `AddFileSystemEntityPersistence(entitiesDirectory)` | `Shokunin.Persistence.FileSystem` | `FileSystemEntityStore`, `IEntityStore`, `IEntityQuery` (`FileSystemEntityQuery`), `ISchemaInitializer` (`FileSystemDirectoryInitializer`) |
+| `AddFileSystemLocking()` | `Shokunin.Persistence.FileSystem` | `InProcessEntityLock` (`IEntityLock`) for single-process mutual exclusion |
 | `AddFileSystemDefinitionTextResolver(definitionsDirectory)` | `Shokunin.Persistence.FileSystem` | `IDefinitionTextResolver` (`FileSystemDefinitionTextResolver`) |
 | `AddDefinitionsFileSystemPersistence(definitionsDirectory)` | `Shokunin.Modules.Definitions.Persistence.FileSystem` | `IDefinitionStore` (`FileSystemDefinitionStore`), `ISchemaInitializer` (`FileSystemDirectoryInitializer`) |
 
@@ -90,18 +92,25 @@ var selection = new PersistenceSelection(
 
 Configure both `Workflows:ConnectionString` (MongoDB URI) and `Workflows:DatabaseName` (required when `Provider == PersistenceProvider.Mongo`; startup throws `InvalidOperationException` if omitted). `HostComposition.InitializeSchema` runs the idempotent Mongo index initializers before starting the workflow host.
 
-### 3. Enabling FileSystem Persistence (Embedded Engine or Definitions Catalog)
+### 3. Enabling Workflows + FileSystem (Single-User / Desktop Apps)
 
-For embedded hosts or GitOps tooling that check statechart definitions and/or entity snapshots into a Git repository, register the file-system extensions directly on `IServiceCollection`:
+For single-user desktop apps, CLI tools, or embedded hosts backed by a Git-tracked folder, call `AddFileSystemPersistence(...)` once on `IServiceCollection` and validate before building the provider:
 
 ```csharp
+using Shokunin.Persistence.Abstractions;
 using Shokunin.Persistence.FileSystem;
-using Shokunin.Modules.Definitions.Persistence.FileSystem;
 
-services.AddFileSystemEntityPersistence("./statecharts/entities");
-services.AddFileSystemDefinitionTextResolver("./statecharts/definitions");
-services.AddDefinitionsFileSystemPersistence("./statecharts/definitions");
+services.AddFileSystemPersistence(
+    entitiesDirectory: "./statecharts/entities",
+    definitionsDirectory: "./statecharts/definitions",
+    pollInterval: TimeSpan.FromMilliseconds(100));
+
+services.ValidatePersistenceRegistrations(requireProvider: true);
 ```
+
+If you also use `DefinitionsModule` and `AddDefinitionsFileSystemPersistence("./statecharts/definitions")` to publish and deprecate definitions via `IDefinitionStore`, leave `definitionsDirectory` `null` on `AddFileSystemPersistence` because `DefinitionsModule` registers its own `IDefinitionTextResolver` over `IDefinitionStore`.
+
+**Durability boundary:** Entities, transition logs, and published definitions persist across restarts as pretty-printed camelCase JSON files on disk. WorkflowCore's execution state (in-flight activities, parked `waitFor` subscriptions, and armed escalation timers) runs in memory via WorkflowCore's built-in `MemoryPersistenceProvider`, and `InProcessEntityLock` enforces single-process mutual exclusion — do not run multiple replicas against the same folder.
 
 On disk, the folders use pretty-printed camelCase JSON for clean Git diffs:
 
