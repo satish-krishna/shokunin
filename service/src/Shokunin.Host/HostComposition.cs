@@ -56,11 +56,14 @@ public static class HostComposition
 {
     public static void ConfigureServices(WebApplicationBuilder builder, PersistenceSelection selection)
     {
-        builder.Host.UseDefaultServiceProvider((_, options) =>
-        {
-            options.ValidateScopes = true;
-            options.ValidateOnBuild = true;
-        });
+        builder.Host.UseServiceProviderFactory(
+            new ValidatingPersistenceServiceProviderFactory(
+                new DefaultServiceProviderFactory(new ServiceProviderOptions
+                {
+                    ValidateScopes = true,
+                    ValidateOnBuild = true,
+                }),
+                requireProvider: true));
 
         AddPersistence(builder.Services, selection);
 

@@ -53,6 +53,11 @@ public static class MongoPersistenceRegistration
         string databaseName,
         TimeSpan? pollInterval = null)
     {
+        services.EnsureSinglePersistenceProvider(
+            PersistenceProviderNames.Mongo,
+            typeof(IEntityStore),
+            typeof(IEntityQuery));
+
         // Must run before the first Mongo persist -- see ScopedWorkflowDataSerialization's remarks
         // for why call order matters (it amends class maps in place, before they freeze).
         ScopedWorkflowDataSerialization.EnsureRegistered();

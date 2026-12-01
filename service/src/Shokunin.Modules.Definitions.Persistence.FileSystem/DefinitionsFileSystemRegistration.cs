@@ -16,6 +16,8 @@ public static class DefinitionsFileSystemRegistration
         this IServiceCollection services,
         string definitionsDirectory)
     {
+        services.EnsureSinglePersistenceProvider(PersistenceProviderNames.FileSystem, typeof(IDefinitionStore));
+
         var normalized = FileSystemPathGuard.NormalizeRoot(definitionsDirectory);
 
         services.AddSingleton<IDefinitionStore>(sp =>

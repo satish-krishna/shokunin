@@ -23,6 +23,8 @@ public static class TriagePostgresRegistration
     public static IServiceCollection AddTriagePostgresPersistence(
         this IServiceCollection services, string connectionString)
     {
+        services.EnsureSinglePersistenceProvider(PersistenceProviderNames.Postgres, typeof(ITriageDecisionStore));
+
         services.AddDbContext<TriageDbContext>(o => o.UseNpgsql(connectionString, npgsql =>
         {
             npgsql.MigrationsAssembly(TriageSchema.MigrationsAssembly);

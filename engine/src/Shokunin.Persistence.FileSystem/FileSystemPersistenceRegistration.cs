@@ -23,6 +23,11 @@ public static class FileSystemPersistenceRegistration
         this IServiceCollection services,
         string entitiesDirectory)
     {
+        services.EnsureSinglePersistenceProvider(
+            PersistenceProviderNames.FileSystem,
+            typeof(IEntityStore),
+            typeof(IEntityQuery));
+
         var normalized = FileSystemPathGuard.NormalizeRoot(entitiesDirectory);
         services.AddSingleton(_ => new FileSystemEntityStore(normalized));
         services.AddSingleton<IEntityStore>(sp => sp.GetRequiredService<FileSystemEntityStore>());
@@ -39,6 +44,10 @@ public static class FileSystemPersistenceRegistration
         this IServiceCollection services,
         string definitionsDirectory)
     {
+        services.EnsureSinglePersistenceProvider(
+            PersistenceProviderNames.FileSystem,
+            typeof(IDefinitionTextResolver));
+
         var normalized = FileSystemPathGuard.NormalizeRoot(definitionsDirectory);
         services.AddSingleton<IDefinitionTextResolver>(_ => new FileSystemDefinitionTextResolver(normalized));
         return services;

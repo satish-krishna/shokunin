@@ -30,6 +30,11 @@ public static class PostgresPersistenceRegistration
     public static IServiceCollection AddPostgresPersistence(
         this IServiceCollection services, string connectionString, TimeSpan? pollInterval = null)
     {
+        services.EnsureSinglePersistenceProvider(
+            PersistenceProviderNames.Postgres,
+            typeof(IEntityStore),
+            typeof(IEntityQuery));
+
         services.AddWorkflow(o =>
         {
             o.UsePersistence(_ => new EntityFrameworkPersistenceProvider(

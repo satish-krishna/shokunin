@@ -2,6 +2,7 @@ using Medallion.Threading;
 using Medallion.Threading.Postgres;
 using Microsoft.Extensions.DependencyInjection;
 using Shokunin.Locking;
+using Shokunin.Persistence.Abstractions;
 using Shokunin.Statecharts.Locking;
 
 namespace Shokunin.Locking.Postgres;
@@ -32,6 +33,7 @@ public static class PostgresLockingRegistration
     /// </summary>
     public static IServiceCollection AddPostgresLocking(this IServiceCollection services, string connectionString)
     {
+        services.EnsureSinglePersistenceProvider(PersistenceProviderNames.Postgres, typeof(IEntityLock));
         // Medallion multiplexes connections under the hood when given a connection string (its docs'
         // preferred mode). Singleton: the provider is thread-safe and stateless per acquisition.
         //

@@ -16,6 +16,10 @@ Foundation proven across four spikes (see the workflow-lock-spike and workflow-b
 
 **Full container reference: [`docs/local-development.md`](docs/local-development.md)** — connection details, the realm's clients, scopes and test principals, how to mint a token by hand, how to change the realm, and a troubleshooting table.
 
+**Persistence stores & configuration: [`docs/persistence-stores.md`](docs/persistence-stores.md)** — supported backends (PostgreSQL, MongoDB, FileSystem, in-memory), how the one-store-per-instance invariant works (ADR-0021), and the `IServiceCollection` registration methods.
+
+**Authoring external steps: [`docs/authoring-steps.md`](docs/authoring-steps.md)** — consuming `Shokunin.Workflows` from the private GitHub Packages NuGet feed and authoring `SchemaStep<TInput, TOutput>` implementations.
+
 Tests do not need step 1 — the integration suite stands up its own ephemeral Testcontainers Postgres and Keycloak per run, via `Workflows__ConnectionString` and `Security__*` env vars that override `appsettings.Development.json`. Build/test with `dotnet test Shokunin.sln -maxcpucount:1` — the flag is required, not optional (see `CLAUDE.md`).
 
 Commits follow Conventional Commits and are linted by CI on every pull request. Enable the same check locally, once per clone, with `git config core.hooksPath .githooks` — it runs `commitlint` on the message you are writing and catches the common one, a body line over 100 characters.

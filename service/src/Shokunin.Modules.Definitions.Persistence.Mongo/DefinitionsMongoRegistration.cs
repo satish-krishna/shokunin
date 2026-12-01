@@ -14,6 +14,8 @@ public static class DefinitionsMongoRegistration
 {
     public static IServiceCollection AddDefinitionsMongoPersistence(this IServiceCollection services)
     {
+        services.EnsureSinglePersistenceProvider(PersistenceProviderNames.Mongo, typeof(IDefinitionStore));
+
         services.AddSingleton<IDefinitionStore, MongoDefinitionStore>();
 
         services.AddScoped<ISchemaInitializer>(sp =>

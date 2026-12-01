@@ -2,6 +2,7 @@ using Medallion.Threading;
 using Medallion.Threading.MongoDB;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Driver;
+using Shokunin.Persistence.Abstractions;
 using Shokunin.Statecharts.Locking;
 
 namespace Shokunin.Locking.Mongo;
@@ -21,6 +22,7 @@ public static class MongoLockingRegistration
     public static IServiceCollection AddMongoLocking(
         this IServiceCollection services, string connectionString, string databaseName)
     {
+        services.EnsureSinglePersistenceProvider(PersistenceProviderNames.Mongo, typeof(IEntityLock));
         services.AddSingleton<IDistributedLockProvider>(_ =>
         {
             var database = new MongoClient(connectionString).GetDatabase(databaseName);

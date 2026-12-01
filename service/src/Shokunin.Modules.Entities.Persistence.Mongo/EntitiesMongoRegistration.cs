@@ -14,6 +14,8 @@ public static class EntitiesMongoRegistration
 {
     public static IServiceCollection AddEntitiesMongoPersistence(this IServiceCollection services)
     {
+        services.EnsureSinglePersistenceProvider(PersistenceProviderNames.Mongo, typeof(ICommandStore));
+
         services.AddSingleton<ICommandStore, MongoCommandStore>();
 
         services.AddScoped<ISchemaInitializer>(sp =>
