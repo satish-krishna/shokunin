@@ -17,12 +17,12 @@ namespace Shokunin.IntegrationTests;
 /// <remarks>Every context this class opens is owned by the class and disposed with it, matching
 /// PostgresDefinitionStoreTests: xUnit builds a new instance per fact, so that is the tightest
 /// lifetime available.</remarks>
-public class PostgresCommandStoreTests : CommandStoreContractTests, IClassFixture<TriagePostgresFixture>, IDisposable
+public class PostgresCommandStoreTests : CommandStoreContractTests, IClassFixture<PostgresFixture>, IDisposable
 {
-    private readonly TriagePostgresFixture _pg;
+    private readonly PostgresFixture _pg;
     private readonly List<CommandsDbContext> _contexts = new();
 
-    public PostgresCommandStoreTests(TriagePostgresFixture pg) => _pg = pg;
+    public PostgresCommandStoreTests(PostgresFixture pg) => _pg = pg;
 
     public void Dispose()
     {

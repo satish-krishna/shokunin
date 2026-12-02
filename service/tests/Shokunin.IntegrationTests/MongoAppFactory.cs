@@ -25,7 +25,7 @@ namespace Shokunin.IntegrationTests;
 /// </remarks>
 public sealed class MongoAppFactory : IAsyncLifetime
 {
-    private readonly TriageMongoFixture _mongo = new();
+    private readonly MongoFixture _mongo = new();
     private WebApplication? _app;
 
     public IServiceProvider Services =>

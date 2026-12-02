@@ -9,11 +9,5 @@
     <!-- The statechart activity spine: WorkflowsInitializer registers TransitionWorkflow and starts
          the subscriber and the sweep, because they share workflow-core's host lifecycle. -->
     <ProjectReference Include="..\..\..\engine\src\Shokunin.Statecharts\Shokunin.Statecharts.csproj" />
-    <!-- The ONLY legal way to reach another module (SK0008): its Contracts assembly, never its
-         internals. -->
-    <ProjectReference Include="..\Shokunin.Modules.Definitions.Contracts\Shokunin.Modules.Definitions.Contracts.csproj" />
-  </ItemGroup>
-  <ItemGroup>
-    <EmbeddedResource Include="triage-workflow.json" />
   </ItemGroup>
 </Project>

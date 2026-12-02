@@ -17,8 +17,6 @@ using Shokunin.Modules.Definitions.Persistence.Mongo;
 using Shokunin.Modules.Definitions.Persistence.Postgres;
 using Shokunin.Modules.Entities.Persistence.Mongo;
 using Shokunin.Modules.Entities.Persistence.Postgres;
-using Shokunin.Modules.Workflows.Persistence.Mongo;
-using Shokunin.Modules.Workflows.Persistence.Postgres;
 using Shokunin.Persistence.Abstractions;
 using Shokunin.Persistence.Mongo;
 using Shokunin.Persistence.Postgres;
@@ -263,7 +261,6 @@ public static class HostComposition
         if (selection.Provider == PersistenceProvider.Postgres)
         {
             services.AddPostgresPersistence(selection.ConnectionString, TimeSpan.FromMilliseconds(250));
-            services.AddTriagePostgresPersistence(selection.ConnectionString);
             services.AddDefinitionsPostgresPersistence(selection.ConnectionString);
             services.AddEntitiesPostgresPersistence(selection.ConnectionString);
             services.AddPostgresLocking(selection.ConnectionString);
@@ -275,7 +272,6 @@ public static class HostComposition
                 "Workflows:DatabaseName is required when the Mongo provider is selected.");
 
         services.AddMongoPersistence(selection.ConnectionString, databaseName, TimeSpan.FromMilliseconds(250));
-        services.AddTriageMongoPersistence();
         services.AddDefinitionsMongoPersistence();
         services.AddEntitiesMongoPersistence();
         services.AddMongoLocking(selection.ConnectionString, databaseName);

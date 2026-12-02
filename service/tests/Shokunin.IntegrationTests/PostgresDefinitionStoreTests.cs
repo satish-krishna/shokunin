@@ -19,12 +19,12 @@ namespace Shokunin.IntegrationTests;
 /// new instance per fact, so that is the tightest lifetime available: the contexts a fact opened —
 /// several per round of the concurrency fact — close when that fact ends, rather than being left to a
 /// finalizer that never runs while the container is still up.</remarks>
-public class PostgresDefinitionStoreTests : DefinitionStoreContractTests, IClassFixture<TriagePostgresFixture>, IDisposable
+public class PostgresDefinitionStoreTests : DefinitionStoreContractTests, IClassFixture<PostgresFixture>, IDisposable
 {
-    private readonly TriagePostgresFixture _pg;
+    private readonly PostgresFixture _pg;
     private readonly List<DefinitionsDbContext> _contexts = new();
 
-    public PostgresDefinitionStoreTests(TriagePostgresFixture pg) => _pg = pg;
+    public PostgresDefinitionStoreTests(PostgresFixture pg) => _pg = pg;
 
     public void Dispose()
     {

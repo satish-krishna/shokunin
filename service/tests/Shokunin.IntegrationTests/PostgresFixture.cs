@@ -13,7 +13,7 @@ namespace Shokunin.IntegrationTests;
 /// provider-rework Task 5 fixture ruling, a little duplication here is fine, and Task 8 reuses this
 /// copy for <c>SkeletonAppFactory</c>.
 /// </summary>
-public sealed class TriagePostgresFixture : IAsyncLifetime
+public sealed class PostgresFixture : IAsyncLifetime
 {
     private PostgreSqlContainer? _container;
 
@@ -22,7 +22,7 @@ public sealed class TriagePostgresFixture : IAsyncLifetime
         get
         {
             if (_container is null)
-                throw new InvalidOperationException("TriagePostgresFixture has not been initialized. Call InitializeAsync first.");
+                throw new InvalidOperationException("PostgresFixture has not been initialized. Call InitializeAsync first.");
             return _container.GetConnectionString();
         }
     }
