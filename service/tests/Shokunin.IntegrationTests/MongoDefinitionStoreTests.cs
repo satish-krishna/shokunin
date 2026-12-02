@@ -15,12 +15,12 @@ namespace Shokunin.IntegrationTests;
 /// further store over that same database, which is what makes the concurrency fact concurrent.
 /// The schema initializer runs on every NewStore() because the unique index IS the arbiter — without
 /// it the concurrency fact would pass by accident on an unconstrained collection.</summary>
-public class MongoDefinitionStoreTests : DefinitionStoreContractTests, IClassFixture<TriageMongoFixture>
+public class MongoDefinitionStoreTests : DefinitionStoreContractTests, IClassFixture<MongoFixture>
 {
-    private readonly TriageMongoFixture _mongo;
+    private readonly MongoFixture _mongo;
     private IMongoDatabase? _current;
 
-    public MongoDefinitionStoreTests(TriageMongoFixture mongo) => _mongo = mongo;
+    public MongoDefinitionStoreTests(MongoFixture mongo) => _mongo = mongo;
 
     protected override IDefinitionStore NewStore()
     {

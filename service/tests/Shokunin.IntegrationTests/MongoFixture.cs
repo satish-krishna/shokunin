@@ -12,7 +12,7 @@ namespace Shokunin.IntegrationTests;
 /// <c>Shokunin.Persistence.Mongo.Tests.MongoFixture</c> use -- per the persistence-provider-rework
 /// Task 5 fixture ruling, a little duplication here is fine.
 /// </summary>
-public sealed class TriageMongoFixture : IAsyncLifetime
+public sealed class MongoFixture : IAsyncLifetime
 {
     private IMongoRunner? _runner;
 
@@ -21,7 +21,7 @@ public sealed class TriageMongoFixture : IAsyncLifetime
         get
         {
             if (_runner is null)
-                throw new InvalidOperationException("TriageMongoFixture has not been initialized. Call InitializeAsync first.");
+                throw new InvalidOperationException("MongoFixture has not been initialized. Call InitializeAsync first.");
             return _runner.ConnectionString;
         }
     }

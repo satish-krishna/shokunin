@@ -13,12 +13,12 @@ namespace Shokunin.IntegrationTests;
 /// <summary>Runs the shared CommandStoreContractTests suite against MongoCommandStore on a real
 /// ephemeral mongod. Each NewStore() gets a uniquely-named database, and the schema initializer runs
 /// on every one so the collection is indexed the way a real host would have it.</summary>
-public class MongoCommandStoreTests : CommandStoreContractTests, IClassFixture<TriageMongoFixture>
+public class MongoCommandStoreTests : CommandStoreContractTests, IClassFixture<MongoFixture>
 {
-    private readonly TriageMongoFixture _mongo;
+    private readonly MongoFixture _mongo;
     private IMongoDatabase? _current;
 
-    public MongoCommandStoreTests(TriageMongoFixture mongo) => _mongo = mongo;
+    public MongoCommandStoreTests(MongoFixture mongo) => _mongo = mongo;
 
     protected override ICommandStore NewStore()
     {

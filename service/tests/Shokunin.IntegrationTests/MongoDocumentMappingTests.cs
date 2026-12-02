@@ -9,25 +9,22 @@ using Shokunin.Modules.Definitions.Domain;
 using Shokunin.Modules.Definitions.Persistence.Mongo;
 using Shokunin.Modules.Entities.Domain;
 using Shokunin.Modules.Entities.Persistence.Mongo;
-using Shokunin.Modules.Workflows.Domain;
-using Shokunin.Modules.Workflows.Persistence.Mongo;
 using Xunit;
 
 namespace Shokunin.IntegrationTests;
 
 /// <summary>
 /// Service-module Mongo persistence schema guard (issue #55): verifies that every module Mongo
-/// document type (<see cref="DefinitionDocument"/>, <see cref="CommandDocument"/>,
-/// <see cref="TriageDecisionDocument"/>) is decoupled from domain records, declares explicit
-/// <see cref="BsonIdAttribute"/> / <see cref="BsonElementAttribute"/> names on every public
-/// property, and serializes to the exact pinned BSON element names.
+/// document type (<see cref="DefinitionDocument"/>, <see cref="CommandDocument"/>) is decoupled
+/// from domain records, declares explicit <see cref="BsonIdAttribute"/> /
+/// <see cref="BsonElementAttribute"/> names on every public property, and serializes to the exact
+/// pinned BSON element names.
 /// </summary>
 public sealed class MongoDocumentMappingTests
 {
     [Theory]
     [InlineData(typeof(DefinitionDocument))]
     [InlineData(typeof(CommandDocument))]
-    [InlineData(typeof(TriageDecisionDocument))]
     public void Every_public_property_declares_an_explicit_BsonElement_or_BsonId(Type documentType)
     {
         var properties = documentType.GetProperties(BindingFlags.Public | BindingFlags.Instance);
@@ -107,32 +104,9 @@ public sealed class MongoDocumentMappingTests
         });
     }
 
-    [Fact]
-    public void TriageDecisionDocument_pins_exact_stored_BSON_element_names()
-    {
-        var doc = new TriageDecisionDocument
-        {
-            Id = "td-1",
-            Severity = "high",
-            RecommendedAction = "escalate",
-            Decision = "would-escalate",
-            CreatedUtc = new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc),
-        };
-
-        doc.ToBsonDocument().Names.Should().BeEquivalentTo(new[]
-        {
-            "_id",
-            "severity",
-            "recommendedAction",
-            "decision",
-            "createdUtc",
-        });
-    }
-
     [Theory]
     [InlineData(typeof(MongoDefinitionStore))]
     [InlineData(typeof(MongoCommandStore))]
-    [InlineData(typeof(MongoTriageDecisionStore))]
     public void Service_Mongo_stores_never_bind_IMongoCollection_directly_to_domain_types(Type storeType)
     {
         var collectionTypes = storeType
@@ -145,6 +119,5 @@ public sealed class MongoDocumentMappingTests
         collectionTypes.Should().NotBeEmpty();
         collectionTypes.Should().NotContain(typeof(DefinitionRecord));
         collectionTypes.Should().NotContain(typeof(CommandRecord));
-        collectionTypes.Should().NotContain(typeof(TriageDecision));
     }
 }

@@ -1,14 +1,10 @@
 using System;
-using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using Shokunin.Modules.Definitions.Contracts;
 using Shokunin.Statecharts.Durable;
 using Shokunin.Workflows.ErrorHandling;
-using Shokunin.Workflows.Loading;
 using WorkflowCore.Interface;
 
 namespace Shokunin.Modules.Workflows;
@@ -25,10 +21,8 @@ namespace Shokunin.Modules.Workflows;
 internal sealed class WorkflowsInitializer(
     IWorkflowHost host,
     IWorkflowRegistry registry,
-    ShokuninDefinitionLoader loader,
     StepErrorPolicyEnforcer enforcer,
     ILogger<WorkflowsInitializer> logger,
-    IServiceScopeFactory scopeFactory,
     ActivityLifecycleSubscriber activitySubscriber,
     ActivitySweep activitySweep) : IHostedService
 {
@@ -41,32 +35,8 @@ internal sealed class WorkflowsInitializer(
 
     private bool _started;
 
-    public async Task StartAsync(CancellationToken cancellationToken)
+    public Task StartAsync(CancellationToken cancellationToken)
     {
-        // Seeded THROUGH the catalog rather than registered straight from the embedded resource, so the
-        // catalog is exercised by a real definition at every boot instead of being decorative until
-        // Slice 2. Publishing is content-hash idempotent, so a restart re-reads version 1 rather than
-        // minting version 2 on every process start.
-        //
-        // A scope, because IDefinitionCatalog is scoped (it sits over a scoped EF context) and this is
-        // a singleton IHostedService. Resolving a scoped service from the root provider throws under
-        // ValidateScopes, which Program.cs turns on deliberately.
-        using (var scope = scopeFactory.CreateScope())
-        {
-            var catalog = scope.ServiceProvider.GetRequiredService<IDefinitionCatalog>();
-            var entry = await catalog.PublishAndRead(
-                "triage-workflow",
-                "Workflow",
-                ReadEmbeddedDefinition("triage-workflow.json"),
-                cancellationToken);
-
-            logger.LogInformation(
-                "Registered workflow definition {DefinitionId} version {Version} from the catalog.",
-                entry.Id, entry.Version);
-
-            registry.RegisterWorkflow(loader.Load(entry.Text));
-        }
-
         // THE STATECHART RUNTIME'S LIFECYCLE LIVES HERE, in an auto-discovered module, while its
         // SERVICES are registered at the composition root by HostComposition.AddStatechartRuntime.
         // The split is deliberate rather than an oversight: the services depend on which persistence
@@ -108,6 +78,8 @@ internal sealed class WorkflowsInitializer(
         // Start returns a Task that only completes on cancellation, so it is deliberately not awaited:
         // awaiting it here would never let the host finish starting. StopAsync cancels it.
         _ = activitySweep.Start(SweepInterval, _sweepCancellation.Token);
+
+        return Task.CompletedTask;
     }
 
     public Task StopAsync(CancellationToken cancellationToken)
@@ -168,15 +140,5 @@ internal sealed class WorkflowsInitializer(
         _sweepCancellation.Dispose();
 
         return Task.CompletedTask;
-    }
-
-    private static string ReadEmbeddedDefinition(string fileName)
-    {
-        var assembly = typeof(WorkflowsInitializer).Assembly;
-        var resourceName = $"Shokunin.Modules.Workflows.{fileName}";
-        using var stream = assembly.GetManifestResourceStream(resourceName)
-            ?? throw new InvalidOperationException($"Embedded resource '{resourceName}' not found.");
-        using var reader = new StreamReader(stream);
-        return reader.ReadToEnd();
     }
 }

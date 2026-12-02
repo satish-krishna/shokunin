@@ -13,8 +13,6 @@ using Shokunin.Modules.Definitions.Persistence.Mongo;
 using Shokunin.Modules.Definitions.Persistence.Postgres;
 using Shokunin.Modules.Entities.Persistence.Mongo;
 using Shokunin.Modules.Entities.Persistence.Postgres;
-using Shokunin.Modules.Workflows.Persistence.Mongo;
-using Shokunin.Modules.Workflows.Persistence.Postgres;
 using Shokunin.Persistence.Abstractions;
 using Shokunin.Persistence.FileSystem;
 using Shokunin.Persistence.Mongo;
@@ -40,7 +38,6 @@ public sealed class PersistenceProviderValidationTests
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddPostgresPersistence(DummyPostgresCs);
-        services.AddTriagePostgresPersistence(DummyPostgresCs);
         services.AddDefinitionsPostgresPersistence(DummyPostgresCs);
         services.AddEntitiesPostgresPersistence(DummyPostgresCs);
         services.AddPostgresLocking(DummyPostgresCs);
@@ -56,7 +53,6 @@ public sealed class PersistenceProviderValidationTests
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddMongoPersistence(DummyMongoCs, "shokunin_test");
-        services.AddTriageMongoPersistence();
         services.AddDefinitionsMongoPersistence();
         services.AddEntitiesMongoPersistence();
         services.AddMongoLocking(DummyMongoCs, "shokunin_test");
@@ -117,14 +113,14 @@ public sealed class PersistenceProviderValidationTests
     }
 
     [Fact]
-    public void Mixing_Mongo_persistence_and_Postgres_triage_store_throws_at_registration_time()
+    public void Mixing_Mongo_persistence_and_Postgres_module_store_throws_at_registration_time()
     {
-        // Closes the ADR-0021 note where AddTriagePostgresPersistence previously composed alongside
+        // Closes the ADR-0021 note where a Postgres module store previously composed alongside
         // AddMongoPersistence without failing because Postgres module stores register their own DbContext.
         var services = new ServiceCollection();
         services.AddMongoPersistence(DummyMongoCs, "shokunin_test");
 
-        var act = () => services.AddTriagePostgresPersistence(DummyPostgresCs);
+        var act = () => services.AddDefinitionsPostgresPersistence(DummyPostgresCs);
 
         act.Should().Throw<InvalidOperationException>()
             .WithMessage("*Postgres*Mongo*");

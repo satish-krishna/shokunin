@@ -4,41 +4,16 @@ using System.Threading.Tasks;
 using FluentAssertions;
 using MongoDB.Bson;
 using MongoDB.Driver;
-using Shokunin.Modules.Workflows.Persistence.Mongo;
 using Shokunin.Persistence.Mongo;
 using Xunit;
 
 namespace Shokunin.IntegrationTests;
 
-public class MongoSchemaInitializerTests : IClassFixture<TriageMongoFixture>
+public class MongoSchemaInitializerTests : IClassFixture<MongoFixture>
 {
-    private readonly TriageMongoFixture _fixture;
+    private readonly MongoFixture _fixture;
 
-    public MongoSchemaInitializerTests(TriageMongoFixture fixture) => _fixture = fixture;
-
-    [Fact]
-    public async Task Initialize_creates_the_createdUtc_index()
-    {
-        var database = NewDatabase();
-
-        await new MongoTriageSchemaInitializer(database).Initialize(CancellationToken.None);
-
-        var indexes = await ListIndexNames(database, "triage_decisions");
-        indexes.Should().Contain("ix_triage_decisions_createdUtc");
-    }
-
-    [Fact]
-    public async Task Initialize_is_idempotent()
-    {
-        var database = NewDatabase();
-        var initializer = new MongoTriageSchemaInitializer(database);
-
-        await initializer.Initialize(CancellationToken.None);
-        await initializer.Initialize(CancellationToken.None);
-
-        var indexes = await ListIndexNames(database, "triage_decisions");
-        indexes.Count(n => n == "ix_triage_decisions_createdUtc").Should().Be(1);
-    }
+    public MongoSchemaInitializerTests(MongoFixture fixture) => _fixture = fixture;
 
     /// <summary>
     /// The engine-side initializer is covered here, on the same fixture, because nothing else

@@ -42,7 +42,7 @@ public class SkeletonAppFactory : WebApplicationFactory<Program>, IAsyncLifetime
 {
     /// <summary>Reused rather than reinvented (Task 8 ruling) -- the same Testcontainers-backed
     /// Postgres fixture pattern <c>PostgresTriageDecisionStoreTests</c> already uses.</summary>
-    private readonly TriagePostgresFixture _postgres = new();
+    private readonly PostgresFixture _postgres = new();
 
     public string ConnectionString => _postgres.ConnectionString;
 
