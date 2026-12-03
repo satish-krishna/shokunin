@@ -13,11 +13,14 @@ using Scalar.AspNetCore;
 using Shokunin.Host.Security;
 using Shokunin.Locking.Mongo;
 using Shokunin.Locking.Postgres;
+using Shokunin.Modules.Definitions.Persistence.FileSystem;
 using Shokunin.Modules.Definitions.Persistence.Mongo;
 using Shokunin.Modules.Definitions.Persistence.Postgres;
+using Shokunin.Modules.Entities.Persistence.FileSystem;
 using Shokunin.Modules.Entities.Persistence.Mongo;
 using Shokunin.Modules.Entities.Persistence.Postgres;
 using Shokunin.Persistence.Abstractions;
+using Shokunin.Persistence.FileSystem;
 using Shokunin.Persistence.Mongo;
 using Shokunin.Persistence.Postgres;
 using Shokunin.SharedKernel;
@@ -34,12 +37,15 @@ public enum PersistenceProvider
 {
     Postgres,
     Mongo,
+    FileSystem,
 }
 
 /// <summary>
 /// The ONE persistence provider a process composes, together with everything that provider needs in
-/// order to be wired (ADR-0021). <paramref name="DatabaseName"/> is required by Mongo and unused by
-/// Postgres, whose connection string already names the database.
+/// order to be wired (ADR-0021). <paramref name="ConnectionString"/> holds the database connection
+/// string for Postgres/Mongo or the root storage directory for FileSystem (containing <c>entities</c>,
+/// <c>definitions</c>, and <c>commands</c> folders). <paramref name="DatabaseName"/> is required by
+/// Mongo and unused by Postgres and FileSystem.
 /// </summary>
 public sealed record PersistenceSelection(
     PersistenceProvider Provider, string ConnectionString, string? DatabaseName);
@@ -94,42 +100,10 @@ public static class HostComposition
         }
 
         // The caller reaches a module as an ambient abstraction, never as HttpContext (ADR-0027).
-        // Scoped, because JwtCurrentUser reads the current request's validated principal.
+        // Scoped, because JwtCurrentUser / LocalCurrentUser read the current request's validated principal.
         builder.Services.AddHttpContextAccessor();
 
-        // The authority is required. A host that cannot name its identity provider must fail at startup
-        // rather than boot with authentication quietly disabled -- that failure mode is the whole reason
-        // this slice exists. The check is null-OR-BLANK, not merely null: the deployed appsettings.json
-        // ships this key present but empty on purpose (so a deployment fails on a missing VALUE rather
-        // than a missing SECTION), which means the key is never actually null in that file -- a bare `??`
-        // null-check would never fire against it, and a deployment that forgot to set the real value
-        // would sail straight past this guard.
-        var authorityValue = builder.Configuration["Security:Authority"];
-        var authority = string.IsNullOrWhiteSpace(authorityValue)
-            ? throw new InvalidOperationException("Security:Authority is not configured.")
-            : authorityValue;
-
-        // Audience is required for the same reason authority is: a deployment that never set it must
-        // fail loudly rather than boot with a no-op check. "account" -- the value every client-scope
-        // default handed out on every Keycloak realm -- is not a safe fallback: it appears in the aud
-        // of essentially every token any client of any realm mints, so falling back to it validates
-        // nothing and accepts a token minted for an entirely different client (whole-branch review,
-        // Finding 4). The dev realm now mints a real audience via the shokunin-api client scope
-        // (tools/keycloak/setup-realm.sh); see appsettings.Development.json for the value.
-        var audienceValue = builder.Configuration["Security:Audience"];
-        var audience = string.IsNullOrWhiteSpace(audienceValue)
-            ? throw new InvalidOperationException("Security:Audience is not configured.")
-            : audienceValue;
-
-        builder.Services
-            .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
-            .AddJwtBearer(options =>
-            {
-                options.Authority = authority;
-                options.Audience = audience;
-                // Development runs Keycloak over plain HTTP from docker-compose. Production does not.
-                options.RequireHttpsMetadata = !builder.Environment.IsDevelopment();
-            });
+        AddSecurity(builder);
 
         // Default deny: a request without a valid token never reaches an endpoint. An endpoint opts out
         // explicitly with AllowAnonymous, which SK0009 (Task 4) makes a visible, deliberate act.
@@ -153,8 +127,6 @@ public static class HostComposition
 
         builder.Services.AddSingleton<IAuthorizationHandler, ScopeHandler>();
         builder.Services.AddSingleton<IAuthorizationHandler, AuthenticatedOrApiDocsHandler>();
-
-        builder.Services.AddScoped<ICurrentUser, JwtCurrentUser>();
 
         AddStatechartRuntime(builder.Services);
 
@@ -230,7 +202,89 @@ public static class HostComposition
         services.AddSingleton<IActivityLauncher, WorkflowActivityLauncher>();
         services.AddSingleton<ActivityOutcomeDispatcher>();
         services.AddSingleton<ActivityLifecycleSubscriber>();
+        services.AddSingleton<ActivityStartupRecovery>();
         services.AddSingleton<ActivitySweep>();
+    }
+
+    private static void AddSecurity(WebApplicationBuilder builder)
+    {
+        var modeValue = builder.Configuration["Security:Mode"];
+        if (string.IsNullOrWhiteSpace(modeValue)
+            || string.Equals(modeValue, LocalTokenDefaults.JwtModeValue, StringComparison.OrdinalIgnoreCase))
+        {
+            // The authority is required. A host that cannot name its identity provider must fail at startup
+            // rather than boot with authentication quietly disabled -- that failure mode is the whole reason
+            // this slice exists. The check is null-OR-BLANK, not merely null: the deployed appsettings.json
+            // ships this key present but empty on purpose (so a deployment fails on a missing VALUE rather
+            // than a missing SECTION), which means the key is never actually null in that file -- a bare `??`
+            // null-check would never fire against it, and a deployment that forgot to set the real value
+            // would sail straight past this guard.
+            var authorityValue = builder.Configuration["Security:Authority"];
+            var authority = string.IsNullOrWhiteSpace(authorityValue)
+                ? throw new InvalidOperationException("Security:Authority is not configured.")
+                : authorityValue;
+
+            // Audience is required for the same reason authority is: a deployment that never set it must
+            // fail loudly rather than boot with a no-op check. "account" -- the value every client-scope
+            // default handed out on every Keycloak realm -- is not a safe fallback: it appears in the aud
+            // of essentially every token any client of any realm mints, so falling back to it validates
+            // nothing and accepts a token minted for an entirely different client (whole-branch review,
+            // Finding 4). The dev realm now mints a real audience via the shokunin-api client scope
+            // (tools/keycloak/setup-realm.sh); see appsettings.Development.json for the value.
+            var audienceValue = builder.Configuration["Security:Audience"];
+            var audience = string.IsNullOrWhiteSpace(audienceValue)
+                ? throw new InvalidOperationException("Security:Audience is not configured.")
+                : audienceValue;
+
+            builder.Services
+                .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+                .AddJwtBearer(options =>
+                {
+                    options.Authority = authority;
+                    options.Audience = audience;
+                    // Development runs Keycloak over plain HTTP from docker-compose. Production does not.
+                    options.RequireHttpsMetadata = !builder.Environment.IsDevelopment();
+                });
+
+            builder.Services.AddScoped<ICurrentUser, JwtCurrentUser>();
+            builder.Services.AddSingleton(new LocalAuthorizationState(IsLocal: false));
+            return;
+        }
+
+        if (string.Equals(modeValue, LocalTokenDefaults.LocalModeValue, StringComparison.OrdinalIgnoreCase))
+        {
+            var localTokenValue = builder.Configuration["Security:LocalToken"];
+            var localToken = string.IsNullOrWhiteSpace(localTokenValue)
+                ? throw new InvalidOperationException("Security:LocalToken is not configured.")
+                : localTokenValue;
+
+            var localActorValue = builder.Configuration["Security:LocalActor"];
+            var localActor = string.IsNullOrWhiteSpace(localActorValue)
+                ? LocalTokenDefaults.DefaultActor
+                : localActorValue;
+
+            LoopbackAddressValidator.ValidateConfiguration(
+                builder.Configuration,
+                builder.WebHost.GetSetting(WebHostDefaults.ServerUrlsKey));
+
+            builder.Services
+                .AddAuthentication(LocalTokenDefaults.AuthenticationScheme)
+                .AddScheme<LocalTokenAuthenticationOptions, LocalTokenAuthenticationHandler>(
+                    LocalTokenDefaults.AuthenticationScheme,
+                    options =>
+                    {
+                        options.ExpectedToken = localToken;
+                        options.Actor = localActor;
+                    });
+
+            builder.Services.AddScoped<ICurrentUser, LocalCurrentUser>();
+            builder.Services.AddHostedService<LoopbackBindingGuardService>();
+            builder.Services.AddSingleton(new LocalAuthorizationState(IsLocal: true));
+            return;
+        }
+
+        throw new InvalidOperationException(
+            $"Unsupported Security:Mode '{modeValue}'. Expected '{LocalTokenDefaults.JwtModeValue}' or '{LocalTokenDefaults.LocalModeValue}'.");
     }
 
     /// <summary>
@@ -258,23 +312,49 @@ public static class HostComposition
     /// </summary>
     private static void AddPersistence(IServiceCollection services, PersistenceSelection selection)
     {
-        if (selection.Provider == PersistenceProvider.Postgres)
+        switch (selection.Provider)
         {
-            services.AddPostgresPersistence(selection.ConnectionString, TimeSpan.FromMilliseconds(250));
-            services.AddDefinitionsPostgresPersistence(selection.ConnectionString);
-            services.AddEntitiesPostgresPersistence(selection.ConnectionString);
-            services.AddPostgresLocking(selection.ConnectionString);
-            return;
+            case PersistenceProvider.Postgres:
+                services.AddPostgresPersistence(selection.ConnectionString, TimeSpan.FromMilliseconds(250));
+                services.AddDefinitionsPostgresPersistence(selection.ConnectionString);
+                services.AddEntitiesPostgresPersistence(selection.ConnectionString);
+                services.AddPostgresLocking(selection.ConnectionString);
+                return;
+
+            case PersistenceProvider.Mongo:
+            {
+                var databaseName = selection.DatabaseName
+                    ?? throw new InvalidOperationException(
+                        "Workflows:DatabaseName is required when the Mongo provider is selected.");
+
+                services.AddMongoPersistence(selection.ConnectionString, databaseName, TimeSpan.FromMilliseconds(250));
+                services.AddDefinitionsMongoPersistence();
+                services.AddEntitiesMongoPersistence();
+                services.AddMongoLocking(selection.ConnectionString, databaseName);
+                return;
+            }
+
+            case PersistenceProvider.FileSystem:
+            {
+                var rootDirectory = FileSystemPathGuard.NormalizeRoot(selection.ConnectionString);
+
+                // Leave definitionsDirectory null here: DefinitionsModule already registers
+                // CatalogDefinitionTextResolver as IDefinitionTextResolver over IDefinitionStore.
+                services.AddFileSystemPersistence(
+                    entitiesDirectory: Path.Combine(rootDirectory, "entities"),
+                    definitionsDirectory: null,
+                    pollInterval: TimeSpan.FromMilliseconds(250));
+                services.AddDefinitionsFileSystemPersistence(Path.Combine(rootDirectory, "definitions"));
+                services.AddEntitiesFileSystemPersistence(Path.Combine(rootDirectory, "commands"));
+                return;
+            }
+
+            default:
+                throw new ArgumentOutOfRangeException(
+                    nameof(selection),
+                    selection.Provider,
+                    $"Unsupported persistence provider '{selection.Provider}'.");
         }
-
-        var databaseName = selection.DatabaseName
-            ?? throw new InvalidOperationException(
-                "Workflows:DatabaseName is required when the Mongo provider is selected.");
-
-        services.AddMongoPersistence(selection.ConnectionString, databaseName, TimeSpan.FromMilliseconds(250));
-        services.AddDefinitionsMongoPersistence();
-        services.AddEntitiesMongoPersistence();
-        services.AddMongoLocking(selection.ConnectionString, databaseName);
     }
 
     /// <summary>
@@ -333,6 +413,11 @@ public static class HostComposition
 
     public static void ConfigurePipeline(WebApplication app)
     {
+        if (app.Services.GetRequiredService<LocalAuthorizationState>().IsLocal)
+        {
+            LoopbackAddressValidator.ValidateUrls(app.Urls);
+        }
+
         app.UseExceptionHandler();
 
         // UseFastEndpoints MUST run after UseAuthentication/UseAuthorization (so FastEndpoints' own
@@ -374,4 +459,6 @@ public static class HostComposition
     /// FastEndpoints was wired is answered once and both halves stay in lockstep.
     /// </summary>
     private sealed record EndpointAssemblies(Assembly[] Assemblies);
+
+    private sealed record LocalAuthorizationState(bool IsLocal);
 }

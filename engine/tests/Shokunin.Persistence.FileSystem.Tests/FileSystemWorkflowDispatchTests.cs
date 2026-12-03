@@ -191,6 +191,7 @@ public sealed class FileSystemWorkflowDispatchTests : IDisposable
         services.AddSingleton<IActivityLauncher, WorkflowActivityLauncher>();
         services.AddSingleton<ActivityOutcomeDispatcher>();
         services.AddSingleton<ActivityLifecycleSubscriber>();
+        services.AddSingleton<ActivityStartupRecovery>();
 
         // Validate persistence registrations at build time, mirroring HostComposition.
         var factory = new ValidatingPersistenceServiceProviderFactory(
@@ -222,8 +223,52 @@ public sealed class FileSystemWorkflowDispatchTests : IDisposable
         var workflowHost = sp.GetRequiredService<IWorkflowHost>();
         await workflowHost.StartAsync(CancellationToken.None);
         sp.GetRequiredService<ActivityLifecycleSubscriber>().Subscribe();
+        await sp.GetRequiredService<ActivityStartupRecovery>().RecoverOrphanedActivities(CancellationToken.None);
 
         return new DesktopHostHandle(sp, workflowHost);
+    }
+
+    [Fact]
+    public async Task Startup_recovery_relaunches_orphaned_in_progress_activity_and_skips_already_running_ones()
+    {
+        FileSystemPathGuard.AtomicWriteText(
+            Path.Combine(DefinitionsDir, "order", "v1.json"),
+            OrderStatechartJson);
+
+        var entityId = PseudoKey.New().ToString();
+
+        // Simulate an entity left InProgress in "processing" on disk after a crash killed Host 1
+        // before "validate-order" completed (no WorkflowCore instance exists in memory on Host 2).
+        var seedStore = new FileSystemEntityStore(EntitiesDir);
+        seedStore.Create(new EntityInstance
+        {
+            Id = entityId,
+            EntityType = "order",
+            DefinitionId = "order",
+            DefinitionVersion = 1,
+            State = "processing",
+            Status = EntityStatus.InProgress,
+            Data = new JsonObject { ["customer"] = "acme" },
+            Seq = 1,
+            CreatedUtc = DateTime.UtcNow,
+        });
+
+        await using var host = await StartDesktopHost();
+
+        var recovered = await PollUntilState(
+            host.Services.GetRequiredService<IEntityStore>(),
+            entityId,
+            expectedState: "review",
+            timeout: TimeSpan.FromSeconds(10));
+
+        recovered.Status.Should().Be(EntityStatus.WaitingOnHuman);
+        recovered.Seq.Should().Be(2);
+
+        // Calling startup recovery again after the entity has moved on is a safe no-op.
+        var secondPass = await host.Services
+            .GetRequiredService<ActivityStartupRecovery>()
+            .RecoverOrphanedActivities(CancellationToken.None);
+        secondPass.Should().Be(0);
     }
 
     private static async Task<EntityInstance> PollUntilState(

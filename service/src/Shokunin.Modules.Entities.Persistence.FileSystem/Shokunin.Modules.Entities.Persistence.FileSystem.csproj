@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\Shokunin.Modules.Entities\Shokunin.Modules.Entities.csproj" />
+    <ProjectReference Include="..\..\..\engine\src\Shokunin.Persistence.Abstractions\Shokunin.Persistence.Abstractions.csproj" />
+    <ProjectReference Include="..\..\..\engine\src\Shokunin.Persistence.FileSystem\Shokunin.Persistence.FileSystem.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -1,27 +1,24 @@
 # Persistence Stores and the One-Store Invariant
 
-Shokunin keeps its workflow and statechart engines provider-agnostic and places every storage backend in dedicated adapter assemblies (see [ADR-0021](adr/0021-persistence-provider-adapters-one-store.md) and [ADR-0029](adr/0029-provider-owned-schema.md)). A running Shokunin deployment selects **exactly one** persistence provider at its composition root so workflow instances, entities, transition logs, definitions, commands, triage decisions, and distributed locks all live in one consistent backend.
+Shokunin keeps its workflow and statechart engines provider-agnostic and places every storage backend in dedicated adapter assemblies (see [ADR-0021](adr/0021-persistence-provider-adapters-one-store.md) and [ADR-0029](adr/0029-provider-owned-schema.md)). A running Shokunin deployment selects **exactly one** persistence provider at its composition root so workflow instances, entities, transition logs, definitions, commands, and locks all live in one consistent backend.
 
 ## Supported Stores
 
 | Store | Scope | Supported Ports | Intended Use |
 |---|---|---|---|
-| **PostgreSQL** | Full host + engine (deployed default) | WorkflowCore (`wfc` schema), `IEntityStore`, `IEntityQuery`, `IDefinitionStore`, `ICommandStore`, `ITriageDecisionStore`, `IEntityLock`, WorkflowCore `IDistributedLockProvider`, `ISchemaInitializer` | Production `Shokunin.Host` deployments and embedded durable hosts |
-| **MongoDB** | Full host + engine | WorkflowCore, `IEntityStore`, `IEntityQuery`, `IDefinitionStore`, `ICommandStore`, `ITriageDecisionStore`, `IEntityLock`, WorkflowCore `IDistributedLockProvider`, `ISchemaInitializer` | Production `Shokunin.Host` deployments and embedded durable hosts |
-| **FileSystem** | Single-process desktop / embedded engine + definitions catalog | WorkflowCore (in-memory), `IEntityStore`, `IEntityQuery`, `IEntityLock` (`InProcessEntityLock`), `IDefinitionTextResolver`, `IDefinitionStore`, `ISchemaInitializer` | Single-user desktop apps, Git-backed statecharts/entities, and GitOps tooling |
+| **PostgreSQL** | Full host + engine (deployed default) | WorkflowCore (`wfc` schema), `IEntityStore`, `IEntityQuery`, `IDefinitionStore`, `ICommandStore`, `IEntityLock`, WorkflowCore `IDistributedLockProvider`, `ISchemaInitializer` | Production `Shokunin.Host` deployments and embedded durable hosts |
+| **MongoDB** | Full host + engine | WorkflowCore, `IEntityStore`, `IEntityQuery`, `IDefinitionStore`, `ICommandStore`, `IEntityLock`, WorkflowCore `IDistributedLockProvider`, `ISchemaInitializer` | Production `Shokunin.Host` deployments and embedded durable hosts |
+| **FileSystem** | Single-process `Shokunin.Host` + desktop / embedded engine | WorkflowCore (in-memory + `ActivityStartupRecovery`), `IEntityStore`, `IEntityQuery`, `IEntityLock` (`InProcessEntityLock`), `IDefinitionTextResolver`, `IDefinitionStore`, `ICommandStore`, `ISchemaInitializer` | Single-user desktop apps (e.g. Tauri sidecar on loopback), Git-backed statecharts/entities, and GitOps tooling |
 | **In-Memory** | Engine only (test doubles) | `IEntityStore` (`InMemoryEntityStore`), `IEntityQuery` (`InMemoryEntityQuery`) | Single-threaded unit tests only; never for production |
-
-> [!NOTE]
-> FileSystem is not yet a full `Shokunin.Host` provider (`PersistenceProvider` currently defines `Postgres` and `Mongo`). Running the full HTTP host exclusively on disk would also require file-backed implementations of `ICommandStore`, `ITriageDecisionStore`, `IEntityLock`, and WorkflowCore's `IPersistenceProvider`.
 
 ## How the One-Store-Per-Instance Rule Is Enforced
 
 Shokunin enforces one persistence provider per process through five structural mechanisms rather than runtime convention:
 
-1. **Code-level selection at the composition root.** `service/src/Shokunin.Host/Program.cs` constructs a single `PersistenceSelection` (`PersistenceProvider.Postgres` or `PersistenceProvider.Mongo`) and passes it to `HostComposition.ConfigureServices(builder, selection)` and `HostComposition.InitializeSchema(app, selection)`. There is deliberately no `Workflows:Provider` runtime config toggle — changing a deployment's backend is a reviewed one-line edit in `Program.cs`.
-2. **Exclusive branching in `HostComposition.AddPersistence`.** `HostComposition` has one private `AddPersistence` entry point that executes either the Postgres branch or the Mongo branch, never both. All five registrations (engine persistence, triage decisions, definitions catalog, commands, and distributed locking) come from that single branch.
-3. **No `IModule` auto-discovery for persistence.** `ModuleDiscovery` scans `Shokunin.Modules.*` assemblies for `IModule` implementations, but provider persistence assemblies (`*.Persistence.Postgres`, `*.Persistence.Mongo`, `*.Persistence.FileSystem`) deliberately never implement `IModule`. Even though `Shokunin.Host` references multiple provider assemblies, only the branch explicitly invoked by `HostComposition.AddPersistence` registers services.
-4. **Registration-time guard on `IServiceCollection`.** Every `Add*Persistence` and `Add*Locking` extension method calls `services.EnsureSinglePersistenceProvider(...)` (from `Shokunin.Persistence.Abstractions`). The first registration records a `PersistenceProviderRegistration` marker and tracks its single-instance store/lock ports (`IEntityStore`, `IEntityQuery`, `IDefinitionStore`, `ICommandStore`, `ITriageDecisionStore`, `IEntityLock`, `IDefinitionTextResolver`); calling a registration method from any other provider on the same `IServiceCollection` throws `InvalidOperationException` immediately.
+1. **Code-level selection at the composition root.** `service/src/Shokunin.Host/Program.cs` constructs a single `PersistenceSelection` (`PersistenceProvider.Postgres`, `PersistenceProvider.Mongo`, or `PersistenceProvider.FileSystem`) and passes it to `HostComposition.ConfigureServices(builder, selection)` and `HostComposition.InitializeSchema(app, selection)`. There is deliberately no `Workflows:Provider` runtime config toggle — changing a deployment's backend is a reviewed one-line edit at the composition root.
+2. **Exclusive branching in `HostComposition.AddPersistence`.** `HostComposition` has one private `AddPersistence` entry point that executes exactly one provider branch (`Postgres`, `Mongo`, or `FileSystem`), never more than one. Engine persistence, definitions catalog, commands, and locking all come from that single branch.
+3. **No `IModule` auto-discovery for persistence.** `ModuleDiscovery` scans `Shokunin.Modules.*` assemblies for `IModule` implementations, but provider persistence assemblies (`*.Persistence.Postgres`, `*.Persistence.Mongo`, `*.Persistence.FileSystem`) deliberately never implement `IModule`. Even though `Shokunin.Host` references all three providers' assemblies, only the branch explicitly invoked by `HostComposition.AddPersistence` registers services.
+4. **Registration-time guard on `IServiceCollection`.** Every `Add*Persistence` and `Add*Locking` extension method calls `services.EnsureSinglePersistenceProvider(...)` (from `Shokunin.Persistence.Abstractions`). The first registration records a `PersistenceProviderRegistration` marker and tracks its single-instance store/lock ports (`IEntityStore`, `IEntityQuery`, `IDefinitionStore`, `ICommandStore`, `IEntityLock`, `IDefinitionTextResolver`); calling a registration method from any other provider on the same `IServiceCollection` throws `InvalidOperationException` immediately.
 5. **Build-time validation when building `IServiceProvider`.** `HostComposition.ConfigureServices` wraps `DefaultServiceProviderFactory` (with `ValidateScopes = true` and `ValidateOnBuild = true`) in `ValidatingPersistenceServiceProviderFactory(requireProvider: true)`. At `builder.Build()` time, `services.ValidatePersistenceRegistrations(...)` runs automatically and throws `InvalidOperationException` if no provider is registered, if multiple provider markers exist, if any single-instance store port was registered more than once (for example calling `AddFileSystemEntityPersistence` twice), or if a manual store registration references an implementation from a conflicting Shokunin provider assembly. Custom standalone hosts can call `services.ValidatePersistenceRegistrations(requireProvider: true)` directly or use `ValidatingPersistenceServiceProviderFactory` before `BuildServiceProvider()`. `OneStoreInvariantTests` and `PersistenceProviderValidationTests` verify these invariants automatically.
 
 ## `IServiceCollection` Registration Reference
@@ -33,7 +30,6 @@ Each provider exposes explicit `IServiceCollection` extension methods split alon
 | Method | Assembly | Registers |
 |---|---|---|
 | `AddPostgresPersistence(connectionString, pollInterval?)` | `Shokunin.Persistence.Postgres` | WorkflowCore EF/Postgres (`wfc` schema), `StatechartDbContext`, `IEntityStore` (`EfEntityStore`), `IEntityQuery` (`EfEntityQuery`), `IUniqueViolationClassifier`, `ISchemaInitializer` |
-| `AddTriagePostgresPersistence(connectionString)` | `Shokunin.Modules.Workflows.Persistence.Postgres` | `TriageDbContext`, `ITriageDecisionStore` (`PgTriageDecisionStore`), `ISchemaInitializer` |
 | `AddDefinitionsPostgresPersistence(connectionString)` | `Shokunin.Modules.Definitions.Persistence.Postgres` | `DefinitionsDbContext`, `IDefinitionStore` (`PgDefinitionStore`), `ISchemaInitializer` |
 | `AddEntitiesPostgresPersistence(connectionString)` | `Shokunin.Modules.Entities.Persistence.Postgres` | `CommandsDbContext`, `ICommandStore` (`PgCommandStore`), `ISchemaInitializer` |
 | `AddPostgresLocking(connectionString)` | `Shokunin.Locking.Postgres` | Medallion `IDistributedLockProvider`, `IEntityLock`, WorkflowCore `IDistributedLockProvider` (with dedicated non-multiplexed connections for entity locks and 5s keepalive) |
@@ -43,7 +39,6 @@ Each provider exposes explicit `IServiceCollection` extension methods split alon
 | Method | Assembly | Registers |
 |---|---|---|
 | `AddMongoPersistence(connectionString, databaseName, pollInterval?)` | `Shokunin.Persistence.Mongo` | WorkflowCore MongoDB, shared `IMongoClient` and `IMongoDatabase` singletons, `IEntityStore` (`MongoEntityStore`), `IEntityQuery` (`MongoEntityQuery`), `ISchemaInitializer` |
-| `AddTriageMongoPersistence()` | `Shokunin.Modules.Workflows.Persistence.Mongo` | `ITriageDecisionStore` (`MongoTriageDecisionStore`), `ISchemaInitializer` (binds to shared `IMongoDatabase`) |
 | `AddDefinitionsMongoPersistence()` | `Shokunin.Modules.Definitions.Persistence.Mongo` | `IDefinitionStore` (`MongoDefinitionStore`), `ISchemaInitializer` (binds to shared `IMongoDatabase`) |
 | `AddEntitiesMongoPersistence()` | `Shokunin.Modules.Entities.Persistence.Mongo` | `ICommandStore` (`MongoCommandStore`), `ISchemaInitializer` (binds to shared `IMongoDatabase`) |
 | `AddMongoLocking(connectionString, databaseName)` | `Shokunin.Locking.Mongo` | Medallion `IDistributedLockProvider`, `IEntityLock`, WorkflowCore `IDistributedLockProvider` |
@@ -57,6 +52,7 @@ Each provider exposes explicit `IServiceCollection` extension methods split alon
 | `AddFileSystemLocking()` | `Shokunin.Persistence.FileSystem` | `InProcessEntityLock` (`IEntityLock`) for single-process mutual exclusion |
 | `AddFileSystemDefinitionTextResolver(definitionsDirectory)` | `Shokunin.Persistence.FileSystem` | `IDefinitionTextResolver` (`FileSystemDefinitionTextResolver`) |
 | `AddDefinitionsFileSystemPersistence(definitionsDirectory)` | `Shokunin.Modules.Definitions.Persistence.FileSystem` | `IDefinitionStore` (`FileSystemDefinitionStore`), `ISchemaInitializer` (`FileSystemDirectoryInitializer`) |
+| `AddEntitiesFileSystemPersistence(commandsDirectory)` | `Shokunin.Modules.Entities.Persistence.FileSystem` | `ICommandStore` (`FileSystemCommandStore`), `ISchemaInitializer` (`FileSystemDirectoryInitializer`) |
 
 ## How to Enable Each Store
 
@@ -92,9 +88,30 @@ var selection = new PersistenceSelection(
 
 Configure both `Workflows:ConnectionString` (MongoDB URI) and `Workflows:DatabaseName` (required when `Provider == PersistenceProvider.Mongo`; startup throws `InvalidOperationException` if omitted). `HostComposition.InitializeSchema` runs the idempotent Mongo index initializers before starting the workflow host.
 
-### 3. Enabling Workflows + FileSystem (Single-User / Desktop Apps)
+### 3. Enabling FileSystem in `Shokunin.Host` or Embedded Desktop Apps
 
-For single-user desktop apps, CLI tools, or embedded hosts backed by a Git-tracked folder, call `AddFileSystemPersistence(...)` once on `IServiceCollection` and validate before building the provider:
+To run `Shokunin.Host`'s HTTP endpoints (`POST /v1/entities/{id}/commands`, `GET /v1/commands/{id}`, `GET /v1/entities`, `GET /v1/entities/{id}`, and the Definitions catalog) on disk with no Postgres, Mongo, or Keycloak, select `PersistenceProvider.FileSystem` and configure loopback-only local token authorization (`Security:Mode = "Local"` and a per-launch `Security:LocalToken`):
+
+```csharp
+var selection = new PersistenceSelection(
+    PersistenceProvider.FileSystem,
+    ConnectionString: "./statecharts",
+    DatabaseName: null);
+
+builder.Configuration["Security:Mode"] = "Local";
+builder.Configuration["Security:LocalToken"] = perLaunchToken;
+builder.Configuration["urls"] = "http://127.0.0.1:5055";
+
+HostComposition.ConfigureServices(builder, selection);
+var app = builder.Build();
+await HostComposition.InitializeSchema(app, selection);
+HostComposition.ConfigurePipeline(app);
+app.Run();
+```
+
+Local authorization mode validates `Authorization: Bearer <token>` against `Security:LocalToken` using constant-time comparison, attributes transitions to `Security:LocalActor` (default `user:local`), grants all Shokunin scopes, and refuses to start if any configured or bound address is non-loopback (rejecting `0.0.0.0`, `[::]`, `*`, `+`, `ASPNETCORE_HTTP_PORTS`/`HTTPS_PORTS`, and non-loopback hosts or Kestrel `ListenAnyIP` bindings).
+
+For embedded in-process desktop apps or CLI tools without the HTTP host, call `AddFileSystemPersistence(...)` once on `IServiceCollection` and validate before building the provider:
 
 ```csharp
 using Shokunin.Persistence.Abstractions;
@@ -108,14 +125,16 @@ services.AddFileSystemPersistence(
 services.ValidatePersistenceRegistrations(requireProvider: true);
 ```
 
-If you also use `DefinitionsModule` and `AddDefinitionsFileSystemPersistence("./statecharts/definitions")` to publish and deprecate definitions via `IDefinitionStore`, leave `definitionsDirectory` `null` on `AddFileSystemPersistence` because `DefinitionsModule` registers its own `IDefinitionTextResolver` over `IDefinitionStore`.
+If you also use `DefinitionsModule` and `AddDefinitionsFileSystemPersistence("./statecharts/definitions")` to publish and deprecate definitions via `IDefinitionStore`, leave `definitionsDirectory` `null` on `AddFileSystemPersistence` because `DefinitionsModule` registers its own `IDefinitionTextResolver` over `IDefinitionStore` (`HostComposition` handles this automatically).
 
-**Durability boundary:** Entities, transition logs, and published definitions persist across restarts as pretty-printed camelCase JSON files on disk. WorkflowCore's execution state (in-flight activities, parked `waitFor` subscriptions, and armed escalation timers) runs in memory via WorkflowCore's built-in `MemoryPersistenceProvider`, and `InProcessEntityLock` enforces single-process mutual exclusion — do not run multiple replicas against the same folder.
+**Durability boundary and crash recovery:** Entities, transition logs, command receipts, and published definitions persist across restarts as pretty-printed camelCase JSON files on disk. WorkflowCore's execution state runs in memory via WorkflowCore's built-in `MemoryPersistenceProvider`, and `InProcessEntityLock` enforces single-process mutual exclusion — do not run multiple replicas against the same folder. On startup, `ActivityStartupRecovery` (run by `WorkflowsInitializer.StartAsync`) scans persisted `InProgress` entities and relaunches the activity of any entity sitting in a non-terminal activity state with no live or terminal WorkflowCore instance for its current `Seq` (matching ADR-0014's at-least-once activity launch contract), so killing the host mid-activity and restarting it resumes progress automatically.
 
 On disk, the folders use pretty-printed camelCase JSON for clean Git diffs:
 
 ```text
 statecharts/
+  commands/
+    cmd-1.json                                     # command receipt, fingerprint, claim & terminal status
   definitions/
     order/
       v1.json                                      # exact verbatim definition bytes
@@ -142,4 +161,5 @@ Every production-capable adapter is held to the same shared contract test suites
 - `EntityStoreContractTests` — run by `PostgresEntityStoreTests`, `MongoEntityStoreTests`, and `FileSystemEntityStoreTests`.
 - `EntityQueryContractTests` — run by `PostgresEntityQueryTests`, `MongoEntityQueryTests`, and `FileSystemEntityQueryTests`.
 - `DefinitionStoreContractTests` — run by `PostgresDefinitionStoreTests`, `MongoDefinitionStoreTests`, and `FileSystemDefinitionStoreTests`.
-- `CommandStoreContractTests` and `TriageDecisionStoreContractTests` — run against both Postgres and Mongo in `Shokunin.IntegrationTests`.
+- `CommandStoreContractTests` — run by `PostgresCommandStoreTests`, `MongoCommandStoreTests`, and `FileSystemCommandStoreTests` in `Shokunin.IntegrationTests`.
+- `CommandIntakeTests` and `StatechartWalkTests` — run against Postgres, Mongo, and FileSystem hosts in `Shokunin.IntegrationTests`.

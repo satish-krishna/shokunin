@@ -28,6 +28,8 @@ public abstract class CommandIntakeTests
 {
     protected abstract Task<(HttpClient Client, IServiceProvider Services)> NewHost();
 
+    protected virtual string ExpectedActor => "svc:shokunin-svc";
+
     private static async Task PublishFeatureChartAndStubs(HttpClient client, IServiceProvider services) =>
         await StatechartFixtures.PublishFeatureChartAndStubs(client, services);
 
@@ -316,8 +318,22 @@ public abstract class CommandIntakeTests
 
         var transitions = await client.GetFromJsonAsync<JsonElement>("/v1/entities/CMD-ACTOR/transitions");
         transitions[0].GetProperty("by").GetString().Should().Be(
-            "svc:shokunin-svc", "the real ambient actor wins, and the body cannot claim otherwise");
+            ExpectedActor, "the real ambient actor wins, and the body cannot claim otherwise");
     }
+}
+
+public class FileSystemCommandIntakeTests : CommandIntakeTests, IAsyncLifetime
+{
+    private readonly FileSystemAppFactory _factory = new();
+
+    public Task InitializeAsync() => _factory.InitializeAsync();
+
+    public Task DisposeAsync() => _factory.DisposeAsync();
+
+    protected override string ExpectedActor => "user:local";
+
+    protected override Task<(HttpClient, IServiceProvider)> NewHost() =>
+        Task.FromResult((_factory.CreateAuthenticatedClient(), _factory.Services));
 }
 
 [Collection(KeycloakCollection.Name)]
