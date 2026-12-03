@@ -331,3 +331,15 @@ public class MongoStatechartWalkTests(KeycloakFixture keycloak) : StatechartWalk
         return (client, _factory.Services);
     }
 }
+
+public class FileSystemStatechartWalkTests : StatechartWalkTests, IAsyncLifetime
+{
+    private readonly FileSystemAppFactory _factory = new();
+
+    public Task InitializeAsync() => _factory.InitializeAsync();
+
+    public Task DisposeAsync() => _factory.DisposeAsync();
+
+    protected override Task<(HttpClient, IServiceProvider)> NewHost() =>
+        Task.FromResult((_factory.CreateAuthenticatedClient(), _factory.Services));
+}

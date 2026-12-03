@@ -61,6 +61,16 @@ public static class FileSystemPathGuard
         return candidate;
     }
 
+    /// <summary>Resolves <c>&lt;rootDirectory&gt;/&lt;commandId&gt;.json</c> and proves containment beneath root.</summary>
+    public static string ResolveCommandFile(string rootDirectory, string commandId)
+    {
+        var fullRoot = NormalizeRoot(rootDirectory);
+        ValidateSegment(commandId, nameof(commandId));
+        var candidate = Path.GetFullPath(Path.Combine(fullRoot, $"{commandId}.json"));
+        EnsureContained(fullRoot, candidate, nameof(commandId));
+        return candidate;
+    }
+
     /// <summary>Resolves <c>&lt;rootDirectory&gt;/&lt;definitionId&gt;</c> and proves containment beneath root.</summary>
     public static string ResolveDefinitionDirectory(string rootDirectory, string definitionId)
     {

@@ -24,10 +24,13 @@
          read-order contract, and HostComposition for the branch. -->
     <ProjectReference Include="..\Shokunin.Modules.Definitions.Persistence.Postgres\Shokunin.Modules.Definitions.Persistence.Postgres.csproj" />
     <ProjectReference Include="..\Shokunin.Modules.Definitions.Persistence.Mongo\Shokunin.Modules.Definitions.Persistence.Mongo.csproj" />
+    <ProjectReference Include="..\Shokunin.Modules.Definitions.Persistence.FileSystem\Shokunin.Modules.Definitions.Persistence.FileSystem.csproj" />
     <ProjectReference Include="..\Shokunin.Modules.Entities.Persistence.Postgres\Shokunin.Modules.Entities.Persistence.Postgres.csproj" />
     <ProjectReference Include="..\Shokunin.Modules.Entities.Persistence.Mongo\Shokunin.Modules.Entities.Persistence.Mongo.csproj" />
+    <ProjectReference Include="..\Shokunin.Modules.Entities.Persistence.FileSystem\Shokunin.Modules.Entities.Persistence.FileSystem.csproj" />
     <ProjectReference Include="..\..\..\engine\src\Shokunin.Persistence.Postgres\Shokunin.Persistence.Postgres.csproj" />
     <ProjectReference Include="..\..\..\engine\src\Shokunin.Persistence.Mongo\Shokunin.Persistence.Mongo.csproj" />
+    <ProjectReference Include="..\..\..\engine\src\Shokunin.Persistence.FileSystem\Shokunin.Persistence.FileSystem.csproj" />
     <!-- The lock substrate, one per provider. HostComposition registers exactly one of them
          (AddPostgresLocking / AddMongoLocking), which points BOTH the statechart per-entity lock
          and workflow-core's own host-level lock at the selected store, a deliberate adoption of

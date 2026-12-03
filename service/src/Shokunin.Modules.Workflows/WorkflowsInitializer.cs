@@ -24,6 +24,7 @@ internal sealed class WorkflowsInitializer(
     StepErrorPolicyEnforcer enforcer,
     ILogger<WorkflowsInitializer> logger,
     ActivityLifecycleSubscriber activitySubscriber,
+    ActivityStartupRecovery activityStartupRecovery,
     ActivitySweep activitySweep) : IHostedService
 {
     /// <summary>How stale the durable backstop is allowed to be. The fast path is the subscriber; this
@@ -35,7 +36,7 @@ internal sealed class WorkflowsInitializer(
 
     private bool _started;
 
-    public Task StartAsync(CancellationToken cancellationToken)
+    public async Task StartAsync(CancellationToken cancellationToken)
     {
         // THE STATECHART RUNTIME'S LIFECYCLE LIVES HERE, in an auto-discovered module, while its
         // SERVICES are registered at the composition root by HostComposition.AddStatechartRuntime.
@@ -75,11 +76,13 @@ internal sealed class WorkflowsInitializer(
         // The sweep reconciles anything the best-effort subscriber drops.
         activitySubscriber.Subscribe();
 
+        // Relaunch any InProgress entity whose activity workflow instance was lost across a process
+        // restart (most notably when WorkflowCore runs in memory on the FileSystem provider).
+        await activityStartupRecovery.RecoverOrphanedActivities(cancellationToken);
+
         // Start returns a Task that only completes on cancellation, so it is deliberately not awaited:
         // awaiting it here would never let the host finish starting. StopAsync cancels it.
         _ = activitySweep.Start(SweepInterval, _sweepCancellation.Token);
-
-        return Task.CompletedTask;
     }
 
     public Task StopAsync(CancellationToken cancellationToken)

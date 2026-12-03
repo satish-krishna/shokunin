@@ -11,6 +11,8 @@ using Shokunin.Modules.Definitions.Domain;
 using Shokunin.Modules.Definitions.Persistence.FileSystem;
 using Shokunin.Modules.Definitions.Persistence.Mongo;
 using Shokunin.Modules.Definitions.Persistence.Postgres;
+using Shokunin.Modules.Entities.Domain;
+using Shokunin.Modules.Entities.Persistence.FileSystem;
 using Shokunin.Modules.Entities.Persistence.Mongo;
 using Shokunin.Modules.Entities.Persistence.Postgres;
 using Shokunin.Persistence.Abstractions;
@@ -73,6 +75,7 @@ public sealed class PersistenceProviderValidationTests
             definitionsDirectory: Path.Combine(root, "definitions"),
             pollInterval: TimeSpan.FromMilliseconds(100));
         services.AddDefinitionsFileSystemPersistence(Path.Combine(root, "definitions"));
+        services.AddEntitiesFileSystemPersistence(Path.Combine(root, "commands"));
 
         var factory = new ValidatingPersistenceServiceProviderFactory(
             new DefaultServiceProviderFactory(new ServiceProviderOptions
@@ -86,6 +89,7 @@ public sealed class PersistenceProviderValidationTests
 
         provider.GetRequiredService<IEntityStore>().Should().BeOfType<FileSystemEntityStore>();
         provider.GetRequiredService<IDefinitionStore>().Should().BeOfType<FileSystemDefinitionStore>();
+        provider.GetRequiredService<ICommandStore>().Should().BeOfType<FileSystemCommandStore>();
     }
 
     [Fact]
