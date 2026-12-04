@@ -39,6 +39,7 @@ public class LoaderWhileTests
     private const string WhileJson = """
     {
       "id": "counter", "version": 1,
+      "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
       "inputLanguage": "jmespath",
       "steps": [
         { "id": "loop", "stepType": "while", "while": "count < `3`",
@@ -91,6 +92,7 @@ public class LoaderWhileTests
         const string json = """
         {
           "id": "bad-predicate", "version": 1,
+          "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
           "inputLanguage": "jmespath",
           "steps": [
             { "id": "loop", "stepType": "while", "while": "count",
@@ -133,6 +135,7 @@ public class LoaderWhileTests
         const string json = """
         {
           "id": "bad", "version": 1,
+          "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
           "steps": [
             { "id": "loop", "stepType": "NotWhile", "while": "count < `3`",
               "do": [ { "id": "inc", "stepType": "IncrementCountStep" } ] }
@@ -150,6 +153,7 @@ public class LoaderWhileTests
         const string json = """
         {
           "id": "bad", "version": 1,
+          "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
           "steps": [
             { "id": "loop", "stepType": "while", "while": "",
               "do": [ { "id": "inc", "stepType": "IncrementCountStep" } ] }
@@ -167,6 +171,7 @@ public class LoaderWhileTests
         const string json = """
         {
           "id": "bad", "version": 1,
+          "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
           "steps": [
             { "id": "loop", "stepType": "while", "while": "count < `3`", "do": [] }
           ]
@@ -183,6 +188,7 @@ public class LoaderWhileTests
         const string json = """
         {
           "id": "bad", "version": 1,
+          "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
           "steps": [
             { "id": "loop", "stepType": "while", "while": "count < `3`",
               "do": [ { "id": "inner", "stepType": "while", "while": "true",
@@ -201,6 +207,7 @@ public class LoaderWhileTests
         const string json = """
         {
           "id": "bad", "version": 1,
+          "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
           "steps": [
             { "id": "loop", "stepType": "while", "while": "count < `3`",
               "do": [ { "id": "inc", "stepType": "IncrementCountStep", "next": "done" } ] },
@@ -281,8 +288,10 @@ public sealed class CountDto
     public int Count { get; set; }
 }
 
-public sealed class IncrementCountStep : SchemaStep<CountDto, CountDto>
+public sealed class IncrementCountStep : SchemaStep<CountDto, CountDto>, Shokunin.Workflows.Metadata.IStepMetadata
 {
+    public static Shokunin.Workflows.Metadata.StepMetadata Metadata { get; } = new("IncrementCountStep", "Test step IncrementCountStep.", "Test");
+
     private readonly IItemSink _sink;
     public IncrementCountStep(IItemSink sink) => _sink = sink;
     protected override Task<CountDto> Execute(CountDto input, IStepExecutionContext ctx)
@@ -296,8 +305,10 @@ public sealed class IncrementCountStep : SchemaStep<CountDto, CountDto>
 /// A PLAIN marker step for the while container's `next` continuation -- proves the container
 /// advances past itself once the loop's condition finally evaluates false, rather than dead-ending.
 /// </summary>
-public sealed class AfterLoopStep : SchemaStep<JsonObject, Unit>
+public sealed class AfterLoopStep : SchemaStep<JsonObject, Unit>, Shokunin.Workflows.Metadata.IStepMetadata
 {
+    public static Shokunin.Workflows.Metadata.StepMetadata Metadata { get; } = new("AfterLoopStep", "Test step AfterLoopStep.", "Test");
+
     private readonly IItemSink _sink;
     public AfterLoopStep(IItemSink sink) => _sink = sink;
     protected override Task<Unit> Execute(JsonObject input, IStepExecutionContext ctx)

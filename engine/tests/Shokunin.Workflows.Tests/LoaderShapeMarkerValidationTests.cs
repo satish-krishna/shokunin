@@ -34,6 +34,7 @@ public class LoaderShapeMarkerValidationTests
         const string json = """
         {
           "id": "wf", "version": 1,
+          "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
           "steps": [
             {
               "id": "bad", "stepType": "noop", "delay": "00:00:01",
@@ -52,6 +53,7 @@ public class LoaderShapeMarkerValidationTests
         const string json = """
         {
           "id": "wf", "version": 1,
+          "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
           "steps": [
             {
               "id": "bad", "stepType": "noop", "delay": "00:00:01",
@@ -70,6 +72,7 @@ public class LoaderShapeMarkerValidationTests
         const string json = """
         {
           "id": "wf", "version": 1,
+          "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
           "steps": [
             {
               "id": "bad", "stepType": "noop", "delay": "00:00:01",
@@ -88,6 +91,7 @@ public class LoaderShapeMarkerValidationTests
         const string json = """
         {
           "id": "wf", "version": 1,
+          "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
           "steps": [
             { "id": "bad", "stepType": "noop", "if": "run", "foreach": "$.items" }
           ]
@@ -112,6 +116,7 @@ public class LoaderShapeMarkerValidationTests
         const string json = """
         {
           "id": "wf", "version": 1,
+          "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
           "steps": [
             {
               "id": "loop", "stepType": "foreach", "foreach": "$.items",
@@ -135,6 +140,7 @@ public class LoaderShapeMarkerValidationTests
         const string json = """
         {
           "id": "wf", "version": 1,
+          "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
           "steps": [
             {
               "id": "par", "stepType": "parallel",
@@ -160,6 +166,7 @@ public class LoaderShapeMarkerValidationTests
         const string json = """
         {
           "id": "wf", "version": 1,
+          "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
           "steps": [ { "id": "a", "stepType": "noop" } ]
         }
         """;
@@ -173,6 +180,7 @@ public class LoaderShapeMarkerValidationTests
         const string json = """
         {
           "id": "wf", "version": 1,
+          "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
           "steps": [
             { "id": "r", "stepType": "noop", "recur": { "every": "00:00:01", "until": "$.done" },
               "do": [ { "id": "b", "stepType": "noop" } ] }

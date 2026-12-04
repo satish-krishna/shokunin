@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Shokunin.Modules.Definitions.Domain;
+using Shokunin.Modules.Discovery.Domain;
 using Shokunin.Modules.Entities.Domain;
 using Shokunin.Statecharts.Durable;
 using Shokunin.Workflows.ErrorHandling;
@@ -31,6 +32,7 @@ internal sealed class ShokuninRuntimeHostedService(
     IServiceScopeFactory scopeFactory,
     ShokuninDefinitionLoader workflowLoader,
     IWorkflowDefinitionRegistrar workflowRegistrar,
+    ICodeWorkflowRegistry codeWorkflows,
     ShokuninRuntimeOptions options) : IHostedService
 {
     private const int CatalogPageSize = 200;
@@ -46,6 +48,11 @@ internal sealed class ShokuninRuntimeHostedService(
         RegisterIfAbsent(TransitionWorkflow.Build());
         RegisterIfAbsent(EscalationTimerWorkflow.Build());
         RegisterIfAbsent(EscalationBridgeWorkflow.Build());
+
+        foreach (var codeWorkflow in codeWorkflows.GetAll())
+        {
+            RegisterIfAbsent(codeWorkflow.Definition);
+        }
 
         if (options.LoadCatalogWorkflowsOnStartup)
         {

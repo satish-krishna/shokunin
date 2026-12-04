@@ -63,6 +63,7 @@ public sealed class FileSystemWorkflowDispatchTests : IDisposable
     {
       "id": "validate-order",
       "version": 1,
+      "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
       "steps": [
         {
           "id": "check",
@@ -76,8 +77,10 @@ public sealed class FileSystemWorkflowDispatchTests : IDisposable
     public sealed record ValidateInput(string EntityId);
     public sealed record ValidateOutput(string Event, JsonObject Payload);
 
-    public sealed class MarkValidatedStep : SchemaStep<ValidateInput, ValidateOutput>
+    public sealed class MarkValidatedStep : SchemaStep<ValidateInput, ValidateOutput>, Shokunin.Workflows.Metadata.IStepMetadata
     {
+        public static Shokunin.Workflows.Metadata.StepMetadata Metadata { get; } = new("MarkValidatedStep", "Test step MarkValidatedStep.", "Test");
+
         protected override Task<ValidateOutput> Execute(ValidateInput input, IStepExecutionContext ctx) =>
             Task.FromResult(new ValidateOutput(
                 "processing.succeeded",

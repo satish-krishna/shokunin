@@ -32,6 +32,7 @@ public class LoaderForeachTests
     {
       "id": "notify-each",
       "version": 1,
+      "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
       "steps": [
         {
           "id": "loop",
@@ -218,6 +219,7 @@ public class LoaderForeachTests
     {
       "id": "notify-each-chain",
       "version": 1,
+      "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
       "steps": [
         {
           "id": "loop",
@@ -314,8 +316,10 @@ public class LoaderForeachTests
 /// <see cref="IItemSink"/>/<see cref="ItemDto"/>/<see cref="Unit"/> harness from
 /// <c>SchemaStepItemModeTests</c> rather than redefining it.
 /// </summary>
-public sealed class RecordItemStepA : SchemaStep<ItemDto, Unit>
+public sealed class RecordItemStepA : SchemaStep<ItemDto, Unit>, Shokunin.Workflows.Metadata.IStepMetadata
 {
+    public static Shokunin.Workflows.Metadata.StepMetadata Metadata { get; } = new("RecordItemStepA", "Test step RecordItemStepA.", "Test");
+
     private readonly IItemSink _sink;
     public RecordItemStepA(IItemSink sink) => _sink = sink;
     protected override Task<Unit> Execute(ItemDto input, IStepExecutionContext ctx)
@@ -326,8 +330,10 @@ public sealed class RecordItemStepA : SchemaStep<ItemDto, Unit>
 }
 
 /// <summary>See <see cref="RecordItemStepA"/>.</summary>
-public sealed class RecordItemStepB : SchemaStep<ItemDto, Unit>
+public sealed class RecordItemStepB : SchemaStep<ItemDto, Unit>, Shokunin.Workflows.Metadata.IStepMetadata
 {
+    public static Shokunin.Workflows.Metadata.StepMetadata Metadata { get; } = new("RecordItemStepB", "Test step RecordItemStepB.", "Test");
+
     private readonly IItemSink _sink;
     public RecordItemStepB(IItemSink sink) => _sink = sink;
     protected override Task<Unit> Execute(ItemDto input, IStepExecutionContext ctx)

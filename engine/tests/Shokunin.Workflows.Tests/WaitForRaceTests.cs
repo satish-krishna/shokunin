@@ -94,8 +94,10 @@ public class WaitForRaceTests : IClassFixture<MongoFixture>
     /// <summary>The delay/waitFor steps in the JSON below use the shared "noop" stepType -- <see cref="TimerTestHarness.NoopStep"/>.</summary>
 
     /// <summary>Marks completion at the step's declared <c>outputPath</c> -- mirrors <c>LoaderWaitForTests.MarkDoneStep</c>.</summary>
-    public sealed class MarkDoneStep : SchemaStep<JsonObject, bool>
+    public sealed class MarkDoneStep : SchemaStep<JsonObject, bool>, Shokunin.Workflows.Metadata.IStepMetadata
     {
+        public static Shokunin.Workflows.Metadata.StepMetadata Metadata { get; } = new("MarkDoneStep", "Test step MarkDoneStep.", "Test");
+
         protected override Task<bool> Execute(JsonObject input, IStepExecutionContext ctx) => Task.FromResult(true);
     }
 
@@ -103,6 +105,7 @@ public class WaitForRaceTests : IClassFixture<MongoFixture>
     {
       "id": "waitfor-race",
       "version": 1,
+      "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
       "steps": [
         { "id": "settle", "stepType": "noop", "delay": "00:00:03", "next": "wait" },
         { "id": "wait", "stepType": "noop", "waitFor": { "event": "kata.done", "key": "race-key" }, "outputPath": "$.outcome", "next": "done" },

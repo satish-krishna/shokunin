@@ -66,6 +66,7 @@ public abstract class DurableTransitionTests
     {
       "id": "activity-launch-observer",
       "version": 1,
+      "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
       "steps": [
         { "id": "wait", "stepType": "noop", "waitFor": { "event": "activity.launched", "key": "f1" }, "outputPath": "$.observed" }
       ]
@@ -75,8 +76,10 @@ public abstract class DurableTransitionTests
     /// <summary>Side-effect-free filler leaf for the loader's <c>stepType</c> registry entry -- never
     /// actually runs (the <c>waitFor</c> shape replaces the declared body type entirely), mirrors
     /// <c>WaitForOnPostgresTests.NoopStep</c>/<c>HostReentrancyOnPostgresTests.NoopMarkerStep</c>.</summary>
-    public sealed class NoopMarkerStep : SchemaStep<JsonObject, object>
+    public sealed class NoopMarkerStep : SchemaStep<JsonObject, object>, Shokunin.Workflows.Metadata.IStepMetadata
     {
+        public static Shokunin.Workflows.Metadata.StepMetadata Metadata { get; } = new("NoopMarkerStep", "Test step NoopMarkerStep.", "Test");
+
         protected override Task<object> Execute(JsonObject input, IStepExecutionContext ctx) => Task.FromResult<object>(new object());
     }
 

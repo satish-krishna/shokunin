@@ -1,6 +1,7 @@
 {
   "id": "build-wf",
   "version": 1,
+  "metadata": { "displayName": "build-wf", "description": "Fixture workflow build-wf.", "category": "Test" },
   "inputLanguage": "jmespath",
   "steps": [
     { "id": "emit", "stepType": "emit-outcome", "inputPath": "`{\"event\": \"build.succeeded\"}`" }

@@ -70,6 +70,7 @@ public class IntervalBindingTests
         const string json = """
         {
           "id": "wf-interval-iso-literal", "version": 1,
+          "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
           "steps": [
             { "id": "d", "stepType": "noop", "delay": "PT2H" }
           ]
@@ -92,6 +93,7 @@ public class IntervalBindingTests
         const string json = """
         {
           "id": "wf-interval-iso-negative-literal", "version": 1,
+          "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
           "steps": [
             { "id": "d", "stepType": "noop", "delay": "-PT5M" }
           ]

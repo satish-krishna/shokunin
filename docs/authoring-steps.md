@@ -46,10 +46,11 @@ dotnet add package Shokunin.Workflows
 
 ## Authoring a step
 
-Derive from `SchemaStep<TInput, TOutput>` and register the concrete step class in DI (`services.AddTransient<MyStep>()`) plus in `IStepTypeRegistry`. Both `SchemaStep` and `StepSchemaProvider` share `ShokuninJsonOptions.Default` (global `camelCase` property naming and strict `camelCase` string-only enums, ADR-0035), so DTOs need no `[JsonPropertyName]` or enum-converter attributes:
+Derive from `SchemaStep<TInput, TOutput>`, implement `IStepMetadata` (enforced at compile time by `SK0010` and at host registration), and register the concrete step class in DI plus `IStepTypeRegistry` via `shokunin.AddStep<MyStep>("logical-name")`. Both `SchemaStep` and `StepSchemaProvider` share `ShokuninJsonOptions.Default` (global `camelCase` property naming and strict `camelCase` string-only enums, ADR-0035), so DTOs need no `[JsonPropertyName]` or enum-converter attributes:
 
 ```csharp
 using System.Threading.Tasks;
+using Shokunin.Workflows.Metadata;
 using Shokunin.Workflows.Steps;
 using WorkflowCore.Interface;
 
@@ -59,8 +60,16 @@ public enum FraudDecision { Approve, Reject, Escalate }
 
 public record FraudCheckOutput(FraudDecision Decision, string? Reason);
 
-public sealed class FraudCheckStep : SchemaStep<FraudCheckInput, FraudCheckOutput>
+public sealed class FraudCheckStep : SchemaStep<FraudCheckInput, FraudCheckOutput>, IStepMetadata
 {
+    public static StepMetadata Metadata { get; } = new(
+        DisplayName: "Fraud Check",
+        Description: "Evaluates order risk and returns approve, reject, or escalate.",
+        Category: "Risk",
+        Tags: ["payments", "risk"],
+        Version: "1.0.0",
+        DefaultOutcomePath: "$.decision");
+
     protected override Task<FraudCheckOutput> Execute(FraudCheckInput input, IStepExecutionContext ctx)
     {
         var decision = input.Amount > 10_000m ? FraudDecision.Escalate : FraudDecision.Approve;

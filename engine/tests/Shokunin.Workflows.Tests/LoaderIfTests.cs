@@ -40,6 +40,7 @@ public class LoaderIfTests
     private const string IfJson = """
     {
       "id": "maybe", "version": 1,
+      "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
       "inputLanguage": "jmespath",
       "steps": [
         { "id": "gate", "stepType": "if", "if": "run", "do": [ { "id": "body", "stepType": "RecordIfBodyStep" } ], "next": "done" },
@@ -153,8 +154,10 @@ public class LoaderIfTests
 /// <c>BindsFromItem</c> (contrast the foreach body steps in <c>LoaderForeachTests</c>), so
 /// <c>RecordItemStep</c> (bound from <c>ctx.Item</c>) is the wrong shape for this container.
 /// </summary>
-public sealed class RecordIfBodyStep : SchemaStep<JsonObject, Unit>
+public sealed class RecordIfBodyStep : SchemaStep<JsonObject, Unit>, Shokunin.Workflows.Metadata.IStepMetadata
 {
+    public static Shokunin.Workflows.Metadata.StepMetadata Metadata { get; } = new("RecordIfBodyStep", "Test step RecordIfBodyStep.", "Test");
+
     private readonly IItemSink _sink;
     public RecordIfBodyStep(IItemSink sink) => _sink = sink;
     protected override Task<Unit> Execute(JsonObject input, IStepExecutionContext ctx)
@@ -168,8 +171,10 @@ public sealed class RecordIfBodyStep : SchemaStep<JsonObject, Unit>
 /// A PLAIN marker step for the if container's `next` continuation -- proves the container always
 /// advances past itself (true or false) rather than dead-ending when the predicate is false.
 /// </summary>
-public sealed class AfterIfStep : SchemaStep<JsonObject, Unit>
+public sealed class AfterIfStep : SchemaStep<JsonObject, Unit>, Shokunin.Workflows.Metadata.IStepMetadata
 {
+    public static Shokunin.Workflows.Metadata.StepMetadata Metadata { get; } = new("AfterIfStep", "Test step AfterIfStep.", "Test");
+
     private readonly IItemSink _sink;
     public AfterIfStep(IItemSink sink) => _sink = sink;
     protected override Task<Unit> Execute(JsonObject input, IStepExecutionContext ctx)

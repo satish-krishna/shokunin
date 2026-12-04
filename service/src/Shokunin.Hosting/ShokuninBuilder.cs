@@ -6,6 +6,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Shokunin.Modules.Definitions;
 using Shokunin.Modules.Definitions.Domain;
+using Shokunin.Modules.Discovery;
+using Shokunin.Modules.Discovery.Domain;
 using Shokunin.Modules.Entities;
 using Shokunin.Modules.Workflows;
 using Shokunin.Persistence.Abstractions;
@@ -14,8 +16,10 @@ using Shokunin.Statecharts.Definition;
 using Shokunin.Statecharts.Durable;
 using Shokunin.Workflows.Binding;
 using Shokunin.Workflows.Loading;
+using Shokunin.Workflows.Metadata;
 using Shokunin.Workflows.Steps;
 using WorkflowCore.Interface;
+using WorkflowCore.Models;
 
 namespace Shokunin.Hosting;
 
@@ -24,7 +28,8 @@ namespace Shokunin.Hosting;
 /// </summary>
 public class ShokuninBuilder : IShokuninBuilder
 {
-    private readonly Dictionary<string, Type> _stepTypes = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, StepRegistration> _stepRegistrations = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<CodeWorkflowRegistration> _codeWorkflows = [];
     private readonly List<IModule> _extraModules = [];
 
     public ShokuninBuilder(IServiceCollection services, IConfiguration configuration)
@@ -39,14 +44,29 @@ public class ShokuninBuilder : IShokuninBuilder
 
     public ShokuninRuntimeOptions RuntimeOptions { get; } = new();
 
-    public IShokuninBuilder AddStep<TStep>(string logicalName) where TStep : class, IStepBody =>
-        AddStep(logicalName, typeof(TStep));
+    public IShokuninBuilder AddStep<TStep>(string logicalName)
+        where TStep : class, IStepBody, IStepMetadata =>
+        AddStep(logicalName, typeof(TStep), TStep.Metadata);
 
-    public IShokuninBuilder AddStep(string logicalName, Type stepType)
+    public IShokuninBuilder AddStep<TStep>(string logicalName, StepMetadata metadata)
+        where TStep : class, IStepBody
+    {
+        ArgumentNullException.ThrowIfNull(metadata);
+        return AddStep(logicalName, typeof(TStep), metadata);
+    }
+
+    public IShokuninBuilder AddStep(string logicalName, Type stepType, StepMetadata? metadata = null)
     {
         if (string.IsNullOrWhiteSpace(logicalName))
         {
             throw new ArgumentException("Step logical name is required.", nameof(logicalName));
+        }
+
+        if (BuiltInStepShapeCatalog.Default.IsReservedShapeKey(logicalName))
+        {
+            throw new ArgumentException(
+                $"Step logical name '{logicalName}' collides with a reserved built-in workflow step shape.",
+                nameof(logicalName));
         }
 
         ArgumentNullException.ThrowIfNull(stepType);
@@ -57,8 +77,32 @@ public class ShokuninBuilder : IShokuninBuilder
                 nameof(stepType));
         }
 
-        _stepTypes[logicalName] = stepType;
+        var resolvedMetadata = metadata ?? StepMetadataResolver.ResolveRequired(stepType, logicalName);
+        StepMetadataValidator.Validate(resolvedMetadata, logicalName);
+
+        _stepRegistrations[logicalName] = new StepRegistration(
+            logicalName,
+            stepType,
+            resolvedMetadata,
+            StepMetadataResolver.IsSchemaStepType(stepType));
         Services.TryAddTransient(stepType);
+        return this;
+    }
+
+    public IShokuninBuilder AddWorkflow(
+        WorkflowDefinition definition,
+        WorkflowMetadata metadata,
+        string? inputLanguage = null,
+        IReadOnlyList<string>? referencedStepTypes = null)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+        if (string.IsNullOrWhiteSpace(definition.Id))
+        {
+            throw new ArgumentException("Workflow definition id is required.", nameof(definition));
+        }
+
+        WorkflowMetadataValidator.Validate(metadata, definition.Id);
+        _codeWorkflows.Add(new CodeWorkflowRegistration(definition, metadata, inputLanguage, referencedStepTypes));
         return this;
     }
 
@@ -111,15 +155,17 @@ public class ShokuninBuilder : IShokuninBuilder
     {
         Services.AddSingleton(RuntimeOptions);
 
-        // Register the accumulated step registry BEFORE WorkflowsModule so WorkflowsModule's
-        // TryAddSingleton fallback yields to the host's configured step map.
-        Services.TryAddSingleton<IStepTypeRegistry>(new StepTypeRegistry(_stepTypes));
+        // Register the accumulated step registry and code workflows BEFORE module registration so
+        // TryAddSingleton fallbacks yield to the host's configured maps.
+        Services.TryAddSingleton<IStepTypeRegistry>(new StepTypeRegistry(_stepRegistrations.Values));
+        Services.TryAddSingleton<ICodeWorkflowRegistry>(new CodeWorkflowRegistry(_codeWorkflows));
 
         // Explicit built-in module registrations (zero DependencyContext.Default reflection, safe
         // under PublishSingleFile=true).
         new WorkflowsModule().Register(Services, Configuration);
         new DefinitionsModule().Register(Services, Configuration);
         new EntitiesModule().Register(Services, Configuration);
+        new DiscoveryModule().Register(Services, Configuration);
 
         foreach (var module in _extraModules)
         {

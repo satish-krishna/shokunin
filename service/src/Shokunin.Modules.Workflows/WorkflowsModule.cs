@@ -7,15 +7,17 @@ using Shokunin.SharedKernel;
 using Shokunin.Workflows.Binding;
 using Shokunin.Workflows.ErrorHandling;
 using Shokunin.Workflows.Loading;
+using Shokunin.Workflows.Metadata;
 using Shokunin.Workflows.Schemas;
 
 namespace Shokunin.Modules.Workflows;
 
 /// <summary>
 /// Registers the core workflow engine services (loader, binders, schema provider, step error policy
-/// store/enforcer, and a fallback empty <see cref="IStepTypeRegistry"/> if the host did not register
-/// custom steps). Host startup and shutdown lifecycle (starting <c>IWorkflowHost</c>, loading
-/// catalog workflows, and wiring the statechart activity spine) are owned by <c>Shokunin.Hosting</c>.
+/// store/enforcer, built-in step shape catalog, and a fallback empty <see cref="IStepTypeRegistry"/>
+/// if the host did not register custom steps). Host startup and shutdown lifecycle (starting
+/// <c>IWorkflowHost</c>, loading catalog workflows, and wiring the statechart activity spine) are
+/// owned by <c>Shokunin.Hosting</c>.
 /// </summary>
 public sealed class WorkflowsModule : IModule
 {
@@ -29,7 +31,8 @@ public sealed class WorkflowsModule : IModule
         services.TryAddSingleton<IBinderRegistry>(new BinderRegistry());
         services.TryAddSingleton<IStepSchemaProvider>(new StepSchemaProvider());
         services.TryAddSingleton<IStepErrorPolicyStore>(new StepErrorPolicyStore());
-        services.TryAddSingleton<IStepTypeRegistry>(new StepTypeRegistry(new Dictionary<string, Type>()));
+        services.TryAddSingleton<IBuiltInStepShapeCatalog>(BuiltInStepShapeCatalog.Default);
+        services.TryAddSingleton<IStepTypeRegistry>(new StepTypeRegistry(Array.Empty<StepRegistration>()));
         services.TryAddSingleton<ShokuninDefinitionLoader>();       // DI-resolved: writes/reads share one store instance
         services.TryAddSingleton<StepErrorPolicyEnforcer>();
     }

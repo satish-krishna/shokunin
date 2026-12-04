@@ -10,6 +10,10 @@ import {
 import type * as Schemas from "./shokuninSchemas";
 import type {
   ShokuninModulesDefinitionsTransportListDefinitionsEndpointQueryParams,
+  ShokuninModulesDiscoveryTransportGetDiscoveryCapabilitiesEndpointQueryParams,
+  ShokuninModulesDiscoveryTransportGetDiscoveryWorkflowEndpointQueryParams,
+  ShokuninModulesDiscoveryTransportListDiscoveryStepsEndpointQueryParams,
+  ShokuninModulesDiscoveryTransportListDiscoveryWorkflowsEndpointQueryParams,
   ShokuninModulesEntitiesTransportListEntitiesEndpointQueryParams,
 } from "./shokuninComponents";
 
@@ -18,6 +22,18 @@ export type ListDefinitionsQuery =
 
 export type ListEntitiesQuery =
   ShokuninModulesEntitiesTransportListEntitiesEndpointQueryParams;
+
+export type ListDiscoveryStepsQuery =
+  ShokuninModulesDiscoveryTransportListDiscoveryStepsEndpointQueryParams;
+
+export type ListDiscoveryWorkflowsQuery =
+  ShokuninModulesDiscoveryTransportListDiscoveryWorkflowsEndpointQueryParams;
+
+export type GetDiscoveryWorkflowQuery =
+  ShokuninModulesDiscoveryTransportGetDiscoveryWorkflowEndpointQueryParams;
+
+export type GetDiscoveryCapabilitiesQuery =
+  ShokuninModulesDiscoveryTransportGetDiscoveryCapabilitiesEndpointQueryParams;
 
 export interface ShokuninClient {
   listDefinitions(
@@ -46,6 +62,32 @@ export interface ShokuninClient {
     version: number,
     signal?: AbortSignal,
   ): Promise<Schemas.ShokuninModulesDefinitionsTransportDeprecateDefinitionResponse>;
+
+  listDiscoverySteps(
+    query?: ListDiscoveryStepsQuery,
+    signal?: AbortSignal,
+  ): Promise<Schemas.ShokuninModulesDiscoveryTransportListDiscoveryStepsResponse>;
+
+  getDiscoveryStep(
+    logicalName: string,
+    signal?: AbortSignal,
+  ): Promise<Schemas.ShokuninModulesDiscoveryTransportDiscoveryStepResponse>;
+
+  listDiscoveryWorkflows(
+    query?: ListDiscoveryWorkflowsQuery,
+    signal?: AbortSignal,
+  ): Promise<Schemas.ShokuninModulesDiscoveryTransportListDiscoveryWorkflowsResponse>;
+
+  getDiscoveryWorkflow(
+    id: string,
+    query?: GetDiscoveryWorkflowQuery,
+    signal?: AbortSignal,
+  ): Promise<Schemas.ShokuninModulesDiscoveryTransportDiscoveryWorkflowDetailResponse>;
+
+  getDiscoveryCapabilities(
+    query?: GetDiscoveryCapabilitiesQuery,
+    signal?: AbortSignal,
+  ): Promise<Schemas.ShokuninModulesDiscoveryTransportDiscoveryCapabilitiesResponse>;
 
   createEntity(
     body: Schemas.ShokuninModulesEntitiesTransportCreateEntityRequest,
@@ -175,6 +217,87 @@ export function createShokuninClient(
         url: "/v1/definitions/{id}/versions/{version}",
         method: "delete",
         pathParams: { id, version },
+        signal,
+        clientConfig,
+      }),
+
+    listDiscoverySteps: (queryParams, signal) =>
+      shokuninFetch<
+        Schemas.ShokuninModulesDiscoveryTransportListDiscoveryStepsResponse,
+        ErrorWrapper<undefined>,
+        undefined,
+        {},
+        ListDiscoveryStepsQuery,
+        {}
+      >({
+        url: "/v1/discovery/steps",
+        method: "get",
+        queryParams,
+        signal,
+        clientConfig,
+      }),
+
+    getDiscoveryStep: (logicalName, signal) =>
+      shokuninFetch<
+        Schemas.ShokuninModulesDiscoveryTransportDiscoveryStepResponse,
+        ErrorWrapper<undefined>,
+        undefined,
+        {},
+        {},
+        { logicalName: string }
+      >({
+        url: "/v1/discovery/steps/{logicalName}",
+        method: "get",
+        pathParams: { logicalName },
+        signal,
+        clientConfig,
+      }),
+
+    listDiscoveryWorkflows: (queryParams, signal) =>
+      shokuninFetch<
+        Schemas.ShokuninModulesDiscoveryTransportListDiscoveryWorkflowsResponse,
+        ErrorWrapper<undefined>,
+        undefined,
+        {},
+        ListDiscoveryWorkflowsQuery,
+        {}
+      >({
+        url: "/v1/discovery/workflows",
+        method: "get",
+        queryParams,
+        signal,
+        clientConfig,
+      }),
+
+    getDiscoveryWorkflow: (id, queryParams, signal) =>
+      shokuninFetch<
+        Schemas.ShokuninModulesDiscoveryTransportDiscoveryWorkflowDetailResponse,
+        ErrorWrapper<undefined>,
+        undefined,
+        {},
+        GetDiscoveryWorkflowQuery,
+        { id: string }
+      >({
+        url: "/v1/discovery/workflows/{id}",
+        method: "get",
+        pathParams: { id },
+        queryParams,
+        signal,
+        clientConfig,
+      }),
+
+    getDiscoveryCapabilities: (queryParams, signal) =>
+      shokuninFetch<
+        Schemas.ShokuninModulesDiscoveryTransportDiscoveryCapabilitiesResponse,
+        ErrorWrapper<undefined>,
+        undefined,
+        {},
+        GetDiscoveryCapabilitiesQuery,
+        {}
+      >({
+        url: "/v1/discovery/capabilities",
+        method: "get",
+        queryParams,
         signal,
         clientConfig,
       }),

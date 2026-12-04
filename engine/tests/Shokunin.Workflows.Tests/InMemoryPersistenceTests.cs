@@ -35,8 +35,10 @@ public class InMemoryPersistenceTests
     public record SumOut(int Sum);
 
     /// <summary>Resolved by the JSON's <c>"stepType": "compute-sum"</c>.</summary>
-    public class ComputeSumStep : SchemaStep<SeedIn, SumOut>
+    public class ComputeSumStep : SchemaStep<SeedIn, SumOut>, Shokunin.Workflows.Metadata.IStepMetadata
     {
+        public static Shokunin.Workflows.Metadata.StepMetadata Metadata { get; } = new("ComputeSumStep", "Test step ComputeSumStep.", "Test");
+
         protected override Task<SumOut> Execute(SeedIn input, IStepExecutionContext ctx)
         {
             return Task.FromResult(new SumOut(input.Value * 2));
@@ -48,8 +50,10 @@ public class InMemoryPersistenceTests
     public record DoubledOut(bool Ok, int Sum);
 
     /// <summary>Resolved by the JSON's <c>"stepType": "double-sum"</c>.</summary>
-    public class DoubleSumStep : SchemaStep<SumIn, DoubledOut>
+    public class DoubleSumStep : SchemaStep<SumIn, DoubledOut>, Shokunin.Workflows.Metadata.IStepMetadata
     {
+        public static Shokunin.Workflows.Metadata.StepMetadata Metadata { get; } = new("DoubleSumStep", "Test step DoubleSumStep.", "Test");
+
         protected override Task<DoubledOut> Execute(SumIn input, IStepExecutionContext ctx)
         {
             return Task.FromResult(new DoubledOut(true, input.Sum));
@@ -106,6 +110,7 @@ public class InMemoryPersistenceTests
         {
           "id": "in-memory-linear",
           "version": 1,
+          "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
           "steps": [
             { "id": "step-a", "stepType": "compute-sum", "inputPath": "$.seed", "outputPath": "$.a", "next": "step-b" },
             { "id": "step-b", "stepType": "double-sum", "inputPath": "$.a", "outputPath": "$.b" }

@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Hosting;
 using Shokunin.Modules.Definitions.Transport;
+using Shokunin.Modules.Discovery.Transport;
 using Shokunin.Modules.Entities.Transport;
 using Shokunin.Modules.Workflows.Transport;
 
@@ -143,6 +144,7 @@ public static class ShokuninWebHost
     public static IReadOnlyList<Assembly> DefaultEndpointAssemblies { get; } =
     [
         DefinitionsHttpEndpoints.Assembly,
+        DiscoveryHttpEndpoints.Assembly,
         EntitiesHttpEndpoints.Assembly,
         WorkflowsHttpEndpoints.Assembly,
     ];

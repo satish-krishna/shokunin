@@ -22,8 +22,10 @@ namespace Shokunin.Workflows.Tests;
 /// (and is even parameterless-Activator-constructible with none at all, per
 /// <c>StepValidation.ValidateStepConstructible</c>).
 /// </summary>
-public sealed class NoopStep : SchemaStep<JsonObject, Unit>
+public sealed class NoopStep : SchemaStep<JsonObject, Unit>, Shokunin.Workflows.Metadata.IStepMetadata
 {
+    public static Shokunin.Workflows.Metadata.StepMetadata Metadata { get; } = new("NoopStep", "Test step NoopStep.", "Test");
+
     protected override Task<Unit> Execute(JsonObject input, IStepExecutionContext ctx) => Task.FromResult(Unit.Value);
 }
 

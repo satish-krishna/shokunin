@@ -95,8 +95,10 @@ public class OutcomeValueNormalizationTests : IClassFixture<MongoFixture>
 
     /// <summary>Resolved by <c>"stepType": "pass-through"</c>. Every test workflow's branch point --
     /// does nothing to the data, so <c>outcomeFrom</c> always evaluates against the untouched seed.</summary>
-    public class PassThroughStep : SchemaStep<Ignored, Ignored>
+    public class PassThroughStep : SchemaStep<Ignored, Ignored>, Shokunin.Workflows.Metadata.IStepMetadata
     {
+        public static Shokunin.Workflows.Metadata.StepMetadata Metadata { get; } = new("PassThroughStep", "Test step PassThroughStep.", "Test");
+
         protected override Task<Ignored> Execute(Ignored input, IStepExecutionContext ctx)
         {
             return Task.FromResult(new Ignored());
@@ -104,8 +106,10 @@ public class OutcomeValueNormalizationTests : IClassFixture<MongoFixture>
     }
 
     /// <summary>Resolved by <c>"stepType": "mark-a"</c>. Writes the distinct marker <c>"a"</c>.</summary>
-    public class MarkAStep : SchemaStep<Ignored, MarkerOut>
+    public class MarkAStep : SchemaStep<Ignored, MarkerOut>, Shokunin.Workflows.Metadata.IStepMetadata
     {
+        public static Shokunin.Workflows.Metadata.StepMetadata Metadata { get; } = new("MarkAStep", "Test step MarkAStep.", "Test");
+
         protected override Task<MarkerOut> Execute(Ignored input, IStepExecutionContext ctx)
         {
             return Task.FromResult(new MarkerOut("a"));
@@ -113,8 +117,10 @@ public class OutcomeValueNormalizationTests : IClassFixture<MongoFixture>
     }
 
     /// <summary>Resolved by <c>"stepType": "mark-b"</c>. Writes the distinct marker <c>"b"</c>.</summary>
-    public class MarkBStep : SchemaStep<Ignored, MarkerOut>
+    public class MarkBStep : SchemaStep<Ignored, MarkerOut>, Shokunin.Workflows.Metadata.IStepMetadata
     {
+        public static Shokunin.Workflows.Metadata.StepMetadata Metadata { get; } = new("MarkBStep", "Test step MarkBStep.", "Test");
+
         protected override Task<MarkerOut> Execute(Ignored input, IStepExecutionContext ctx)
         {
             return Task.FromResult(new MarkerOut("b"));
@@ -138,6 +144,7 @@ public class OutcomeValueNormalizationTests : IClassFixture<MongoFixture>
     {
       "id": "outcome-normalize-string-jmespath",
       "version": 1,
+      "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
       "inputLanguage": "jmespath",
       "steps": [
         {
@@ -216,6 +223,7 @@ public class OutcomeValueNormalizationTests : IClassFixture<MongoFixture>
     {
       "id": "outcome-normalize-numeric-jmespath",
       "version": 1,
+      "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
       "inputLanguage": "jmespath",
       "steps": [
         {
@@ -293,6 +301,7 @@ public class OutcomeValueNormalizationTests : IClassFixture<MongoFixture>
     {
       "id": "outcome-normalize-bool-jmespath",
       "version": 1,
+      "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
       "inputLanguage": "jmespath",
       "steps": [
         {

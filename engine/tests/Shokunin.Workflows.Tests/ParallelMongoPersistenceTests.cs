@@ -104,8 +104,10 @@ public class ParallelMongoPersistenceTests : IClassFixture<MongoFixture>
     // never reach Data -- see ParallelStrategy / LoaderParallelTests' MarkStep remarks).
     // ------------------------------------------------------------------------------------------
 
-    public sealed class MarkBranchAStep : SchemaStep<JsonObject, Unit>
+    public sealed class MarkBranchAStep : SchemaStep<JsonObject, Unit>, Shokunin.Workflows.Metadata.IStepMetadata
     {
+        public static Shokunin.Workflows.Metadata.StepMetadata Metadata { get; } = new("MarkBranchAStep", "Test step MarkBranchAStep.", "Test");
+
         protected override Task<Unit> Execute(JsonObject input, IStepExecutionContext ctx)
         {
             ((JsonObject)ctx.Workflow.Data)["branchA"] = true;
@@ -113,8 +115,10 @@ public class ParallelMongoPersistenceTests : IClassFixture<MongoFixture>
         }
     }
 
-    public sealed class MarkBranchBStep : SchemaStep<JsonObject, Unit>
+    public sealed class MarkBranchBStep : SchemaStep<JsonObject, Unit>, Shokunin.Workflows.Metadata.IStepMetadata
     {
+        public static Shokunin.Workflows.Metadata.StepMetadata Metadata { get; } = new("MarkBranchBStep", "Test step MarkBranchBStep.", "Test");
+
         protected override Task<Unit> Execute(JsonObject input, IStepExecutionContext ctx)
         {
             ((JsonObject)ctx.Workflow.Data)["branchB"] = true;
@@ -122,8 +126,10 @@ public class ParallelMongoPersistenceTests : IClassFixture<MongoFixture>
         }
     }
 
-    public sealed class MarkJoinedStep : SchemaStep<JsonObject, Unit>
+    public sealed class MarkJoinedStep : SchemaStep<JsonObject, Unit>, Shokunin.Workflows.Metadata.IStepMetadata
     {
+        public static Shokunin.Workflows.Metadata.StepMetadata Metadata { get; } = new("MarkJoinedStep", "Test step MarkJoinedStep.", "Test");
+
         protected override Task<Unit> Execute(JsonObject input, IStepExecutionContext ctx)
         {
             ((JsonObject)ctx.Workflow.Data)["joined"] = true;
@@ -146,6 +152,7 @@ public class ParallelMongoPersistenceTests : IClassFixture<MongoFixture>
         {
           "id": "mongo-parallel-fanout",
           "version": 1,
+          "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
           "steps": [
             { "id": "par", "stepType": "parallel", "branches": [
                 [ { "id": "b1", "stepType": "MarkBranchA" } ],

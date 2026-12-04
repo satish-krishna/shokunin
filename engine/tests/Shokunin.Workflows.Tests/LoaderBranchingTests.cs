@@ -95,8 +95,10 @@ public class LoaderBranchingTests : IClassFixture<MongoFixture>
     /// straight through to its output DTO -- <c>outcomeFrom</c> then reads it back from the
     /// POST-output data (outcomeFrom is evaluated after the step writes its output).
     /// </summary>
-    public class DecideBranchStep : SchemaStep<SeedChoice, DecisionOut>
+    public class DecideBranchStep : SchemaStep<SeedChoice, DecisionOut>, Shokunin.Workflows.Metadata.IStepMetadata
     {
+        public static Shokunin.Workflows.Metadata.StepMetadata Metadata { get; } = new("DecideBranchStep", "Test step DecideBranchStep.", "Test");
+
         protected override Task<DecisionOut> Execute(SeedChoice input, IStepExecutionContext ctx)
         {
             return Task.FromResult(new DecisionOut(input.Choice));
@@ -109,8 +111,10 @@ public class LoaderBranchingTests : IClassFixture<MongoFixture>
     public record MarkerOut(string Marker);
 
     /// <summary>Resolved by <c>"stepType": "mark-ship"</c>. Writes the distinct marker <c>"ship"</c>.</summary>
-    public class MarkShipStep : SchemaStep<Ignored, MarkerOut>
+    public class MarkShipStep : SchemaStep<Ignored, MarkerOut>, Shokunin.Workflows.Metadata.IStepMetadata
     {
+        public static Shokunin.Workflows.Metadata.StepMetadata Metadata { get; } = new("MarkShipStep", "Test step MarkShipStep.", "Test");
+
         protected override Task<MarkerOut> Execute(Ignored input, IStepExecutionContext ctx)
         {
             return Task.FromResult(new MarkerOut("ship"));
@@ -118,8 +122,10 @@ public class LoaderBranchingTests : IClassFixture<MongoFixture>
     }
 
     /// <summary>Resolved by <c>"stepType": "mark-cancel"</c>. Writes the distinct marker <c>"cancel"</c>.</summary>
-    public class MarkCancelStep : SchemaStep<Ignored, MarkerOut>
+    public class MarkCancelStep : SchemaStep<Ignored, MarkerOut>, Shokunin.Workflows.Metadata.IStepMetadata
     {
+        public static Shokunin.Workflows.Metadata.StepMetadata Metadata { get; } = new("MarkCancelStep", "Test step MarkCancelStep.", "Test");
+
         protected override Task<MarkerOut> Execute(Ignored input, IStepExecutionContext ctx)
         {
             return Task.FromResult(new MarkerOut("cancel"));
@@ -130,8 +136,10 @@ public class LoaderBranchingTests : IClassFixture<MongoFixture>
     /// Resolved by <c>"stepType": "mark-manual-review"</c>. Writes the distinct marker
     /// <c>"manual-review"</c> -- the <c>default</c> fallback target for an unmatched outcome value.
     /// </summary>
-    public class MarkManualReviewStep : SchemaStep<Ignored, MarkerOut>
+    public class MarkManualReviewStep : SchemaStep<Ignored, MarkerOut>, Shokunin.Workflows.Metadata.IStepMetadata
     {
+        public static Shokunin.Workflows.Metadata.StepMetadata Metadata { get; } = new("MarkManualReviewStep", "Test step MarkManualReviewStep.", "Test");
+
         protected override Task<MarkerOut> Execute(Ignored input, IStepExecutionContext ctx)
         {
             return Task.FromResult(new MarkerOut("manual-review"));
@@ -142,6 +150,7 @@ public class LoaderBranchingTests : IClassFixture<MongoFixture>
     {
       "id": "loader-branching-decision",
       "version": 1,
+      "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
       "steps": [
         {
           "id": "decide",
@@ -277,6 +286,7 @@ public class LoaderBranchingTests : IClassFixture<MongoFixture>
     {
       "id": "loader-branching-decision-jmespath",
       "version": 1,
+      "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
       "inputLanguage": "jmespath",
       "steps": [
         {

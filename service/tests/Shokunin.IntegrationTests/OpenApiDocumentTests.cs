@@ -139,4 +139,37 @@ public class OpenApiDocumentTests(KeycloakFixture keycloak) : IAsyncLifetime
         var declared = await DeclaredSuccessStatuses(client, "/v1/definitions", "post");
         declared.Should().Contain(((int)response.StatusCode).ToString());
     }
+
+    [Fact]
+    public async Task Discovery_endpoints_are_documented_with_object_schemas_rather_than_void_JsonElement()
+    {
+        var response = await _client.GetAsync("/openapi/v1.json");
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var body = await response.Content.ReadAsStringAsync();
+
+        using var document = JsonDocument.Parse(body);
+        var paths = document.RootElement.GetProperty("paths");
+        foreach (var expectedPath in new[]
+        {
+            "/v1/discovery/steps",
+            "/v1/discovery/steps/{logicalName}",
+            "/v1/discovery/workflows",
+            "/v1/discovery/workflows/{id}",
+            "/v1/discovery/capabilities",
+        })
+        {
+            paths.TryGetProperty(expectedPath, out _).Should().BeTrue($"OpenAPI should document {expectedPath}");
+        }
+
+        // Verify DiscoveryStepResponse schema fields use object-typed dictionaries rather than empty JsonElement schemas.
+        var stepSchema = document.RootElement
+            .GetProperty("components")
+            .GetProperty("schemas")
+            .GetProperty("ShokuninModulesDiscoveryTransportDiscoveryStepResponse")
+            .GetProperty("properties");
+
+        stepSchema.GetProperty("inputSchema").ToString().Should().NotContain("SystemTextJsonJsonElement");
+        stepSchema.GetProperty("outputSchema").ToString().Should().NotContain("SystemTextJsonJsonElement");
+        stepSchema.GetProperty("configSchema").ToString().Should().NotContain("SystemTextJsonJsonElement");
+    }
 }

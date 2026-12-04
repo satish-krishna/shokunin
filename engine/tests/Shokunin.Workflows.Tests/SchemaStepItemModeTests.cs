@@ -90,8 +90,10 @@ public sealed class ItemDto { public string Name { get; set; } = ""; }
 
 public sealed record Unit { public static readonly Unit Value = new(); }
 
-public sealed class RecordItemStep : SchemaStep<ItemDto, Unit>
+public sealed class RecordItemStep : SchemaStep<ItemDto, Unit>, Shokunin.Workflows.Metadata.IStepMetadata
 {
+    public static Shokunin.Workflows.Metadata.StepMetadata Metadata { get; } = new("RecordItemStep", "Test step RecordItemStep.", "Test");
+
     private readonly IItemSink _sink;
     public RecordItemStep(IItemSink sink) => _sink = sink;
     protected override Task<Unit> Execute(ItemDto input, IStepExecutionContext ctx)

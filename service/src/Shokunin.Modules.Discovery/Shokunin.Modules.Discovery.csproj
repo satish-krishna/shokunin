@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <Description>Headless discovery domain module for Shokunin: introspects registered workflow steps, built-in shapes, schemas, expression languages, statechart conventions, and discoverable workflows with zero ASP.NET Core dependency.</Description>
+    <PackageTags>shokunin;discovery;workflows;statecharts;metadata;headless</PackageTags>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Shokunin.SharedKernel\Shokunin.SharedKernel.csproj" />
+    <ProjectReference Include="..\Shokunin.Modules.Definitions.Contracts\Shokunin.Modules.Definitions.Contracts.csproj" />
+    <ProjectReference Include="..\..\..\engine\src\Shokunin.Workflows\Shokunin.Workflows.csproj" />
+    <ProjectReference Include="..\..\..\engine\src\Shokunin.Statecharts\Shokunin.Statecharts.csproj" />
+  </ItemGroup>
+</Project>

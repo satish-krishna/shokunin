@@ -115,8 +115,10 @@ public class DiConstructedStepTests : IClassFixture<MongoFixture>
 
     /// <summary>Resolved by the JSON's <c>"stepType": "probed-step"</c>. No parameterless
     /// constructor -- see this class's remarks.</summary>
-    public class ProbedStep : SchemaStep<ProbeIn, ProbeOut>
+    public class ProbedStep : SchemaStep<ProbeIn, ProbeOut>, Shokunin.Workflows.Metadata.IStepMetadata
     {
+        public static Shokunin.Workflows.Metadata.StepMetadata Metadata { get; } = new("ProbedStep", "Test step ProbedStep.", "Test");
+
         private readonly IExecutionProbe _probe;
 
         public ProbedStep(IExecutionProbe probe)
@@ -147,8 +149,10 @@ public class DiConstructedStepTests : IClassFixture<MongoFixture>
 
     public record ParameterlessOut(int Value);
 
-    public class ParameterlessStep : SchemaStep<ParameterlessIn, ParameterlessOut>
+    public class ParameterlessStep : SchemaStep<ParameterlessIn, ParameterlessOut>, Shokunin.Workflows.Metadata.IStepMetadata
     {
+        public static Shokunin.Workflows.Metadata.StepMetadata Metadata { get; } = new("ParameterlessStep", "Test step ParameterlessStep.", "Test");
+
         protected override Task<ParameterlessOut> Execute(ParameterlessIn input, IStepExecutionContext ctx)
         {
             return Task.FromResult(new ParameterlessOut(input.Value));
@@ -162,6 +166,7 @@ public class DiConstructedStepTests : IClassFixture<MongoFixture>
         {
           "id": "di-constructed-step-unregistered",
           "version": 1,
+          "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
           "steps": [
             { "id": "step-a", "stepType": "probed-step", "inputPath": "$.seed", "outputPath": "$.result" }
           ]
@@ -196,6 +201,7 @@ public class DiConstructedStepTests : IClassFixture<MongoFixture>
         {
           "id": "parameterless-step-unregistered",
           "version": 1,
+          "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
           "steps": [
             { "id": "step-a", "stepType": "parameterless-step", "inputPath": "$.seed", "outputPath": "$.result" }
           ]
@@ -227,6 +233,7 @@ public class DiConstructedStepTests : IClassFixture<MongoFixture>
         {
           "id": "di-constructed-step",
           "version": 1,
+          "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
           "steps": [
             { "id": "step-a", "stepType": "probed-step", "inputPath": "$.seed", "outputPath": "$.result" }
           ]

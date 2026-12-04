@@ -13,6 +13,7 @@
     <ProjectReference Include="..\Shokunin.SharedKernel\Shokunin.SharedKernel.csproj" />
     <ProjectReference Include="..\Shokunin.Web\Shokunin.Web.csproj" />
     <ProjectReference Include="..\Shokunin.Modules.Definitions.Http\Shokunin.Modules.Definitions.Http.csproj" />
+    <ProjectReference Include="..\Shokunin.Modules.Discovery.Http\Shokunin.Modules.Discovery.Http.csproj" />
     <ProjectReference Include="..\Shokunin.Modules.Entities.Http\Shokunin.Modules.Entities.Http.csproj" />
     <ProjectReference Include="..\Shokunin.Modules.Workflows.Http\Shokunin.Modules.Workflows.Http.csproj" />
   </ItemGroup>

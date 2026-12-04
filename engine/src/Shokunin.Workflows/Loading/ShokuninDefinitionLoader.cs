@@ -253,6 +253,8 @@ public class ShokuninDefinitionLoader
             throw new InvalidOperationException("Workflow definition 'id' must not be empty or whitespace.");
         }
 
+        Metadata.WorkflowMetadataValidator.Validate(parsed.Metadata, parsed.Id);
+
         if (parsed.Steps.Count == 0)
         {
             throw new InvalidOperationException($"Workflow '{parsed.Id}' declares no steps.");

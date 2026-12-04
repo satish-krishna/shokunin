@@ -1,6 +1,7 @@
 {
   "id": "style-wf",
   "version": 1,
+  "metadata": { "displayName": "style-wf", "description": "Fixture workflow style-wf.", "category": "Test" },
   "inputLanguage": "jmespath",
   "steps": [
     { "id": "emit", "stepType": "emit-outcome", "inputPath": "`{\"event\": \"styled\"}`" }

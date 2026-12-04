@@ -212,6 +212,184 @@ export const shokuninModulesDefinitionsTransportGetDefinitionVersionEndpoint = (
     signal,
   });
 
+export type ShokuninModulesDiscoveryTransportGetDiscoveryCapabilitiesEndpointQueryParams =
+  {
+    /**
+     * Optional filter: omit for full capabilities, or pass "expressionLanguages" or "statechart".
+     */
+    section?: string | null;
+  };
+
+export type ShokuninModulesDiscoveryTransportGetDiscoveryCapabilitiesEndpointError =
+  Fetcher.ErrorWrapper<undefined>;
+
+export type ShokuninModulesDiscoveryTransportGetDiscoveryCapabilitiesEndpointVariables =
+  {
+    queryParams?: ShokuninModulesDiscoveryTransportGetDiscoveryCapabilitiesEndpointQueryParams;
+  };
+
+export const shokuninModulesDiscoveryTransportGetDiscoveryCapabilitiesEndpoint =
+  (
+    variables: ShokuninModulesDiscoveryTransportGetDiscoveryCapabilitiesEndpointVariables,
+    signal?: AbortSignal,
+  ) =>
+    shokuninFetch<
+      Schemas.ShokuninModulesDiscoveryTransportDiscoveryCapabilitiesResponse,
+      ShokuninModulesDiscoveryTransportGetDiscoveryCapabilitiesEndpointError,
+      undefined,
+      {},
+      ShokuninModulesDiscoveryTransportGetDiscoveryCapabilitiesEndpointQueryParams,
+      {}
+    >({
+      url: "/v1/discovery/capabilities",
+      method: "get",
+      ...variables,
+      signal,
+    });
+
+export type ShokuninModulesDiscoveryTransportListDiscoveryStepsEndpointQueryParams =
+  {
+    /**
+     * Optional filter: "schemaStep", "customStep", or "builtIn".
+     */
+    kind?: string | null;
+    category?: string | null;
+    tag?: string | null;
+    search?: string | null;
+    includeDeprecated?: boolean | null;
+    includeSchemas?: boolean | null;
+  };
+
+export type ShokuninModulesDiscoveryTransportListDiscoveryStepsEndpointError =
+  Fetcher.ErrorWrapper<undefined>;
+
+export type ShokuninModulesDiscoveryTransportListDiscoveryStepsEndpointVariables =
+  {
+    queryParams?: ShokuninModulesDiscoveryTransportListDiscoveryStepsEndpointQueryParams;
+  };
+
+export const shokuninModulesDiscoveryTransportListDiscoveryStepsEndpoint = (
+  variables: ShokuninModulesDiscoveryTransportListDiscoveryStepsEndpointVariables,
+  signal?: AbortSignal,
+) =>
+  shokuninFetch<
+    Schemas.ShokuninModulesDiscoveryTransportListDiscoveryStepsResponse,
+    ShokuninModulesDiscoveryTransportListDiscoveryStepsEndpointError,
+    undefined,
+    {},
+    ShokuninModulesDiscoveryTransportListDiscoveryStepsEndpointQueryParams,
+    {}
+  >({ url: "/v1/discovery/steps", method: "get", ...variables, signal });
+
+export type ShokuninModulesDiscoveryTransportGetDiscoveryStepEndpointPathParams =
+  {
+    logicalName: string;
+  };
+
+export type ShokuninModulesDiscoveryTransportGetDiscoveryStepEndpointError =
+  Fetcher.ErrorWrapper<undefined>;
+
+export type ShokuninModulesDiscoveryTransportGetDiscoveryStepEndpointVariables =
+  {
+    pathParams: ShokuninModulesDiscoveryTransportGetDiscoveryStepEndpointPathParams;
+  };
+
+export const shokuninModulesDiscoveryTransportGetDiscoveryStepEndpoint = (
+  variables: ShokuninModulesDiscoveryTransportGetDiscoveryStepEndpointVariables,
+  signal?: AbortSignal,
+) =>
+  shokuninFetch<
+    Schemas.ShokuninModulesDiscoveryTransportDiscoveryStepResponse,
+    ShokuninModulesDiscoveryTransportGetDiscoveryStepEndpointError,
+    undefined,
+    {},
+    {},
+    ShokuninModulesDiscoveryTransportGetDiscoveryStepEndpointPathParams
+  >({
+    url: "/v1/discovery/steps/{logicalName}",
+    method: "get",
+    ...variables,
+    signal,
+  });
+
+export type ShokuninModulesDiscoveryTransportListDiscoveryWorkflowsEndpointQueryParams =
+  {
+    search?: string | null;
+    category?: string | null;
+    tag?: string | null;
+    /**
+     * Optional filter: "catalog" or "code".
+     */
+    source?: string | null;
+    includeDeprecated?: boolean | null;
+    cursor?: string | null;
+    /**
+     * @format int32
+     */
+    limit?: number | null;
+  };
+
+export type ShokuninModulesDiscoveryTransportListDiscoveryWorkflowsEndpointError =
+  Fetcher.ErrorWrapper<undefined>;
+
+export type ShokuninModulesDiscoveryTransportListDiscoveryWorkflowsEndpointVariables =
+  {
+    queryParams?: ShokuninModulesDiscoveryTransportListDiscoveryWorkflowsEndpointQueryParams;
+  };
+
+export const shokuninModulesDiscoveryTransportListDiscoveryWorkflowsEndpoint = (
+  variables: ShokuninModulesDiscoveryTransportListDiscoveryWorkflowsEndpointVariables,
+  signal?: AbortSignal,
+) =>
+  shokuninFetch<
+    Schemas.ShokuninModulesDiscoveryTransportListDiscoveryWorkflowsResponse,
+    ShokuninModulesDiscoveryTransportListDiscoveryWorkflowsEndpointError,
+    undefined,
+    {},
+    ShokuninModulesDiscoveryTransportListDiscoveryWorkflowsEndpointQueryParams,
+    {}
+  >({ url: "/v1/discovery/workflows", method: "get", ...variables, signal });
+
+export type ShokuninModulesDiscoveryTransportGetDiscoveryWorkflowEndpointPathParams =
+  {
+    id: string;
+  };
+
+export type ShokuninModulesDiscoveryTransportGetDiscoveryWorkflowEndpointQueryParams =
+  {
+    /**
+     * @format int32
+     */
+    version?: number | null;
+  };
+
+export type ShokuninModulesDiscoveryTransportGetDiscoveryWorkflowEndpointError =
+  Fetcher.ErrorWrapper<undefined>;
+
+export type ShokuninModulesDiscoveryTransportGetDiscoveryWorkflowEndpointVariables =
+  {
+    pathParams: ShokuninModulesDiscoveryTransportGetDiscoveryWorkflowEndpointPathParams;
+    queryParams?: ShokuninModulesDiscoveryTransportGetDiscoveryWorkflowEndpointQueryParams;
+  };
+
+export const shokuninModulesDiscoveryTransportGetDiscoveryWorkflowEndpoint = (
+  variables: ShokuninModulesDiscoveryTransportGetDiscoveryWorkflowEndpointVariables,
+  signal?: AbortSignal,
+) =>
+  shokuninFetch<
+    Schemas.ShokuninModulesDiscoveryTransportDiscoveryWorkflowDetailResponse,
+    ShokuninModulesDiscoveryTransportGetDiscoveryWorkflowEndpointError,
+    undefined,
+    {},
+    ShokuninModulesDiscoveryTransportGetDiscoveryWorkflowEndpointQueryParams,
+    ShokuninModulesDiscoveryTransportGetDiscoveryWorkflowEndpointPathParams
+  >({
+    url: "/v1/discovery/workflows/{id}",
+    method: "get",
+    ...variables,
+    signal,
+  });
+
 export type ShokuninModulesEntitiesTransportCreateEntityEndpointError =
   Fetcher.ErrorWrapper<undefined>;
 
@@ -395,6 +573,11 @@ export const operationsByTag = {
     shokuninModulesDefinitionsTransportGetLatestDefinitionEndpoint,
     shokuninModulesDefinitionsTransportDeprecateDefinitionEndpoint,
     shokuninModulesDefinitionsTransportGetDefinitionVersionEndpoint,
+    shokuninModulesDiscoveryTransportGetDiscoveryCapabilitiesEndpoint,
+    shokuninModulesDiscoveryTransportListDiscoveryStepsEndpoint,
+    shokuninModulesDiscoveryTransportGetDiscoveryStepEndpoint,
+    shokuninModulesDiscoveryTransportListDiscoveryWorkflowsEndpoint,
+    shokuninModulesDiscoveryTransportGetDiscoveryWorkflowEndpoint,
     shokuninModulesEntitiesTransportCreateEntityEndpoint,
     shokuninModulesEntitiesTransportListEntitiesEndpoint,
     shokuninModulesEntitiesTransportGetEntityEndpoint,
