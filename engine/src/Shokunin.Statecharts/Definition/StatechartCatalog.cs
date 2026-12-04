@@ -60,7 +60,7 @@ public sealed class StatechartCatalog(
         var definition = loader.Load(text);
 
         var initial = definition.States[definition.Initial];
-        if (!initial.Terminal && initial.Activity is not null)
+        if (initial.Activity is not null)
         {
             throw new StatechartLoadException(
                 $"Definition '{definitionId}' version {version} cannot be hosted durably: initial " +

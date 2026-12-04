@@ -64,11 +64,25 @@ internal sealed class ListEntitiesEndpoint(EntityLister lister)
             return;
         }
 
-        var page = await lister.List(query.Value!, ct);
+        var filter = lister.ParseFilter(req.Filter);
+        if (!filter.IsSuccess)
+        {
+            await SendResultAsync(Result<ListEntitiesResponse>.Failure(filter.Error!), r => r, ct);
+            return;
+        }
+
+        var fields = lister.ParseFields(req.Fields);
+        if (!fields.IsSuccess)
+        {
+            await SendResultAsync(Result<ListEntitiesResponse>.Failure(fields.Error!), r => r, ct);
+            return;
+        }
+
+        var page = await lister.List(query.Value!, filter.Value, ct);
 
         Result<ListEntitiesResponse> result = new ListEntitiesResponse
         {
-            Items = page.Items.Select(EntitySummaryResponse.From).ToArray(),
+            Items = page.Items.Select(e => EntitySummaryResponse.From(e, fields.Value)).ToArray(),
             NextCursor = page.Next is null
                 ? null
                 : Cursor.Encode(
@@ -81,10 +95,15 @@ internal sealed class ListEntitiesEndpoint(EntityLister lister)
     }
 
     /// <summary>
-    /// Identifies the filter set, sort field and direction a cursor was minted under. The LIMIT is
-    /// deliberately excluded: changing page size mid-walk is legitimate and does not move the cursor's
-    /// position in the order, where changing a filter or the sort does.
+    /// Identifies the filter set, sort field and direction a cursor was minted under. LIMIT and
+    /// FIELDS are deliberately excluded: changing page size or projection mid-walk does not move
+    /// the cursor's position in the order, whereas changing any filter (including JMESPath
+    /// <c>filter</c>) or sort does. When <c>filter</c> is absent the fingerprint format matches
+    /// the pre-existing five-segment shape so existing cursors remain valid.
     /// </summary>
-    private static string Fingerprint(ListEntitiesRequest r) =>
-        string.Join('|', r.Type ?? "", r.State ?? "", r.Status ?? "", r.Sort ?? "", r.Order ?? "");
+    private static string Fingerprint(ListEntitiesRequest r)
+    {
+        var baseFp = string.Join('|', r.Type ?? "", r.State ?? "", r.Status ?? "", r.Sort ?? "", r.Order ?? "");
+        return string.IsNullOrWhiteSpace(r.Filter) ? baseFp : $"{baseFp}|{r.Filter.Trim()}";
+    }
 }

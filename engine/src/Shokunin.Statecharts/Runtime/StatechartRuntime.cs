@@ -39,9 +39,9 @@ public sealed class StatechartRuntime
     {
         _validator.Validate(initialData);
         var state = _def.States[_def.Initial];
-        var status = state.Terminal ? EntityStatus.Completed
-                   : state.Activity is null ? EntityStatus.WaitingOnHuman
-                   : EntityStatus.InProgress;
+        var status = state.Activity is not null ? EntityStatus.InProgress
+                   : state.Terminal ? EntityStatus.Completed
+                   : EntityStatus.WaitingOnHuman;
 
         // DefinitionId/DefinitionVersion have no catalog to read from at this call site, and this is
         // PERMANENT, not transient: this in-memory runtime has no catalog access at all, is exercised
@@ -60,16 +60,18 @@ public sealed class StatechartRuntime
             Status = status, Data = initialData, Seq = 0,
             CreatedUtc = _clock().UtcDateTime
         };
-        if (state.Terminal) entity.ClosedAt = _clock();
+        if (status == EntityStatus.Completed) entity.ClosedAt = _clock();
         _store.Create(entity);                                  // the SINGLE write for creation
 
         // launch the initial activity AFTER the write (no second entity write); its emitted events
-        // chain via the queue, same as a normal transition. A terminal initial state never launches
-        // an activity, matching the transition case below.
+        // chain via the queue, same as a normal transition. Both non-terminal and terminal states
+        // may declare an activity.
         var queue = new Queue<StateEvent>();
-        if (!state.Terminal && state.Activity is not null)
-            foreach (var emitted in _activities.Invoke(state.Activity, entity))
-                queue.Enqueue(emitted);
+        if (state.Activity is not null)
+        {
+            EnqueueActivityOutcomes(state.Activity, entity, queue);
+        }
+
         Drain(id, queue);
         return _store.Load(id)!;
     }
@@ -79,6 +81,21 @@ public sealed class StatechartRuntime
         var queue = new Queue<StateEvent>();
         queue.Enqueue(evt);
         Drain(entityId, queue);
+    }
+
+    private void EnqueueActivityOutcomes(string activityId, EntityInstance entity, Queue<StateEvent> queue)
+    {
+        var emitted = _activities.Invoke(activityId, entity);
+        if (emitted.Count == 0)
+        {
+            queue.Enqueue(new StateEvent(Durable.ActivityConventions.SettledEvent, FromActivity: true));
+            return;
+        }
+
+        foreach (var item in emitted)
+        {
+            queue.Enqueue(item with { FromActivity = true });
+        }
     }
 
     // Dispatch/Drain process events via a work QUEUE rather than recursive re-entry: a target
@@ -117,6 +134,29 @@ public sealed class StatechartRuntime
             var transition = _resolver.Resolve(state, evt.Type, merged);
             if (transition is null)
             {
+                if ((evt.Type == Durable.ActivityConventions.SettledEvent || (state.Terminal && evt.FromActivity))
+                    && entity.Status == EntityStatus.InProgress)
+                {
+                    _validator.Validate(merged);
+
+                    var settleState = entity.State;
+                    var settleSeq = entity.Seq;
+                    var settledStatus = state.Terminal ? EntityStatus.Completed : EntityStatus.WaitingOnHuman;
+                    StatechartDiagnostics.StampTransitionAttempt(
+                        activity, settleState, settleState, settledStatus.ToString(), guard: null);
+
+                    entity.Data = merged;
+                    entity.Status = settledStatus;
+                    if (state.Terminal) entity.ClosedAt = _clock();
+                    _store.Save(entity);
+
+                    StatechartDiagnostics.StampCommitted(activity, settleSeq);
+                    _logger.LogInformation(
+                        "Activity settled for entity {EntityId} in state {State} (status {Status}).",
+                        entityId, settleState, settledStatus);
+                    continue;
+                }
+
                 // Unhandled event: drop (standard statechart behavior) -- but no longer silently.
                 StatechartDiagnostics.StampUnhandled(activity, entity.State);
                 _logger.LogInformation(
@@ -129,9 +169,9 @@ public sealed class StatechartRuntime
 
             var from = entity.State;
             var target = _def.States[transition.To];
-            var status = target.Terminal ? EntityStatus.Completed
-                       : target.Activity is null ? EntityStatus.WaitingOnHuman
-                       : EntityStatus.InProgress;
+            var status = target.Activity is not null ? EntityStatus.InProgress
+                       : target.Terminal ? EntityStatus.Completed
+                       : EntityStatus.WaitingOnHuman;
 
             // The ATTEMPT now; the transitioned VERDICT only after SaveWithLog commits (issue #1).
             StatechartDiagnostics.StampTransitionAttempt(activity, from, transition.To, status.ToString(), transition.When);
@@ -139,7 +179,7 @@ public sealed class StatechartRuntime
             entity.Data = merged;
             entity.State = transition.To;
             entity.Status = status;
-            if (target.Terminal) entity.ClosedAt = _clock();
+            if (status == EntityStatus.Completed) entity.ClosedAt = _clock();
             // ONE atomic commit: the seq-fenced write and its transition-log append together (Task 8
             // of the statechart-durability plan closed the two-separate-commit defect here too).
             var record = new TransitionRecord(
@@ -153,10 +193,11 @@ public sealed class StatechartRuntime
                 from, evt.Type, transition.To, entityId, status);
 
             // launch the activity AFTER the write (no entity write); its emitted events chain via the
-            // queue. A terminal target never launches an activity.
-            if (!target.Terminal && target.Activity is not null)
-                foreach (var emitted in _activities.Invoke(target.Activity, entity))
-                    queue.Enqueue(emitted);
+            // queue. Both non-terminal and terminal targets may declare an activity.
+            if (target.Activity is not null)
+            {
+                EnqueueActivityOutcomes(target.Activity, entity, queue);
+            }
         }
     }
 }

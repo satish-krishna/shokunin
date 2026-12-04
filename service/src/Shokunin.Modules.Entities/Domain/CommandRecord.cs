@@ -1,20 +1,24 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Shokunin.SharedKernel;
 
 namespace Shokunin.Modules.Entities.Domain;
 
-/// <summary>The client-visible lifecycle of one submitted command. Pending and InFlight are the two
-/// non-terminal values; the other four are ADR-0024's dispatch verdicts made client-visible. InFlight
-/// means a caller has claimed exclusive ownership of dispatching this command (see
-/// <see cref="ICommandStore.TryClaim"/>) and maps to the same "pending" wire value as Pending -- the
-/// wire vocabulary is frozen at five values and a caller has no business seeing the claim distinction.
+/// <summary>The client-visible lifecycle of one submitted command. Pending, InFlight, and Deferred
+/// are the non-terminal values; the other four are ADR-0024's dispatch verdicts made client-visible.
+/// InFlight means a caller has claimed exclusive ownership of dispatching this command (see
+/// <see cref="ICommandStore.TryClaim"/>), and Deferred means the command arrived while an activity
+/// was in flight and is waiting for the entity to settle before being applied or dropped. All three
+/// non-terminal statuses map to the same "pending" wire value -- the wire vocabulary is frozen at
+/// five values.
 /// </summary>
 public enum CommandStatus
 {
     Pending,
     InFlight,
+    Deferred,
     Applied,
     DroppedUnhandled,
     DroppedStale,
@@ -26,7 +30,9 @@ public enum CommandStatus
 /// immediately before dispatch, and is what makes recovery of a Pending row safe: if the entity has
 /// not moved, nothing committed and a re-dispatch cannot double-apply; if it has, the outcome is
 /// unknowable and the row resolves to Error rather than re-applying an event that may already have
-/// landed.
+/// landed. <see cref="PayloadJson"/> and <see cref="Actor"/> are stored so a <see cref="CommandStatus.Deferred"/>
+/// command can be drained automatically (including across host restarts) without requiring the caller
+/// to resubmit.
 /// </summary>
 public sealed record CommandRecord(
     string CommandId,
@@ -37,11 +43,13 @@ public sealed record CommandRecord(
     CommandStatus Status,
     string? Detail,
     DateTime CreatedUtc,
-    DateTime? ResolvedUtc);
+    DateTime? ResolvedUtc,
+    string? PayloadJson = null,
+    string? Actor = null);
 
 /// <summary>
 /// The commands table, behind the same per-provider adapter shape every other cross-provider port
-/// uses (ADR-0021). Proven by one shared contract suite run against real Postgres and real Mongo.
+/// uses (ADR-0021). Proven by one shared contract suite run against real Postgres, Mongo, and FileSystem.
 /// </summary>
 /// <remarks>
 /// Every expected failure is a modeled Result, never an exception -- the convention IDefinitionStore
@@ -61,10 +69,10 @@ public interface ICommandStore
     Task<Result<Unit>> Create(CommandRecord record, CancellationToken ct);
 
     /// <summary>
-    /// Moves a command from Pending to InFlight, atomically, so exactly one caller owns the dispatch
-    /// for a given command id. A single conditional write on both providers -- never load-then-save --
-    /// because a read-then-write here reintroduces the exact TOCTOU race this method exists to close
-    /// (see ADR-0033's "Pending rows" section).
+    /// Moves a command from Pending or Deferred to InFlight, atomically, so exactly one caller owns
+    /// the dispatch for a given command id. A single conditional write on every provider -- never
+    /// load-then-save -- because a read-then-write here reintroduces the exact TOCTOU race this
+    /// method exists to close (see ADR-0033's "Pending rows" section).
     /// </summary>
     /// <param name="commandId">The command to claim.</param>
     /// <param name="claimedUtc">The claim timestamp to record if this call wins.</param>
@@ -80,6 +88,26 @@ public interface ICommandStore
     /// </returns>
     Task<Result<bool>> TryClaim(
         string commandId, DateTime claimedUtc, DateTime reclaimStaleClaimsBefore, CancellationToken ct);
+
+    /// <summary>
+    /// Moves a non-terminal command (Pending or InFlight) to <see cref="CommandStatus.Deferred"/>
+    /// and clears its claim timestamp so it can be drained automatically once the entity settles.
+    /// Refuses to move a row out of a terminal status (silent no-op, matching <see cref="Resolve"/>).
+    /// </summary>
+    Task<Result<Unit>> Defer(string commandId, CancellationToken ct);
+
+    /// <summary>
+    /// Lists all <see cref="CommandStatus.Deferred"/> commands for <paramref name="entityId"/> in
+    /// FIFO order (<see cref="CommandRecord.CreatedUtc"/> ascending, tie-broken by
+    /// <see cref="CommandRecord.CommandId"/> ordinal ascending).
+    /// </summary>
+    Task<IReadOnlyList<CommandRecord>> ListDeferred(string entityId, CancellationToken ct);
+
+    /// <summary>
+    /// Lists all <see cref="CommandStatus.Deferred"/> commands across all entities in FIFO order,
+    /// used on host startup to drain commands that were held when the previous host stopped.
+    /// </summary>
+    Task<IReadOnlyList<CommandRecord>> ListAllDeferred(CancellationToken ct);
 
     /// <summary>
     /// Moves a command to a terminal status. Returns NotFound for an unknown id. Refuses to move a row

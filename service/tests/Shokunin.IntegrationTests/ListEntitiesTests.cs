@@ -126,6 +126,111 @@ public class ListEntitiesTests(KeycloakFixture keycloak) : IAsyncLifetime
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
+    [Fact]
+    public async Task A_jmespath_filter_narrows_results_and_preserves_keyset_pagination()
+    {
+        await StatechartFixtures.PublishFeatureChartAndStubs(_client, _factory.Services);
+        var tag = "FLT-" + Guid.NewGuid().ToString("N")[..8];
+        var highIds = new List<string>();
+
+        for (var i = 0; i < 6; i++)
+        {
+            var id = $"{tag}-{i}";
+            var risk = i % 2 == 0 ? "high" : "low";
+            var res = await _client.PostAsJsonAsync("/v1/entities", new
+            {
+                id,
+                definitionId = "feature-statechart",
+                data = new { title = tag, riskLevel = risk },
+            });
+            res.IsSuccessStatusCode.Should().BeTrue();
+            if (risk == "high") highIds.Add(id);
+        }
+
+        var filter = Uri.EscapeDataString($"title == '{tag}' && riskLevel == 'high'");
+        var walked = new List<string>();
+        string? cursor = null;
+        do
+        {
+            var url = cursor is null
+                ? $"/v1/entities?limit=2&filter={filter}"
+                : $"/v1/entities?limit=2&filter={filter}&cursor={cursor}";
+            var page = await _client.GetFromJsonAsync<Page>(url);
+            page.Should().NotBeNull();
+            walked.AddRange(page!.Items.Select(i => i.Id));
+            cursor = page.NextCursor;
+        }
+        while (cursor is not null);
+
+        walked.Should().OnlyHaveUniqueItems();
+        walked.Should().BeEquivalentTo(highIds);
+    }
+
+    [Fact]
+    public async Task A_cursor_cannot_be_carried_across_different_jmespath_filters()
+    {
+        await StatechartFixtures.PublishFeatureChartAndStubs(_client, _factory.Services);
+        var tag = "CUR-" + Guid.NewGuid().ToString("N")[..8];
+        for (var i = 0; i < 3; i++)
+        {
+            var res = await _client.PostAsJsonAsync("/v1/entities", new
+            {
+                id = $"{tag}-{i}",
+                definitionId = "feature-statechart",
+                data = new { title = tag, riskLevel = "high" },
+            });
+            res.IsSuccessStatusCode.Should().BeTrue();
+        }
+
+        var f1 = Uri.EscapeDataString($"title == '{tag}' && riskLevel == 'high'");
+        var f2 = Uri.EscapeDataString($"title == '{tag}' && riskLevel == 'low'");
+
+        var first = await _client.GetFromJsonAsync<Page>($"/v1/entities?limit=1&filter={f1}");
+        first!.NextCursor.Should().NotBeNull();
+
+        var wrongFilter = await _client.GetAsync($"/v1/entities?limit=1&filter={f2}&cursor={first.NextCursor}");
+        wrongFilter.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        var noFilter = await _client.GetAsync($"/v1/entities?limit=1&cursor={first.NextCursor}");
+        noFilter.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task Fields_projects_only_the_requested_data_fields_into_list_items()
+    {
+        await StatechartFixtures.PublishFeatureChartAndStubs(_client, _factory.Services);
+        var id = "PROJ-" + Guid.NewGuid().ToString("N")[..8];
+        var created = await _client.PostAsJsonAsync("/v1/entities", new
+        {
+            id,
+            definitionId = "feature-statechart",
+            data = new { title = id, riskLevel = "medium", extra = "secret" },
+        });
+        created.IsSuccessStatusCode.Should().BeTrue();
+
+        var filter = Uri.EscapeDataString($"title == '{id}'");
+        var doc = await _client.GetFromJsonAsync<System.Text.Json.JsonElement>(
+            $"/v1/entities?filter={filter}&fields=riskLevel");
+
+        var items = doc.GetProperty("items");
+        items.GetArrayLength().Should().Be(1);
+        var data = items[0].GetProperty("data");
+        data.GetProperty("riskLevel").GetString().Should().Be("medium");
+        data.TryGetProperty("title", out _).Should().BeFalse("unrequested fields must not be projected");
+        data.TryGetProperty("extra", out _).Should().BeFalse("unrequested fields must not be projected");
+    }
+
+    [Theory]
+    [InlineData("filter=bad[[[")]
+    [InlineData("fields=a,,b")]
+    [InlineData("fields=bad[[[")]
+    public async Task Invalid_filter_or_fields_syntax_is_rejected_with_400(string query)
+    {
+        var response = await _client.GetAsync($"/v1/entities?{query}");
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
     /// <summary>
     /// Publishes the feature statechart (idempotent: a repeat publish of identical content is a
     /// content-hash match, not a conflict) and creates <paramref name="count"/> entities over HTTP,

@@ -75,6 +75,7 @@ public sealed class CommandResponse
     {
         CommandStatus.Pending => "pending",
         CommandStatus.InFlight => "pending",
+        CommandStatus.Deferred => "pending",
         CommandStatus.Applied => "applied",
         CommandStatus.DroppedUnhandled => "dropped_unhandled",
         CommandStatus.DroppedStale => "dropped_stale",

@@ -95,7 +95,6 @@ public sealed class ActivityStartupRecovery
             {
                 var compiled = await _catalog.Get(candidate, ct).ConfigureAwait(false);
                 if (!compiled.Definition.States.TryGetValue(candidate.State, out var state)
-                    || state.Terminal
                     || state.Activity is null)
                 {
                     continue;

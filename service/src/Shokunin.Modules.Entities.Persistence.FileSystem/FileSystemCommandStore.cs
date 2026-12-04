@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using System.Threading;
@@ -27,6 +29,7 @@ public sealed class FileSystemCommandStore : ICommandStore
 {
     private static readonly string PendingName = CommandStatus.Pending.ToString();
     private static readonly string InFlightName = CommandStatus.InFlight.ToString();
+    private static readonly string DeferredName = CommandStatus.Deferred.ToString();
 
     private static readonly JsonSerializerOptions JsonOptions = CreateJsonOptions();
 
@@ -77,6 +80,8 @@ public sealed class FileSystemCommandStore : ICommandStore
                 ResolvedUtc = record.ResolvedUtc is { } resolved
                     ? DateTime.SpecifyKind(resolved, DateTimeKind.Utc)
                     : null,
+                PayloadJson = record.PayloadJson,
+                Actor = record.Actor,
             };
 
             WriteDocument(path, doc);
@@ -101,12 +106,13 @@ public sealed class FileSystemCommandStore : ICommandStore
                     Error.NotFound($"command {commandId} not found"));
             }
 
-            var isPending = string.Equals(doc.Status, PendingName, StringComparison.Ordinal);
-            var isStaleInFlight = string.Equals(doc.Status, InFlightName, StringComparison.Ordinal)
-                && doc.ClaimedUtc is { } existingClaim
-                && DateTime.SpecifyKind(existingClaim, DateTimeKind.Utc) < staleCutoff;
+            var isClaimable = string.Equals(doc.Status, PendingName, StringComparison.Ordinal)
+                || string.Equals(doc.Status, DeferredName, StringComparison.Ordinal)
+                || (string.Equals(doc.Status, InFlightName, StringComparison.Ordinal)
+                    && doc.ClaimedUtc is { } existingClaim
+                    && DateTime.SpecifyKind(existingClaim, DateTimeKind.Utc) < staleCutoff);
 
-            if (!isPending && !isStaleInFlight)
+            if (!isClaimable)
             {
                 return Task.FromResult<Result<bool>>(false);
             }
@@ -117,6 +123,41 @@ public sealed class FileSystemCommandStore : ICommandStore
             return Task.FromResult<Result<bool>>(true);
         }
     }
+
+    public Task<Result<Unit>> Defer(string commandId, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var path = FileSystemPathGuard.ResolveCommandFile(RootDirectory, commandId);
+
+        lock (FileSystemPathGuard.GetPathLock(path))
+        {
+            var doc = ReadDocumentOrNull(path);
+            if (doc is null)
+            {
+                return Task.FromResult<Result<Unit>>(
+                    Error.NotFound($"command {commandId} not found"));
+            }
+
+            var isNonTerminal = string.Equals(doc.Status, PendingName, StringComparison.Ordinal)
+                || string.Equals(doc.Status, InFlightName, StringComparison.Ordinal)
+                || string.Equals(doc.Status, DeferredName, StringComparison.Ordinal);
+            if (!isNonTerminal)
+            {
+                return Task.FromResult<Result<Unit>>(Unit.Value);
+            }
+
+            doc.Status = DeferredName;
+            doc.ClaimedUtc = null;
+            WriteDocument(path, doc);
+            return Task.FromResult<Result<Unit>>(Unit.Value);
+        }
+    }
+
+    public Task<IReadOnlyList<CommandRecord>> ListDeferred(string entityId, CancellationToken ct) =>
+        Task.FromResult(ScanDeferred(entityId, ct));
+
+    public Task<IReadOnlyList<CommandRecord>> ListAllDeferred(CancellationToken ct) =>
+        Task.FromResult(ScanDeferred(entityId: null, ct));
 
     public Task<Result<Unit>> Resolve(
         string commandId, CommandStatus status, string? detail, DateTime resolvedUtc, CancellationToken ct)
@@ -133,10 +174,11 @@ public sealed class FileSystemCommandStore : ICommandStore
                     Error.NotFound($"command {commandId} not found"));
             }
 
-            // Scoped to the two non-terminal statuses: once resolved, a later Resolve is a no-op
+            // Scoped to the non-terminal statuses: once resolved, a later Resolve is a no-op
             // rather than a contradicting overwrite (see ICommandStore.Resolve's remarks).
             var isNonTerminal = string.Equals(doc.Status, PendingName, StringComparison.Ordinal)
-                || string.Equals(doc.Status, InFlightName, StringComparison.Ordinal);
+                || string.Equals(doc.Status, InFlightName, StringComparison.Ordinal)
+                || string.Equals(doc.Status, DeferredName, StringComparison.Ordinal);
             if (!isNonTerminal)
             {
                 return Task.FromResult<Result<Unit>>(Unit.Value);
@@ -148,6 +190,46 @@ public sealed class FileSystemCommandStore : ICommandStore
             WriteDocument(path, doc);
             return Task.FromResult<Result<Unit>>(Unit.Value);
         }
+    }
+
+    private IReadOnlyList<CommandRecord> ScanDeferred(string? entityId, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (!Directory.Exists(RootDirectory))
+        {
+            return [];
+        }
+
+        var results = new List<CommandRecord>();
+        foreach (var path in Directory.EnumerateFiles(RootDirectory, "*.json", SearchOption.TopDirectoryOnly))
+        {
+            ct.ThrowIfCancellationRequested();
+            lock (FileSystemPathGuard.GetPathLock(path))
+            {
+                var doc = ReadDocumentOrNull(path);
+                if (doc is null)
+                {
+                    continue;
+                }
+
+                if (!string.Equals(doc.Status, DeferredName, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                if (entityId is not null && !string.Equals(doc.EntityId, entityId, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                results.Add(ToRecord(doc));
+            }
+        }
+
+        return results
+            .OrderBy(r => r.CreatedUtc)
+            .ThenBy(r => r.CommandId, StringComparer.Ordinal)
+            .ToList();
     }
 
     private static CommandFileDocument? ReadDocumentOrNull(string path)
@@ -177,7 +259,9 @@ public sealed class FileSystemCommandStore : ICommandStore
         Enum.Parse<CommandStatus>(doc.Status),
         doc.Detail,
         DateTime.SpecifyKind(doc.CreatedUtc, DateTimeKind.Utc),
-        doc.ResolvedUtc is { } resolved ? DateTime.SpecifyKind(resolved, DateTimeKind.Utc) : null);
+        doc.ResolvedUtc is { } resolved ? DateTime.SpecifyKind(resolved, DateTimeKind.Utc) : null,
+        doc.PayloadJson,
+        doc.Actor);
 
     private static JsonSerializerOptions CreateJsonOptions()
     {
@@ -203,5 +287,7 @@ public sealed class FileSystemCommandStore : ICommandStore
         public required DateTime CreatedUtc { get; set; }
         public DateTime? ClaimedUtc { get; set; }
         public DateTime? ResolvedUtc { get; set; }
+        public string? PayloadJson { get; set; }
+        public string? Actor { get; set; }
     }
 }

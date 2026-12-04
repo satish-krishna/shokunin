@@ -64,79 +64,23 @@ public sealed class EnterStateStep : StepBodyAsync
         var def = (await _catalog.Get(entity, ctx.CancellationToken).ConfigureAwait(false)).Definition;
         var target = def.States[entity.State];
 
-        // A terminal target never launches an activity, mirroring StatechartRuntime.Drain/Create.
-        if (!target.Terminal && target.Activity is not null)
+        // Launch the state's entry activity (for both non-terminal and terminal states; a terminal
+        // state closes once its activity settles).
+        if (target.Activity is not null)
             await _launcher.Launch(target.Activity, entity).ConfigureAwait(false);
 
         // Task 7 (ADR-0019): a non-terminal target that declares a deadline arms an escalation
-        // timer racing the decision. The timer (delay->publishEvent, generic, entity-agnostic) and
-        // its bridge (waitFor->Dispatch, the ONLY entity-aware step in the composition) are two
-        // SEPARATE workflow instances, started here together -- see EscalationTimerWorkflow's and
-        // EscalationBridgeWorkflow's own remarks for why. The bridge is started first purely as a
-        // hygiene ordering choice (EventWaitStep's DateTime.MinValue effective date makes either
-        // order correct -- see EscalationBridgeWorkflow's remarks).
+        // timer racing the decision.
         if (!target.Terminal && target.Deadline is not null)
         {
-            // input.PostWriteSeq (renamed from ArmedSeq, a Task 6 review finding -- it collided in
-            // name, not meaning, with StateEvent.ArmedSeq's inbound epoch-gate field) is the ENTRY
-            // epoch: the entity's seq immediately after this transition's write. A later real
-            // transition advances seq past it, which is exactly what lets the dispatcher's epoch
-            // gate (Task 6) drop this timer's fire as a no-op if it arrives late.
-            var armedSeq = input.PostWriteSeq!.Value;
-
-            // The timer's publish and the bridge's wait correlate on (entityId, armedSeq), NOT the
-            // entity id alone: an entity can hold more than one live deadline bridge at once (it left
-            // one deadline state via a decision -- nothing cancels that state's timer/bridge -- and
-            // entered another). Keyed on the entity alone under one constant event name, a single
-            // timer's fire would wake AND complete EVERY parked bridge for the entity, silently losing
-            // the other states' still-valid deadlines. The entry epoch makes each timer wake only its
-            // own bridge.
-            var correlationKey = EscalationTimerWorkflow.CorrelationKey(input.EntityId, armedSeq);
-
-            // A child span under the ambient dispatch span (this step runs inside the dispatch slice)
-            // wrapping the two arming StartWorkflow I/O calls, so a slow/failed arm is visible in the
-            // trace; the log makes the same event visible at the console (ADR: escalation arm).
-            using var armSpan = StatechartDiagnostics.Source.StartActivity(StatechartDiagnostics.Spans.EscalationArm);
-            armSpan?.SetTag(StatechartDiagnostics.Tags.EntityId, input.EntityId);
-            armSpan?.SetTag(StatechartDiagnostics.Tags.State, entity.State);
-            armSpan?.SetTag(StatechartDiagnostics.Tags.ArmedSeq, armedSeq);
-
-            // Task 8 (ADR-0022 (d)): both instances are stamped with reference = correlationKey --
-            // proven by TerminateByReferenceSpikeTests to round-trip onto WorkflowInstance.Reference
-            // and be queryable back out through IPersistenceProvider -- so ApplyTransitionStep can
-            // find and terminate this exact pair later if the entity leaves this state before the
-            // deadline fires (EscalationCancellation.CancelArmedPair).
-            try
-            {
-                await _host.StartWorkflow(EscalationBridgeWorkflow.Id, new JsonObject
-                {
-                    ["entityId"] = input.EntityId,
-                    ["correlationKey"] = correlationKey,
-                }, reference: correlationKey).ConfigureAwait(false);
-
-                await _host.StartWorkflow(EscalationTimerWorkflow.Id, new JsonObject
-                {
-                    ["after"] = target.Deadline.After,
-                    ["correlationKey"] = correlationKey,
-                    ["timeoutPayload"] = new JsonObject
-                    {
-                        ["type"] = target.Deadline.Emit,
-                        ["armedSeq"] = armedSeq,
-                    },
-                }, reference: correlationKey).ConfigureAwait(false);
-
-                _logger.LogInformation(
-                    "Armed escalation deadline {After} on state {State} for entity {EntityId} (armedSeq {ArmedSeq}, key {CorrelationKey}).",
-                    target.Deadline.After, entity.State, input.EntityId, armedSeq, correlationKey);
-            }
-            catch (Exception ex)
-            {
-                // A failed arm propagates (the step is ErrorBehavior=Terminate, so it surfaces via the
-                // dispatch span's error outcome too) -- mark the arm span itself so it does not dispose
-                // looking like a successful arm, then rethrow.
-                armSpan?.SetStatus(ActivityStatusCode.Error, ex.Message);
-                throw;
-            }
+            await EscalationArming.ArmPair(
+                _host,
+                input.EntityId,
+                entity.State,
+                input.PostWriteSeq!.Value,
+                target.Deadline.After,
+                target.Deadline.Emit,
+                _logger).ConfigureAwait(false);
         }
 
         return ExecutionResult.Next();

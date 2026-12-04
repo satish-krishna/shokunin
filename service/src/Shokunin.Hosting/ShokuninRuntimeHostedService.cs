@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Shokunin.Modules.Definitions.Domain;
+using Shokunin.Modules.Entities.Domain;
 using Shokunin.Statecharts.Durable;
 using Shokunin.Workflows.ErrorHandling;
 using Shokunin.Workflows.Loading;
@@ -24,6 +25,8 @@ internal sealed class ShokuninRuntimeHostedService(
     ILogger<ShokuninRuntimeHostedService> logger,
     ActivityLifecycleSubscriber activitySubscriber,
     ActivityStartupRecovery activityStartupRecovery,
+    DeadlineStartupRecovery deadlineStartupRecovery,
+    DeferredCommandDrainer deferredCommandDrainer,
     ActivitySweep activitySweep,
     IServiceScopeFactory scopeFactory,
     ShokuninDefinitionLoader workflowLoader,
@@ -60,6 +63,15 @@ internal sealed class ShokuninRuntimeHostedService(
         // Relaunch any InProgress entity whose activity workflow instance was lost across a process
         // restart (for example when WorkflowCore runs in memory on the FileSystem provider).
         await activityStartupRecovery.RecoverOrphanedActivities(cancellationToken);
+
+        // Re-arm (or fire immediately if elapsed) any non-terminal entity's deadline timer whose
+        // WorkflowCore timer/bridge pair was lost across a host restart.
+        await deadlineStartupRecovery.RecoverOrphanedDeadlines(cancellationToken);
+
+        // Drain any deferred commands left pending across a host restart for entities that already
+        // settled; commands for entities whose activity is still running remain deferred until it
+        // finishes.
+        await deferredCommandDrainer.RecoverDeferredCommands(cancellationToken);
 
         // Start returns a Task that only completes on cancellation, so it is deliberately not awaited.
         _ = activitySweep.Start(options.SweepInterval, _sweepCancellation.Token);

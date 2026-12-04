@@ -412,6 +412,24 @@
             }
           },
           {
+            "name": "filter",
+            "in": "query",
+            "description": "Optional JMESPath predicate evaluated against each entity's data object.",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "fields",
+            "in": "query",
+            "description": "Optional comma-separated JMESPath expressions projected into each item's data object.",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
             "name": "sort",
             "in": "query",
             "schema": {
@@ -891,16 +909,29 @@
             "type": "string",
             "format": "date-time",
             "nullable": true
+          },
+          "data": {
+            "oneOf": [
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              },
+              {
+                "$ref": "#/components/schemas/SystemCollectionsGenericDictionaryOfSystemStringAndSystemObject"
+              }
+            ]
           }
         },
-        "description": "One row of a listing. Deliberately NOT EntityResponse: it drops Data, which is unbounded and would\ndominate a page (exactly as DefinitionSummary drops Text), and which is JsonElement? -- the known\ncodegen trap that generates as \"void | null\" in the TypeScript client. The point read keeps Data\nand keeps that generated type; a listing has no reason to inherit it."
+        "description": "One row of a listing. Omits Data by default so unbounded entity payloads do not\ndominate list responses; populates Data only with the projected fields requested\nvia the fields query parameter."
       },
       "ShokuninModulesEntitiesTransportEntitySummaryResponseArray": {
         "type": "array",
         "items": {
           "$ref": "#/components/schemas/ShokuninModulesEntitiesTransportEntitySummaryResponse"
         },
-        "description": "One row of a listing. Deliberately NOT EntityResponse: it drops Data, which is unbounded and would\ndominate a page (exactly as DefinitionSummary drops Text), and which is JsonElement? -- the known\ncodegen trap that generates as \"void | null\" in the TypeScript client. The point read keeps Data\nand keeps that generated type; a listing has no reason to inherit it."
+        "description": "One row of a listing. Omits Data by default so unbounded entity payloads do not\ndominate list responses; populates Data only with the projected fields requested\nvia the fields query parameter."
       },
       "ShokuninModulesEntitiesTransportListEntitiesResponse": {
         "type": "object",
@@ -993,6 +1024,9 @@
             ]
           }
         }
+      },
+      "SystemCollectionsGenericDictionaryOfSystemStringAndSystemObject": {
+        "type": "object"
       },
       "SystemCollectionsGenericIReadOnlyListOfShokuninModulesEntitiesTransportTransitionResponse": {
         "type": "array",

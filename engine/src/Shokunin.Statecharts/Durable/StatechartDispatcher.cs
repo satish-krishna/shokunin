@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
@@ -30,6 +32,8 @@ public sealed class StatechartDispatcher : IStatechartDispatcher
     private readonly ISyncWorkflowRunner _syncRunner;
     private readonly IEntityLock _entityLock;
     private readonly ILogger<StatechartDispatcher> _logger;
+    private readonly IReadOnlyList<IEntityTransitionObserver> _observers;
+    private readonly IWorkflowHost? _host;
 
     public StatechartDispatcher(
         IServiceScopeFactory scopeFactory,
@@ -37,7 +41,9 @@ public sealed class StatechartDispatcher : IStatechartDispatcher
         Func<DateTimeOffset> clock,
         ISyncWorkflowRunner syncRunner,
         IEntityLock entityLock,
-        ILogger<StatechartDispatcher> logger)
+        ILogger<StatechartDispatcher> logger,
+        IEnumerable<IEntityTransitionObserver>? observers = null,
+        IWorkflowHost? host = null)
     {
         _scopeFactory = scopeFactory;
         _catalog = catalog;
@@ -45,6 +51,8 @@ public sealed class StatechartDispatcher : IStatechartDispatcher
         _syncRunner = syncRunner;
         _entityLock = entityLock;
         _logger = logger;
+        _observers = observers is null ? [] : observers.ToArray();
+        _host = host;
     }
 
     public async Task<string> Create(string id, string definitionId, int definitionVersion, JsonObject data)
@@ -56,9 +64,9 @@ public sealed class StatechartDispatcher : IStatechartDispatcher
         // Mirrors StatechartRuntime.Create's status computation exactly (Plan 1 parity).
         var def = compiled.Definition;
         var state = def.States[def.Initial];
-        var status = state.Terminal ? EntityStatus.Completed
-                   : state.Activity is null ? EntityStatus.WaitingOnHuman
-                   : EntityStatus.InProgress;
+        var status = state.Activity is not null ? EntityStatus.InProgress
+                   : state.Terminal ? EntityStatus.Completed
+                   : EntityStatus.WaitingOnHuman;
 
         // The pin (ADR-0031): written once, here, and never rewritten -- EntityInstance's
         // DefinitionId/DefinitionVersion are init-only so a transition cannot drift it to a later
@@ -75,7 +83,7 @@ public sealed class StatechartDispatcher : IStatechartDispatcher
             Seq = 0,
             CreatedUtc = _clock().UtcDateTime,
         };
-        if (state.Terminal) entity.ClosedAt = _clock();
+        if (status == EntityStatus.Completed) entity.ClosedAt = _clock();
 
         // Scope-per-call: IEntityStore (EfEntityStore) is DI-Scoped -- never capture it as a field
         // on this singleton dispatcher, or ValidateScopes throws.
@@ -85,7 +93,19 @@ public sealed class StatechartDispatcher : IStatechartDispatcher
             store.Create(entity);   // the SINGLE creating write
         }
 
-        // A non-terminal initial state that declares an activity never reaches here: StatechartCatalog
+        if (!state.Terminal && state.Deadline is not null && _host is not null)
+        {
+            await EscalationArming.ArmPair(
+                _host,
+                id,
+                def.Initial,
+                armedSeq: 0,
+                state.Deadline.After,
+                state.Deadline.Emit,
+                _logger).ConfigureAwait(false);
+        }
+
+        // An initial state that declares an activity never reaches here: StatechartCatalog
         // rejects that shape at compile time (its own remarks carry the reasoning), so Create never
         // has to launch an initial activity -- which would need IActivityLauncher on this constructor,
         // and an activity-launcher double that routes completions back through Dispatch (this type's
@@ -151,123 +171,133 @@ public sealed class StatechartDispatcher : IStatechartDispatcher
             [StatechartDiagnostics.Tags.EventType] = evt.Type,
         });
 
+        DispatchOutcome outcome;
         var key = $"{entityType}:{entityId}";
-        await using var handle = await _entityLock.Acquire(
+        await using (var handle = await _entityLock.Acquire(
             key, wait: TimeSpan.FromSeconds(30), CancellationToken.None)
-            .ConfigureAwait(false);
-
-        // The epoch gate now lives INSIDE the lock (closes the ADR-0022 (c) TOCTOU: no concurrent
-        // event can advance seq between this check and the transition's own write, because that
-        // event would be blocked on this same lock). Same load-and-compare as before, just fenced
-        // by the lock. A normal event (ArmedSeq null) skips this block entirely and is never gated.
-        if (evt.ArmedSeq is { } armedSeq)
+            .ConfigureAwait(false))
         {
-            using var scope = _scopeFactory.CreateScope();
-            var store = scope.ServiceProvider.GetRequiredService<IEntityStore>();
-            var current = store.Load(entityId);
-            if (current is null || current.Seq != armedSeq)
+            // The epoch gate now lives INSIDE the lock (closes the ADR-0022 (c) TOCTOU: no concurrent
+            // event can advance seq between this check and the transition's own write, because that
+            // event would be blocked on this same lock). Same load-and-compare as before, just fenced
+            // by the lock. A normal event (ArmedSeq null) skips this block entirely and is never gated.
+            if (evt.ArmedSeq is { } armedSeq)
             {
-                // The epoch-gate drop -- otherwise a completely silent early return. Mark the span
-                // AND log a warning so a stale escalation timeout that never escalated is visible in
-                // a trace backend and at the console, not invisible in both.
-                activity?.SetTag(StatechartDiagnostics.Tags.Outcome, StatechartDiagnostics.Outcomes.DroppedStale);
+                using var scope = _scopeFactory.CreateScope();
+                var store = scope.ServiceProvider.GetRequiredService<IEntityStore>();
+                var current = store.Load(entityId);
+                if (current is null || current.Seq != armedSeq)
+                {
+                    // The epoch-gate drop -- otherwise a completely silent early return. Mark the span
+                    // AND log a warning so a stale escalation timeout that never escalated is visible in
+                    // a trace backend and at the console, not invisible in both.
+                    activity?.SetTag(StatechartDiagnostics.Tags.Outcome, StatechartDiagnostics.Outcomes.DroppedStale);
+                    _logger.LogWarning(
+                        "Epoch-gate dropped stale event {EventType} for entity {EntityId}: armedSeq={ArmedSeq}, currentSeq={CurrentSeq}.",
+                        evt.Type, entityId, armedSeq, current?.Seq);
+                    return DispatchOutcome.DroppedStale; // dropped under the lock -- no transition
+                }
+            }
+
+            var input = StateEventInput.Seed(
+                entityId,
+                evt.Type,
+                evt.Payload,
+                evt.By,
+                fromActivity: evt.FromActivity,
+                isArmed: evt.ArmedSeq.HasValue);
+
+            // Run the transition SYNCHRONOUSLY to completion under the lock, persistSate:true so the
+            // split-step instance is still persisted per pointer and ADR-0022 crash recovery is
+            // preserved. The transition does not park (EnterStateStep launches the activity/timer via
+            // StartWorkflow and returns), so it runs start-to-finish here; the child activity/timer/
+            // bridge workflows go on the background host queue and run off this stack.
+            WorkflowInstance instance;
+            try
+            {
+                instance = await _syncRunner.RunWorkflowSync<object>(
+                    TransitionWorkflow.Id, 1, input, reference: null,
+                    timeOut: TimeSpan.FromSeconds(30), persistSate: true).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                // RunWorkflowSync itself threw -- a real failure the caller must see, so mark the span and
+                // rethrow. A step's OWN exception does NOT land here: the steps are ErrorBehavior=Terminate,
+                // so a thrown step terminates the instance and this call RETURNS a Terminated instance
+                // instead of throwing (handled just below).
+                //
+                // A sync-run TIMEOUT does not land here either, contrary to what this comment used to
+                // claim. workflow-core 3.14.0's SyncWorkflowRunner turns the timeOut into a cancellation
+                // token and simply exits its loop when the token trips, returning a still-Runnable
+                // instance without throwing. That case is caught by the status check below instead.
+                // The realistic arrivals here are a WorkflowNotRegisteredException, or the runner's own
+                // bare InvalidOperationException when it cannot take workflow-core's host lock on the new
+                // instance id.
+                activity?.SetTag(StatechartDiagnostics.Tags.Outcome, StatechartDiagnostics.Outcomes.Error);
+                activity?.SetStatus(ActivityStatusCode.Error, ex.Message);
+                _logger.LogError(ex, "Transition run for event {EventType} on entity {EntityId} threw.", evt.Type, entityId);
+                throw;
+            }
+
+            // A terminated instance means a step failed (ErrorBehavior=Terminate) -- the entity was NOT
+            // advanced by this event. Without this the span would dispose with no outcome at all, making a
+            // blown-up dispatch indistinguishable from a normal one in the trace (the fourth silent seam).
+            // Not rethrown: a race-loser terminating cleanly and being re-dispatched by a caller is the
+            // established contract (ADR-0022, ConcurrentEventsSerializeTests) -- this only makes it visible.
+            if (instance.Status == WorkflowStatus.Terminated)
+            {
+                activity?.SetTag(StatechartDiagnostics.Tags.Outcome, StatechartDiagnostics.Outcomes.Error);
+                activity?.SetStatus(ActivityStatusCode.Error, "transition terminated (a step failed)");
                 _logger.LogWarning(
-                    "Epoch-gate dropped stale event {EventType} for entity {EntityId}: armedSeq={ArmedSeq}, currentSeq={CurrentSeq}.",
-                    evt.Type, entityId, armedSeq, current?.Seq);
-                return DispatchOutcome.DroppedStale; // dropped under the lock -- no transition
+                    "Transition for event {EventType} on entity {EntityId} terminated; the entity was not advanced by this event.",
+                    evt.Type, entityId);
+                return DispatchOutcome.Error;
+            }
+
+            if (instance.Status != WorkflowStatus.Complete)
+            {
+                activity?.SetTag(StatechartDiagnostics.Tags.Outcome, StatechartDiagnostics.Outcomes.Error);
+                activity?.SetStatus(ActivityStatusCode.Error, $"transition did not complete (status {instance.Status})");
+                _logger.LogError(
+                    "Transition for event {EventType} on entity {EntityId} returned status {Status} rather than "
+                    + "Complete, so the run did not finish. The entity may have been advanced by an earlier step "
+                    + "while a later one never ran, and the instance can still be resumed by the host outside the "
+                    + "per-entity lock (issue #35).",
+                    evt.Type, entityId, instance.Status);
+                return DispatchOutcome.Error;
+            }
+
+            // The step's own verdict, read back off the instance data the sync runner returned -- the same
+            // channel PostWriteSeq uses. A null here means ApplyTransitionStep never reached any of its
+            // exits, which the checks above should already have caught; Error is the honest answer rather
+            // than a cheerful default.
+            outcome = StateEventInput.From((JsonObject)instance.Data).Outcome ?? DispatchOutcome.Error;
+        }
+
+        // Notify observers strictly AFTER the per-entity lock is released and off-stack so observers
+        // (such as deferred command draining) can safely call back into Dispatch without deadlock or
+        // deep stack recursion.
+        if (_observers.Count > 0 && outcome is DispatchOutcome.Transitioned or DispatchOutcome.Failed)
+        {
+            foreach (var observer in _observers)
+            {
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        await observer.OnEntityChanged(entityId, outcome).ConfigureAwait(false);
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogWarning(
+                            ex,
+                            "Entity transition observer {ObserverType} failed for entity {EntityId} after outcome {Outcome}.",
+                            observer.GetType().Name, entityId, outcome);
+                    }
+                });
             }
         }
 
-        var input = StateEventInput.Seed(entityId, evt.Type, evt.Payload, evt.By);
-
-        // Run the transition SYNCHRONOUSLY to completion under the lock, persistSate:true so the
-        // split-step instance is still persisted per pointer and ADR-0022 crash recovery is
-        // preserved. The transition does not park (EnterStateStep launches the activity/timer via
-        // StartWorkflow and returns), so it runs start-to-finish here; the child activity/timer/
-        // bridge workflows go on the background host queue and run off this stack.
-        WorkflowInstance instance;
-        try
-        {
-            instance = await _syncRunner.RunWorkflowSync<object>(
-                TransitionWorkflow.Id, 1, input, reference: null,
-                timeOut: TimeSpan.FromSeconds(30), persistSate: true).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            // RunWorkflowSync itself threw -- a real failure the caller must see, so mark the span and
-            // rethrow. A step's OWN exception does NOT land here: the steps are ErrorBehavior=Terminate,
-            // so a thrown step terminates the instance and this call RETURNS a Terminated instance
-            // instead of throwing (handled just below).
-            //
-            // A sync-run TIMEOUT does not land here either, contrary to what this comment used to
-            // claim. workflow-core 3.14.0's SyncWorkflowRunner turns the timeOut into a cancellation
-            // token and simply exits its loop when the token trips, returning a still-Runnable
-            // instance without throwing. That case is caught by the status check below instead.
-            // The realistic arrivals here are a WorkflowNotRegisteredException, or the runner's own
-            // bare InvalidOperationException when it cannot take workflow-core's host lock on the new
-            // instance id.
-            activity?.SetTag(StatechartDiagnostics.Tags.Outcome, StatechartDiagnostics.Outcomes.Error);
-            activity?.SetStatus(ActivityStatusCode.Error, ex.Message);
-            _logger.LogError(ex, "Transition run for event {EventType} on entity {EntityId} threw.", evt.Type, entityId);
-            throw;
-        }
-
-        // A terminated instance means a step failed (ErrorBehavior=Terminate) -- the entity was NOT
-        // advanced by this event. Without this the span would dispose with no outcome at all, making a
-        // blown-up dispatch indistinguishable from a normal one in the trace (the fourth silent seam).
-        // Not rethrown: a race-loser terminating cleanly and being re-dispatched by a caller is the
-        // established contract (ADR-0022, ConcurrentEventsSerializeTests) -- this only makes it visible.
-        if (instance.Status == WorkflowStatus.Terminated)
-        {
-            activity?.SetTag(StatechartDiagnostics.Tags.Outcome, StatechartDiagnostics.Outcomes.Error);
-            activity?.SetStatus(ActivityStatusCode.Error, "transition terminated (a step failed)");
-            _logger.LogWarning(
-                "Transition for event {EventType} on entity {EntityId} terminated; the entity was not advanced by this event.",
-                evt.Type, entityId);
-            return DispatchOutcome.Error;
-        }
-
-        // A run that comes back anything other than Complete did not finish, and must never be
-        // reported through the instance data as though it had.
-        //
-        // Read from workflow-core 3.14.0's source, not inferred (src/WorkflowCore/Services/
-        // SyncWorkflowRunner.cs at tag v3.14.0). The timeOut overload is nothing but
-        // `new CancellationTokenSource(timeOut).Token`, and the runner's loop is
-        // `while ((wf.Status == WorkflowStatus.Runnable) && !token.IsCancellationRequested)`. When
-        // the deadline passes, the loop condition simply goes false and the method RETURNS the
-        // instance -- still Runnable. It does not throw, which is what the catch above was written
-        // believing, and that belief is why this check was missing.
-        //
-        // It matters because of ADR-0014's split step. WorkflowExecutor.Execute snapshots the
-        // pointers active when it is entered, so ApplyTransitionStep runs in one iteration and
-        // EnterStateStep in the next, with the token evaluated in the gap. A deadline landing there
-        // returns an instance whose DATA says "Transitioned" -- ApplyTransitionStep really did commit
-        // its seq-fenced write and stamp its verdict -- while EnterStateStep never ran at all. The
-        // outcome read below would relay that verdict verbatim and tell the caller the event was
-        // fully handled.
-        //
-        // What this check does NOT fix, stated rather than glossed: RunWorkflowSync still queues the
-        // instance (QueueWork(id, QueueType.Index)) on its way out, and the instance is persisted
-        // Runnable, so the background host can resume the remaining pointer AFTER this method returns
-        // and its `await using` has released the per-entity lock. That residual is issue #35, and
-        // SyncRunTimeoutTests pins it as characterization rather than leaving it undocumented.
-        if (instance.Status != WorkflowStatus.Complete)
-        {
-            activity?.SetTag(StatechartDiagnostics.Tags.Outcome, StatechartDiagnostics.Outcomes.Error);
-            activity?.SetStatus(ActivityStatusCode.Error, $"transition did not complete (status {instance.Status})");
-            _logger.LogError(
-                "Transition for event {EventType} on entity {EntityId} returned status {Status} rather than "
-                + "Complete, so the run did not finish. The entity may have been advanced by an earlier step "
-                + "while a later one never ran, and the instance can still be resumed by the host outside the "
-                + "per-entity lock (issue #35).",
-                evt.Type, entityId, instance.Status);
-            return DispatchOutcome.Error;
-        }
-
-        // The step's own verdict, read back off the instance data the sync runner returned -- the same
-        // channel PostWriteSeq uses. A null here means ApplyTransitionStep never reached any of its
-        // exits, which the checks above should already have caught; Error is the honest answer rather
-        // than a cheerful default.
-        return StateEventInput.From((JsonObject)instance.Data).Outcome ?? DispatchOutcome.Error;
+        return outcome;
     }
 }

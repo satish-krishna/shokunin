@@ -110,6 +110,74 @@ public sealed class ApplyTransitionStep : StepBodyAsync
                 return input.Complete(ctx, DispatchOutcome.Failed, postWriteSeq: null);
             }
 
+            if ((input.Type == ActivityConventions.SettledEvent || (state.Terminal && input.FromActivity))
+                && entity.Status == EntityStatus.InProgress)
+            {
+                // An activity completed without an event (or a terminal state's activity finished
+                // with an event that has no explicit transition): validate and merge any payload
+                // into entity data, and settle the entity in its current state (Completed + ClosedAt
+                // for terminal states, WaitingOnHuman for non-terminal states).
+                compiled.Validator.Validate(merged);
+
+                var settleState = entity.State;
+                var settlePreSeq = entity.Seq;
+                var settledStatus = state.Terminal ? EntityStatus.Completed : EntityStatus.WaitingOnHuman;
+                var settleSpan = Activity.Current;
+                StatechartDiagnostics.StampTransitionAttempt(
+                    settleSpan, settleState, settleState, settledStatus.ToString(), guard: null);
+
+                entity.Data = merged;
+                entity.Status = settledStatus;
+                if (state.Terminal) entity.ClosedAt = _clock();
+
+                // Seq-fenced Save (advances Seq by 1 without writing a synthetic transition record).
+                // Advancing Seq stops ActivitySweep and epoch-gates any duplicate completion delivery.
+                store.Save(entity);
+                var settlePostSeq = settlePreSeq + 1;
+
+                StatechartDiagnostics.StampCommitted(settleSpan, settlePreSeq);
+                _logger.LogInformation(
+                    "Activity settled for entity {EntityId} in state {State} (seq {Seq}->{NewSeq}, status {Status}).",
+                    input.EntityId, settleState, settlePreSeq, settlePostSeq, settledStatus);
+
+                // If a non-terminal state declares BOTH an activity and a deadline, advancing Seq
+                // invalidates the timer armed on entry (armedSeq == settlePreSeq). Cancel that pair
+                // and re-arm for the remaining time keyed on settlePostSeq so the deadline still
+                // fires accurately once the entity rests in WaitingOnHuman.
+                if (!state.Terminal && state.Deadline is not null)
+                {
+                    var oldKey = EscalationTimerWorkflow.CorrelationKey(input.EntityId, settlePreSeq);
+                    await EscalationCancellation.CancelArmedPair(_host, oldKey).ConfigureAwait(false);
+
+                    var enteredAt = EscalationArming.ResolveEnteredAt(entity, store);
+                    var duration = EscalationTimerWorkflow.ParseAfterString(state.Deadline.After);
+                    var remaining = duration - (_clock() - enteredAt);
+                    await EscalationArming.ArmPair(
+                        _host,
+                        input.EntityId,
+                        settleState,
+                        settlePostSeq,
+                        EscalationArming.FormatRemaining(remaining),
+                        state.Deadline.Emit,
+                        _logger).ConfigureAwait(false);
+                }
+
+                // Null postWriteSeq so EnterStateStep does NOT re-launch this state's activity.
+                return input.Complete(ctx, DispatchOutcome.Transitioned, postWriteSeq: null);
+            }
+
+            if (entity.Status == EntityStatus.InProgress && !input.FromActivity && !input.IsArmed)
+            {
+                // External command arrived while an activity is in flight and has no transition from
+                // the current state: signal Deferred so command intake holds it as pending and
+                // replays it once the entity settles or transitions.
+                StatechartDiagnostics.StampDeferred(Activity.Current, entity.State);
+                _logger.LogInformation(
+                    "Event {EventType} deferred while entity {EntityId} is InProgress in state {State}.",
+                    input.Type, input.EntityId, entity.State);
+                return input.Complete(ctx, DispatchOutcome.Deferred, postWriteSeq: null);
+            }
+
             // Unhandled event: no-op, no write -- mirrors StatechartRuntime.Drain's `continue`.
             // Complete with a null postWriteSeq so EnterStateStep also no-ops (nothing was entered).
             // Mark the ambient dispatch span so this silent drop ("the button did nothing") is
@@ -125,9 +193,9 @@ public sealed class ApplyTransitionStep : StepBodyAsync
 
         var from = entity.State;
         var target = def.States[transition.To];
-        var status = target.Terminal ? EntityStatus.Completed
-                   : target.Activity is null ? EntityStatus.WaitingOnHuman
-                   : EntityStatus.InProgress;
+        var status = target.Activity is not null ? EntityStatus.InProgress
+                   : target.Terminal ? EntityStatus.Completed
+                   : EntityStatus.WaitingOnHuman;
 
         // Stamp the transition ATTEMPT onto the ambient dispatch span (the dispatcher starts one span
         // per inbound event, and this step runs synchronously under it via RunWorkflowSync, so
@@ -140,7 +208,7 @@ public sealed class ApplyTransitionStep : StepBodyAsync
         entity.Data = merged;
         entity.State = transition.To;
         entity.Status = status;
-        if (target.Terminal) entity.ClosedAt = _clock();
+        if (status == EntityStatus.Completed) entity.ClosedAt = _clock();
 
         // The record captures entity.Seq BEFORE SaveWithLog runs -- SaveWithLog is non-mutating on
         // the passed entity (same contract as Save), so entity.Seq here is still the pre-advance seq

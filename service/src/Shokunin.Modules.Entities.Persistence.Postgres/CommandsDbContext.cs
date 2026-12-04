@@ -34,12 +34,15 @@ public class CommandsDbContext(DbContextOptions<CommandsDbContext> options) : Db
             b.Property(r => r.Detail).HasMaxLength(2000);
             b.Property(r => r.CreatedUtc).IsRequired();
             b.Property(r => r.ClaimedUtc);
+            b.Property(r => r.PayloadJson);
+            b.Property(r => r.Actor).HasMaxLength(200);
 
             // Not a query optimization on today's point reads, and deliberately kept anyway: every
             // operational question about this table ("what did this entity get sent") is by entity id,
             // and Slice 4's query surface will ask it. Named explicitly so the migration and the Mongo
             // initializer declare the same thing.
             b.HasIndex(r => r.EntityId).HasDatabaseName("ix_commands_entity_id");
+            b.HasIndex(r => new { r.Status, r.EntityId }).HasDatabaseName("ix_commands_status_entity_id");
         });
     }
 }
@@ -66,6 +69,12 @@ public class CommandRow
     /// claimed. Internal to TryClaim/Resolve's arbitration -- not part of CommandRecord and never
     /// reaches the wire.</summary>
     public DateTime? ClaimedUtc { get; set; }
+
+    /// <summary>Optional JSON object payload serialized as text so deferred commands can be drained later.</summary>
+    public string? PayloadJson { get; set; }
+
+    /// <summary>Optional actor attribution captured at submission time for deferred command draining.</summary>
+    public string? Actor { get; set; }
 }
 
 /// <summary>Migration coordinates every call site must agree on. See StatechartSchema for why these

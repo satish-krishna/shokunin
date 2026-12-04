@@ -50,4 +50,10 @@ public sealed class CommandDocument
     /// reaches the wire.</summary>
     [BsonElement("claimedUtc")]
     public DateTime? ClaimedUtc { get; set; }
+
+    [BsonElement("payloadJson")]
+    public string? PayloadJson { get; set; }
+
+    [BsonElement("actor")]
+    public string? Actor { get; set; }
 }

@@ -35,7 +35,25 @@ public class StateEventInputTests
         var data = StateEventInput.Seed("f1", "prd.approved");
 
         data.Select(p => p.Key).Should().BeEquivalentTo(
-            new[] { "entityId", "type", "payload", "by", "postWriteSeq", "outcome" });
+            new[] { "entityId", "type", "payload", "by", "fromActivity", "isArmed", "postWriteSeq", "outcome" });
+    }
+
+    [Fact]
+    public void From_defaults_fromActivity_and_isArmed_to_false_for_legacy_persisted_data()
+    {
+        var legacy = new JsonObject
+        {
+            ["entityId"] = "f1",
+            ["type"] = "prd.approved",
+            ["payload"] = null,
+            ["by"] = null,
+            ["postWriteSeq"] = null,
+            ["outcome"] = null,
+        };
+
+        var input = StateEventInput.From(legacy);
+        input.FromActivity.Should().BeFalse();
+        input.IsArmed.Should().BeFalse();
     }
 
     [Fact]
@@ -45,6 +63,8 @@ public class StateEventInputTests
 
         input.Payload.Should().BeNull();
         input.By.Should().BeNull();
+        input.FromActivity.Should().BeFalse();
+        input.IsArmed.Should().BeFalse();
         input.PostWriteSeq.Should().BeNull();
         input.Outcome.Should().BeNull();
     }

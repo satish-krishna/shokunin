@@ -29,7 +29,8 @@ public sealed class CommandSubmitter(
     IEntityStore entities,
     IStatechartDispatcher dispatcher,
     ICurrentUser currentUser,
-    Func<DateTimeOffset> clock)
+    Func<DateTimeOffset> clock,
+    DeferredCommandDrainer? drainer = null)
 {
     /// <summary>
     /// How long an InFlight claim is trusted before a later caller may treat it as abandoned by a
@@ -37,7 +38,7 @@ public sealed class CommandSubmitter(
     /// Dispatch call (30s lock wait + 30s sync run = 60s, both hardcoded in the engine today -- see
     /// ADR-0033's open edges), so a live, still-running dispatch is never reclaimed out from under it.
     /// </summary>
-    private static readonly TimeSpan StaleClaimThreshold = TimeSpan.FromSeconds(90);
+    internal static readonly TimeSpan StaleClaimThreshold = TimeSpan.FromSeconds(90);
 
     public async Task<Result<CommandRecord>> Submit(SubmitCommandCommand command, CancellationToken ct)
     {
@@ -63,13 +64,21 @@ public sealed class CommandSubmitter(
         var existing = await commands.Read(commandId.Value!, ct);
         if (existing is not null)
         {
-            return existing.Fingerprint != fingerprint
-                ? Error.Conflict(
+            if (existing.Fingerprint != fingerprint)
+            {
+                return Error.Conflict(
                     $"Command '{commandId.Value}' was already submitted with different content. "
-                    + "An idempotency key may not be reused for different work.")
-                : existing.Status is CommandStatus.Pending or CommandStatus.InFlight
-                    ? await Resume(existing, command, ct)
-                    : existing;   // a true replay of a settled command: return the stored outcome
+                    + "An idempotency key may not be reused for different work.");
+            }
+
+            if (existing.Status == CommandStatus.Deferred)
+            {
+                return await ReplayDeferred(existing, ct);
+            }
+
+            return existing.Status is CommandStatus.Pending or CommandStatus.InFlight
+                ? await Resume(existing, command, ct)
+                : existing;   // a true replay of a settled command: return the stored outcome
         }
 
         // The entity must exist before anything durable is written: a command against a nonexistent
@@ -80,7 +89,9 @@ public sealed class CommandSubmitter(
 
         var record = new CommandRecord(
             commandId.Value!, entityId.Value!, command.EventType, fingerprint,
-            entity.Seq, CommandStatus.Pending, Detail: null, clock().UtcDateTime, ResolvedUtc: null);
+            entity.Seq, CommandStatus.Pending, Detail: null, clock().UtcDateTime, ResolvedUtc: null,
+            PayloadJson: command.Payload?.ToJsonString(),
+            Actor: currentUser.Actor);
 
         var created = await commands.Create(record, ct);
         if (!created.IsSuccess)
@@ -102,28 +113,65 @@ public sealed class CommandSubmitter(
         return await ClaimAndDispatch(record, command.Payload, ct);
     }
 
+    private async Task<Result<CommandRecord>> ReplayDeferred(CommandRecord deferred, CancellationToken ct)
+    {
+        var entity = entities.Load(deferred.EntityId);
+        if (entity is not null && entity.Status != EntityStatus.InProgress && drainer is not null)
+        {
+            await drainer.DrainEntityAsync(deferred.EntityId, ct);
+            var updated = await commands.Read(deferred.CommandId, ct);
+            if (updated is not null)
+            {
+                return updated;
+            }
+        }
+
+        return deferred;
+    }
+
     /// <summary>
     /// Recovery of a row left Pending or InFlight -- by a crash, a cancelled connection, or, far more
     /// commonly, an exception out of Dispatch (a lock-acquisition timeout under contention).
     /// </summary>
-    /// <remarks>
-    /// If the entity's Seq still matches what was recorded before dispatch, nothing committed, so
-    /// nothing can be double-applied and a re-dispatch is safe -- gated by ClaimAndDispatch's atomic
-    /// claim, not by this Seq check alone: the Seq check happens outside the entity lock and is a
-    /// TOCTOU against a concurrent in-flight dispatch on its own, which is exactly the race Critical
-    /// Finding 1 named. The claim is what actually makes it safe. If Seq has advanced, the outcome is
-    /// genuinely unknowable: the earlier dispatch may have committed and then failed to update the
-    /// row. Re-applying would risk double-firing a state event, so the row is resolved to Error with
-    /// an explicit message instead. This can under-report -- an unrelated concurrent event moves the
-    /// entity while ours never ran -- and that is the deliberate trade: under-reporting is recoverable
-    /// by a caller, double-firing is not.
-    /// </remarks>
     private async Task<Result<CommandRecord>> Resume(
         CommandRecord pending, SubmitCommandCommand command, CancellationToken ct)
     {
         var entity = entities.Load(pending.EntityId);
         if (entity is null)
             return Error.NotFound($"Entity '{pending.EntityId}' was not found.");
+
+        // For an InFlight row, another caller (or DeferredCommandDrainer) may currently hold a live
+        // claim: never overwrite a live claim with an indeterminate Error. Attempt the atomic claim
+        // first; only a row we actually reclaim (or a Pending row with no live claim) is evaluated
+        // against PreDispatchSeq.
+        if (pending.Status == CommandStatus.InFlight)
+        {
+            var now = clock().UtcDateTime;
+            var claimed = await commands.TryClaim(pending.CommandId, now, now - StaleClaimThreshold, ct);
+            if (!claimed.IsSuccess) return claimed.Error!;
+            if (!claimed.Value)
+            {
+                var current = await commands.Read(pending.CommandId, ct);
+                return current is null
+                    ? Error.Unexpected(
+                        "command_vanished_after_claim_lost",
+                        $"Command '{pending.CommandId}' could not be claimed and could not be read back.")
+                    : current;
+            }
+
+            if (entity.Seq != pending.PreDispatchSeq)
+            {
+                return await Resolve(
+                    pending,
+                    CommandStatus.Error,
+                    $"The outcome of this command is indeterminate: entity '{pending.EntityId}' advanced from "
+                    + $"seq {pending.PreDispatchSeq} to {entity.Seq} while the command was pending, so it was "
+                    + "not re-applied.",
+                    ct);
+            }
+
+            return await DispatchAndResolve(pending, command.Payload, ct);
+        }
 
         if (entity.Seq != pending.PreDispatchSeq)
         {
@@ -171,6 +219,8 @@ public sealed class CommandSubmitter(
     private async Task<Result<CommandRecord>> DispatchAndResolve(
         CommandRecord record, JsonObject? payload, CancellationToken ct)
     {
+        var preSeq = entities.Load(record.EntityId)?.Seq ?? record.PreDispatchSeq;
+
         DispatchOutcome outcome;
         try
         {
@@ -188,6 +238,30 @@ public sealed class CommandSubmitter(
             // Not rethrown: the submission IS recorded, which is exactly what 202 claims, and a 500
             // would tell the caller nothing was accepted when something was.
             return record with { Status = CommandStatus.InFlight };
+        }
+
+        if (outcome == DispatchOutcome.Deferred)
+        {
+            var deferred = await commands.Defer(record.CommandId, ct);
+            if (!deferred.IsSuccess) return deferred.Error!;
+
+            // Close the lost-wakeup race: if the in-flight activity already settled or moved the
+            // entity between Dispatch returning Deferred and Defer committing, drain immediately so
+            // the command never strands in Deferred.
+            var after = entities.Load(record.EntityId);
+            if (drainer is not null
+                && after is not null
+                && (after.Status != EntityStatus.InProgress || after.Seq != preSeq))
+            {
+                await drainer.DrainEntityAsync(record.EntityId, ct);
+                var current = await commands.Read(record.CommandId, ct);
+                if (current is not null)
+                {
+                    return current;
+                }
+            }
+
+            return record with { Status = CommandStatus.Deferred };
         }
 
         return await Resolve(record, StatusFor(outcome), DetailFor(outcome), ct);
@@ -212,28 +286,23 @@ public sealed class CommandSubmitter(
     /// <remarks>
     /// Exhaustive over every DispatchOutcome member, with no default arm. DispatchOutcome is the
     /// ENGINE's vocabulary -- a different assembly, a different author -- so a wildcard here would let
-    /// a sixth member silently acquire CommandStatus.Error with no build break, the same failure mode
+    /// a new member silently acquire CommandStatus.Error with no build break, the same failure mode
     /// ADR-0033 removed from CommandResponse.WireStatus by dropping ITS default arm. The compiler flags
     /// an unmapped member (CS8509) the moment DispatchOutcome grows one.
-    /// <para>
-    /// CS8524 is suppressed narrowly here, mirroring WireStatus's suppression and for the same reason:
-    /// it is a different diagnostic from CS8509 and this does not touch CS8509, which stays live.
-    /// DispatchOutcome only ever originates from the engine's own code, never from a cast or
-    /// Enum.Parse over caller-supplied data, so no out-of-range value can reach this method.
-    /// </para>
     /// </remarks>
 #pragma warning disable CS8524 // see the remarks above: no out-of-range DispatchOutcome can reach here
-    private static CommandStatus StatusFor(DispatchOutcome outcome) => outcome switch
+    internal static CommandStatus StatusFor(DispatchOutcome outcome) => outcome switch
     {
         DispatchOutcome.Transitioned => CommandStatus.Applied,
         DispatchOutcome.Failed => CommandStatus.Applied,
         DispatchOutcome.DroppedUnhandled => CommandStatus.DroppedUnhandled,
         DispatchOutcome.DroppedStale => CommandStatus.DroppedStale,
         DispatchOutcome.Error => CommandStatus.Error,
+        DispatchOutcome.Deferred => CommandStatus.Deferred,
     };
 #pragma warning restore CS8524
 
-    private static string? DetailFor(DispatchOutcome outcome) => outcome switch
+    internal static string? DetailFor(DispatchOutcome outcome) => outcome switch
     {
         DispatchOutcome.DroppedUnhandled =>
             "No transition matched this event in the entity's current state; the entity was not advanced.",

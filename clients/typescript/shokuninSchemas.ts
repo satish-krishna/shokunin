@@ -127,10 +127,9 @@ export type ShokuninModulesEntitiesTransportEntityResponse = {
 };
 
 /**
- * One row of a listing. Deliberately NOT EntityResponse: it drops Data, which is unbounded and would
- * dominate a page (exactly as DefinitionSummary drops Text), and which is JsonElement? -- the known
- * codegen trap that generates as "void | null" in the TypeScript client. The point read keeps Data
- * and keeps that generated type; a listing has no reason to inherit it.
+ * One row of a listing. Omits Data by default so unbounded entity payloads do not
+ * dominate list responses; populates Data only with the projected fields requested
+ * via the fields query parameter.
  */
 export type ShokuninModulesEntitiesTransportEntitySummaryResponse = {
   id?: string;
@@ -154,13 +153,15 @@ export type ShokuninModulesEntitiesTransportEntitySummaryResponse = {
    * @format date-time
    */
   closedAt?: string | null;
+  data?:
+    | (any | null)
+    | SystemCollectionsGenericDictionaryOfSystemStringAndSystemObject;
 };
 
 /**
- * One row of a listing. Deliberately NOT EntityResponse: it drops Data, which is unbounded and would
- * dominate a page (exactly as DefinitionSummary drops Text), and which is JsonElement? -- the known
- * codegen trap that generates as "void | null" in the TypeScript client. The point read keeps Data
- * and keeps that generated type; a listing has no reason to inherit it.
+ * One row of a listing. Omits Data by default so unbounded entity payloads do not
+ * dominate list responses; populates Data only with the projected fields requested
+ * via the fields query parameter.
  */
 export type ShokuninModulesEntitiesTransportEntitySummaryResponseArray =
   ShokuninModulesEntitiesTransportEntitySummaryResponse[];
@@ -204,6 +205,9 @@ export type ShokuninModulesWorkflowsTransportInstanceStatusResponse = {
   status?: string;
   data?: (any | null) | SystemNullableOfSystemTextJsonJsonElement;
 };
+
+export type SystemCollectionsGenericDictionaryOfSystemStringAndSystemObject =
+  Record<string, any>;
 
 export type SystemCollectionsGenericIReadOnlyListOfShokuninModulesEntitiesTransportTransitionResponse =
   ShokuninModulesEntitiesTransportTransitionResponse[];
