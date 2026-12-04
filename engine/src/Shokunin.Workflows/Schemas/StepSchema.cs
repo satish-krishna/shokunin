@@ -8,6 +8,13 @@ using Shokunin.Workflows.Paths;
 namespace Shokunin.Workflows.Schemas;
 
 /// <summary>
+/// One string-serialized enum field discovered on a step's output schema, pairing its simple
+/// JSONPath relative to the step's output root (e.g. <c>"$.decision"</c>) with its allowed string
+/// values for workflow builder outcome wiring.
+/// </summary>
+public sealed record StepOutputEnumField(string Path, IReadOnlyList<string> Values);
+
+/// <summary>
 /// Holds the input and output JSON Schema <see cref="JsonObject"/>s generated for one concrete
 /// <c>Shokunin.Workflows.Steps.SchemaStep&lt;TInput, TOutput&gt;</c> subtype via .NET's built-in
 /// <c>System.Text.Json.Schema.JsonSchemaExporter</c> -- see <see cref="IStepSchemaProvider"/>.
@@ -100,6 +107,109 @@ public sealed class StepSchema
         }
 
         return hasAnyNonNull ? true : null;
+    }
+
+    /// <summary>
+    /// Walks <see cref="Output"/> recursively (dereferencing internal <c>$ref</c> pointers while
+    /// guarding against recursive cycles) and returns every string-serialized enum property's
+    /// simple JSONPath relative to the step's output root (e.g. <c>"$.decision"</c>) alongside its
+    /// allowed string values. Numeric-serialized enums (<c>x-numeric-enum</c>) are excluded.
+    /// </summary>
+    public IReadOnlyList<StepOutputEnumField> ExtractOutputEnumFields()
+    {
+        var results = new List<StepOutputEnumField>();
+        var visitedRefs = new HashSet<string>(StringComparer.Ordinal);
+        CollectEnumFields(Output, "$", visitedRefs, results);
+        return results;
+    }
+
+    private void CollectEnumFields(
+        JsonObject schema,
+        string currentPath,
+        HashSet<string> visitedRefs,
+        List<StepOutputEnumField> results)
+    {
+        string? activeRef = null;
+        if (schema["$ref"] is JsonValue refVal && refVal.GetValueKind() == JsonValueKind.String)
+        {
+            activeRef = refVal.GetValue<string>();
+            if (!visitedRefs.Add(activeRef))
+            {
+                return;
+            }
+        }
+
+        try
+        {
+            var deref = Dereference(schema);
+            if (deref is null)
+            {
+                return;
+            }
+
+            if (currentPath != "$")
+            {
+                var enumValues = ExtractDirectStringEnumValues(deref);
+                if (enumValues is not null)
+                {
+                    results.Add(new StepOutputEnumField(currentPath, enumValues));
+                    return;
+                }
+            }
+
+            var properties = FindProperties(deref);
+            if (properties is null)
+            {
+                return;
+            }
+
+            foreach (var (propName, propNode) in properties)
+            {
+                if (propNode is JsonObject propSchema)
+                {
+                    CollectEnumFields(propSchema, $"{currentPath}.{propName}", visitedRefs, results);
+                }
+            }
+        }
+        finally
+        {
+            if (activeRef is not null)
+            {
+                visitedRefs.Remove(activeRef);
+            }
+        }
+    }
+
+    private static IReadOnlyList<string>? ExtractDirectStringEnumValues(JsonObject resolved)
+    {
+        if (resolved[StepSchemaProvider.NumericEnumExtensionKey] is JsonValue flag
+            && flag.GetValueKind() == JsonValueKind.True)
+        {
+            return null;
+        }
+
+        if (resolved["enum"] is not JsonArray enumValues)
+        {
+            return null;
+        }
+
+        var values = new List<string>();
+        foreach (var item in enumValues)
+        {
+            if (item is null)
+            {
+                continue;
+            }
+
+            if (item is not JsonValue val || val.GetValueKind() != JsonValueKind.String)
+            {
+                return null;
+            }
+
+            values.Add(val.GetValue<string>());
+        }
+
+        return values.Count > 0 ? values : null;
     }
 
     private static IReadOnlyList<string>? RelativizeOutcomePath(string? outputPath, string outcomeFrom)

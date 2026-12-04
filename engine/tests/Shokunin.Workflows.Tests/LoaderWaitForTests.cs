@@ -26,6 +26,7 @@ public class LoaderWaitForTests
     {
       "id": "loader-waitfor",
       "version": 1,
+      "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
       "steps": [
         { "id": "seed", "stepType": "SetKey", "outputPath": "$.kata", "next": "wait" },
         { "id": "wait", "stepType": "noop", "waitFor": { "event": "kata.done", "key": "$.kata.correlationKey" }, "outputPath": "$.outcome", "next": "done" },
@@ -36,8 +37,10 @@ public class LoaderWaitForTests
 
     /// <summary>Writes a constant correlation key to <c>$.kata</c> -- mirrors <c>LoaderLeafTests</c>'
     /// plain <see cref="SchemaStep{TIn,TOut}"/> test doubles (whole-document bind, no ctor deps).</summary>
-    public sealed class SetKeyStep : SchemaStep<JsonObject, SetKeyStep.Out>
+    public sealed class SetKeyStep : SchemaStep<JsonObject, SetKeyStep.Out>, Shokunin.Workflows.Metadata.IStepMetadata
     {
+        public static Shokunin.Workflows.Metadata.StepMetadata Metadata { get; } = new("SetKeyStep", "Test step SetKeyStep.", "Test");
+
         // [JsonProperty] pins the serialized key to lowercase "correlationKey" -- SchemaStep's
         // WriteOutput uses JsonNode.FromObject with no camelCase resolver, so a bare record property
         // would otherwise serialize PascalCase ("CorrelationKey"), which would not match the JSON
@@ -49,8 +52,10 @@ public class LoaderWaitForTests
     }
 
     /// <summary>Marks completion at <c>$.done</c> -- mirrors <c>TimerDurabilityTests.MarkAfterStep</c>.</summary>
-    public sealed class MarkDoneStep : SchemaStep<JsonObject, bool>
+    public sealed class MarkDoneStep : SchemaStep<JsonObject, bool>, Shokunin.Workflows.Metadata.IStepMetadata
     {
+        public static Shokunin.Workflows.Metadata.StepMetadata Metadata { get; } = new("MarkDoneStep", "Test step MarkDoneStep.", "Test");
+
         protected override Task<bool> Execute(JsonObject input, IStepExecutionContext ctx) => Task.FromResult(true);
     }
 
@@ -128,6 +133,7 @@ public class LoaderWaitForTests
         {
           "id": "loader-waitfor-bad-outcomes",
           "version": 1,
+          "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
           "steps": [
             { "id": "wait", "stepType": "noop", "waitFor": { "event": "kata.done", "key": "corr-1" },
               "outcomes": { "low": "done" } },
@@ -151,6 +157,7 @@ public class LoaderWaitForTests
         {
           "id": "loader-waitfor-bad-do",
           "version": 1,
+          "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
           "steps": [
             { "id": "wait", "stepType": "noop", "waitFor": { "event": "kata.done", "key": "corr-1" },
               "do": [ { "id": "inner", "stepType": "noop" } ] }

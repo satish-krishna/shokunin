@@ -169,8 +169,10 @@ public class ErrorHandlingTests : IClassFixture<MongoFixture>
     }
 
     /// <summary>A step whose <see cref="Execute"/> ALWAYS throws -- drives the onError behaviors under test.</summary>
-    public class AlwaysThrowsStep : SchemaStep<Ignored, MarkerOut>
+    public class AlwaysThrowsStep : SchemaStep<Ignored, MarkerOut>, Shokunin.Workflows.Metadata.IStepMetadata
     {
+        public static Shokunin.Workflows.Metadata.StepMetadata Metadata { get; } = new("AlwaysThrowsStep", "Test step AlwaysThrowsStep.", "Test");
+
         private readonly ExecutionCounter? _executionCounter;
 
         /// <summary>
@@ -191,8 +193,10 @@ public class ErrorHandlingTests : IClassFixture<MongoFixture>
     }
 
     /// <summary>Resolved by <c>"stepType": "mark-compensated"</c> -- the compensation target for the compensate test.</summary>
-    public class MarkCompensatedStep : SchemaStep<Ignored, MarkerOut>
+    public class MarkCompensatedStep : SchemaStep<Ignored, MarkerOut>, Shokunin.Workflows.Metadata.IStepMetadata
     {
+        public static Shokunin.Workflows.Metadata.StepMetadata Metadata { get; } = new("MarkCompensatedStep", "Test step MarkCompensatedStep.", "Test");
+
         protected override Task<MarkerOut> Execute(Ignored input, IStepExecutionContext ctx)
         {
             return Task.FromResult(new MarkerOut("compensated"));
@@ -207,6 +211,7 @@ public class ErrorHandlingTests : IClassFixture<MongoFixture>
     {
       "id": "error-handling-max-retries-suspend",
       "version": 1,
+      "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
       "steps": [
         {
           "id": "poison",
@@ -289,6 +294,7 @@ public class ErrorHandlingTests : IClassFixture<MongoFixture>
     {
       "id": "error-handling-max-retries-terminate",
       "version": 1,
+      "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
       "steps": [
         {
           "id": "poison",
@@ -365,6 +371,7 @@ public class ErrorHandlingTests : IClassFixture<MongoFixture>
     {
       "id": "error-handling-max-retries-compensate",
       "version": 1,
+      "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
       "steps": [
         {
           "id": "poison",
@@ -452,6 +459,7 @@ public class ErrorHandlingTests : IClassFixture<MongoFixture>
     {
       "id": "error-handling-terminate",
       "version": 1,
+      "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
       "steps": [
         { "id": "poison", "stepType": "always-throws", "onError": { "behavior": "terminate" } }
       ]
@@ -504,6 +512,7 @@ public class ErrorHandlingTests : IClassFixture<MongoFixture>
     {
       "id": "error-handling-compensate",
       "version": 1,
+      "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
       "steps": [
         {
           "id": "poison",

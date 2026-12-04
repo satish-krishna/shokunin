@@ -13,8 +13,10 @@ namespace Shokunin.Statecharts.Durable.Tests;
 /// forever (ADR-0009). Mirrors <c>Shokunin.Workflows.Tests.ErrorHandlingTests.AlwaysThrowsStep</c>
 /// (a different project, cannot be reused directly).
 /// </summary>
-public sealed class ThrowingStep : SchemaStep<JsonObject, JsonObject>
+public sealed class ThrowingStep : SchemaStep<JsonObject, JsonObject>, Shokunin.Workflows.Metadata.IStepMetadata
 {
+    public static Shokunin.Workflows.Metadata.StepMetadata Metadata { get; } = new("ThrowingStep", "Test step ThrowingStep.", "Test");
+
     protected override Task<JsonObject> Execute(JsonObject input, IStepExecutionContext ctx) =>
         throw new InvalidOperationException("ThrowingStep always throws (fail-wf.json's activity).");
 }

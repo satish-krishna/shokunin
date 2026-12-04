@@ -60,6 +60,13 @@ public class BinderRegistry : IBinderRegistry
     }
 
     /// <inheritdoc />
+    string IBinderRegistry.DefaultLanguage => DefaultLanguage;
+
+    /// <inheritdoc />
+    public IReadOnlyCollection<string> GetRegisteredLanguages() =>
+        _binders.Keys.OrderBy(k => k, StringComparer.OrdinalIgnoreCase).ToArray();
+
+    /// <inheritdoc />
     public IPathBinder Resolve(string? languageName)
     {
         var effectiveName = string.IsNullOrEmpty(languageName) ? DefaultLanguage : languageName;

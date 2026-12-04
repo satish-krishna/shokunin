@@ -1,6 +1,7 @@
 {
   "id": "test-wf",
   "version": 1,
+  "metadata": { "displayName": "test-wf", "description": "Fixture workflow test-wf.", "category": "Test" },
   "inputLanguage": "jmespath",
   "steps": [
     { "id": "emit", "stepType": "emit-outcome", "inputPath": "`{\"event\": \"test.passed\"}`" }

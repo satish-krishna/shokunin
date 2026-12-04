@@ -30,6 +30,11 @@ internal static class StatechartFixtures
     {
       "id": "PLACEHOLDER",
       "version": 1,
+      "metadata": {
+        "displayName": "Stub Activity",
+        "description": "Long-running delay stub for integration tests.",
+        "category": "Test"
+      },
       "steps": [ { "id": "done", "stepType": "noop", "delay": "01:00:00" } ]
     }
     """;

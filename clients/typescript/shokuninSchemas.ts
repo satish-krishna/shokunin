@@ -71,6 +71,171 @@ export type ShokuninModulesDefinitionsTransportPublishDefinitionRequest = {
   text?: string;
 };
 
+export type ShokuninModulesDiscoveryTransportDiscoveryCapabilitiesResponse = {
+  expressionLanguages?:
+    (any | null) | ShokuninModulesDiscoveryTransportExpressionLanguagesResponse;
+  statechart?:
+    | (any | null)
+    | ShokuninModulesDiscoveryTransportStatechartConventionsResponse;
+};
+
+export type ShokuninModulesDiscoveryTransportDiscoveryStepResponse = {
+  logicalName?: string;
+  kind?: string;
+  displayName?: string;
+  description?: string;
+  category?: string;
+  tags?: SystemStringArray;
+  version?: string | null;
+  icon?: string | null;
+  documentationUrl?: string | null;
+  deprecated?: boolean;
+  deprecationReason?: string | null;
+  capabilities?: ShokuninModulesDiscoveryTransportStepCapabilitiesResponse;
+  inputSchema?:
+    | (any | null)
+    | SystemCollectionsGenericDictionaryOfSystemStringAndSystemObject;
+  outputSchema?:
+    | (any | null)
+    | SystemCollectionsGenericDictionaryOfSystemStringAndSystemObject;
+  configSchema?:
+    | (any | null)
+    | SystemCollectionsGenericDictionaryOfSystemStringAndSystemObject;
+  outputEnumFields?: ShokuninModulesDiscoveryTransportStepOutputEnumFieldResponseArray;
+  defaultOutcomePath?: string | null;
+  extensions?: SystemCollectionsGenericDictionaryOfSystemStringAndSystemString;
+};
+
+export type ShokuninModulesDiscoveryTransportDiscoveryStepResponseArray =
+  ShokuninModulesDiscoveryTransportDiscoveryStepResponse[];
+
+export type ShokuninModulesDiscoveryTransportDiscoveryWorkflowDetailResponse = {
+  id?: string;
+  /**
+   * @format int32
+   */
+  catalogVersion?: number | null;
+  /**
+   * @format int32
+   */
+  definitionVersion?: number;
+  source?: string;
+  status?: string;
+  displayName?: string;
+  description?: string;
+  category?: string;
+  tags?: SystemStringArray;
+  inputLanguage?: string;
+  emittedEvents?: ShokuninModulesDiscoveryTransportWorkflowEmittedEventResponseArray;
+  inputSchema?:
+    | (any | null)
+    | SystemCollectionsGenericDictionaryOfSystemStringAndSystemObject;
+  outputSchema?:
+    | (any | null)
+    | SystemCollectionsGenericDictionaryOfSystemStringAndSystemObject;
+  referencedStepTypes?: SystemStringArray;
+  missingStepTypes?: SystemStringArray;
+  /**
+   * @format int32
+   */
+  stepCount?: number;
+  /**
+   * @format date-time
+   */
+  createdUtc?: string | null;
+};
+
+export type ShokuninModulesDiscoveryTransportDiscoveryWorkflowSummaryResponse =
+  {
+    id?: string;
+    /**
+     * @format int32
+     */
+    catalogVersion?: number | null;
+    /**
+     * @format int32
+     */
+    definitionVersion?: number;
+    source?: string;
+    status?: string;
+    displayName?: string;
+    description?: string;
+    category?: string;
+    tags?: SystemStringArray;
+    inputLanguage?: string;
+    emittedEvents?: ShokuninModulesDiscoveryTransportWorkflowEmittedEventResponseArray;
+    referencedStepTypes?: SystemStringArray;
+    missingStepTypes?: SystemStringArray;
+    /**
+     * @format int32
+     */
+    stepCount?: number;
+    /**
+     * @format date-time
+     */
+    createdUtc?: string | null;
+  };
+
+export type ShokuninModulesDiscoveryTransportDiscoveryWorkflowSummaryResponseArray =
+  ShokuninModulesDiscoveryTransportDiscoveryWorkflowSummaryResponse[];
+
+export type ShokuninModulesDiscoveryTransportExpressionLanguagesResponse = {
+  ["default"]?: string;
+  supported?: SystemStringArray;
+};
+
+export type ShokuninModulesDiscoveryTransportListDiscoveryStepsResponse = {
+  items?: ShokuninModulesDiscoveryTransportDiscoveryStepResponseArray;
+};
+
+export type ShokuninModulesDiscoveryTransportListDiscoveryWorkflowsResponse = {
+  items?: ShokuninModulesDiscoveryTransportDiscoveryWorkflowSummaryResponseArray;
+  nextCursor?: string | null;
+};
+
+export type ShokuninModulesDiscoveryTransportStatechartConventionsResponse = {
+  guardLanguage?: string;
+  reservedEventPrefix?: string;
+  systemEvents?: ShokuninModulesDiscoveryTransportSystemEventResponseArray;
+};
+
+export type ShokuninModulesDiscoveryTransportStepCapabilitiesResponse = {
+  isContainer?: boolean;
+  allowsBodyWriteBack?: boolean;
+  supportsInputPath?: boolean;
+  supportsOutputPath?: boolean;
+  supportsNext?: boolean;
+  supportsOutcomes?: boolean;
+  supportsOnError?: boolean;
+};
+
+export type ShokuninModulesDiscoveryTransportStepOutputEnumFieldResponse = {
+  path?: string;
+  values?: SystemStringArray;
+};
+
+export type ShokuninModulesDiscoveryTransportStepOutputEnumFieldResponseArray =
+  ShokuninModulesDiscoveryTransportStepOutputEnumFieldResponse[];
+
+export type ShokuninModulesDiscoveryTransportSystemEventResponse = {
+  event?: string;
+  description?: string;
+};
+
+export type ShokuninModulesDiscoveryTransportSystemEventResponseArray =
+  ShokuninModulesDiscoveryTransportSystemEventResponse[];
+
+export type ShokuninModulesDiscoveryTransportWorkflowEmittedEventResponse = {
+  event?: string;
+  description?: string | null;
+  payloadSchema?:
+    | (any | null)
+    | SystemCollectionsGenericDictionaryOfSystemStringAndSystemObject;
+};
+
+export type ShokuninModulesDiscoveryTransportWorkflowEmittedEventResponseArray =
+  ShokuninModulesDiscoveryTransportWorkflowEmittedEventResponse[];
+
 /**
  * The command resource. It deliberately carries neither the fingerprint nor preDispatchSeq: both are
  * internal arbitration state, and exposing the fingerprint would invite clients to compute it
@@ -209,9 +374,15 @@ export type ShokuninModulesWorkflowsTransportInstanceStatusResponse = {
 export type SystemCollectionsGenericDictionaryOfSystemStringAndSystemObject =
   Record<string, any>;
 
+export type SystemCollectionsGenericDictionaryOfSystemStringAndSystemString = {
+  [key: string]: string;
+};
+
 export type SystemCollectionsGenericIReadOnlyListOfShokuninModulesEntitiesTransportTransitionResponse =
   ShokuninModulesEntitiesTransportTransitionResponse[];
 
 export type SystemNullableOfSystemTextJsonJsonElement = void;
+
+export type SystemStringArray = string[];
 
 export type SystemTextJsonJsonElement = void;

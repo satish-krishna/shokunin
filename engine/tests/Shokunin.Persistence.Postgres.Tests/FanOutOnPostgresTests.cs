@@ -118,14 +118,18 @@ public class FanOutOnPostgresTests : IClassFixture<PostgresFixture>
         public static readonly Unit Value = new();
     }
 
-    public sealed class NoopStep : SchemaStep<JsonObject, Unit>
+    public sealed class NoopStep : SchemaStep<JsonObject, Unit>, Shokunin.Workflows.Metadata.IStepMetadata
     {
+        public static Shokunin.Workflows.Metadata.StepMetadata Metadata { get; } = new("NoopStep", "Test step NoopStep.", "Test");
+
         protected override Task<Unit> Execute(JsonObject input, IStepExecutionContext ctx) => Task.FromResult(Unit.Value);
     }
 
     /// <summary>The deferred (schedule) branch's body -- mirrors <c>LoaderScheduleTests.MarkScheduledBodyStep</c>.</summary>
-    public sealed class MarkScheduledBodyStep : SchemaStep<JsonObject, Unit>
+    public sealed class MarkScheduledBodyStep : SchemaStep<JsonObject, Unit>, Shokunin.Workflows.Metadata.IStepMetadata
     {
+        public static Shokunin.Workflows.Metadata.StepMetadata Metadata { get; } = new("MarkScheduledBodyStep", "Test step MarkScheduledBodyStep.", "Test");
+
         protected override Task<Unit> Execute(JsonObject input, IStepExecutionContext ctx)
         {
             ((JsonObject)ctx.Workflow.Data)["scheduled"] = true;
@@ -134,8 +138,10 @@ public class FanOutOnPostgresTests : IClassFixture<PostgresFixture>
     }
 
     /// <summary>The `next` (main-continuation) branch's body -- mirrors <c>LoaderScheduleTests.MarkMainContinuedBodyStep</c>.</summary>
-    public sealed class MarkMainContinuedBodyStep : SchemaStep<JsonObject, Unit>
+    public sealed class MarkMainContinuedBodyStep : SchemaStep<JsonObject, Unit>, Shokunin.Workflows.Metadata.IStepMetadata
     {
+        public static Shokunin.Workflows.Metadata.StepMetadata Metadata { get; } = new("MarkMainContinuedBodyStep", "Test step MarkMainContinuedBodyStep.", "Test");
+
         protected override Task<Unit> Execute(JsonObject input, IStepExecutionContext ctx)
         {
             ((JsonObject)ctx.Workflow.Data)["mainContinued"] = true;
@@ -158,6 +164,7 @@ public class FanOutOnPostgresTests : IClassFixture<PostgresFixture>
         const string json = """
         {
           "id": "loader-schedule-restart", "version": 1,
+          "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
           "steps": [
             { "id": "s", "stepType": "noop", "schedule": "00:00:05", "next": "main",
               "do": [ { "id": "mark", "stepType": "MarkScheduled" } ] },

@@ -30,6 +30,7 @@ public class LoaderDelayTests
         const string json = """
         {
           "id": "wf-delay-branch", "version": 1,
+          "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
           "steps": [
             { "id": "d", "stepType": "noop", "delay": "00:00:01",
               "outcomes": { "a": "x" }, "outcomeFrom": "$.k" },
@@ -50,6 +51,7 @@ public class LoaderDelayTests
         const string json = """
         {
           "id": "wf-delay-do", "version": 1,
+          "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
           "steps": [
             { "id": "d", "stepType": "noop", "delay": "00:00:01",
               "do": [ { "id": "b", "stepType": "noop" } ] }
@@ -69,6 +71,7 @@ public class LoaderDelayTests
         const string json = """
         {
           "id": "wf-delay-complete", "version": 1,
+          "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
           "steps": [
             { "id": "d", "stepType": "noop", "delay": "00:00:01", "next": "mark" },
             { "id": "mark", "stepType": "MarkStep" }
@@ -109,6 +112,7 @@ public class LoaderDelayTests
         const string json = """
         {
           "id": "wf-delay-bad-path", "version": 1,
+          "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
           "steps": [
             { "id": "d", "stepType": "noop", "delay": "$.missing" }
           ]
@@ -166,8 +170,10 @@ public class LoaderDelayTests
 /// A PLAIN (whole-document-bound) post-delay marker step, test-local: records that it ran into the
 /// shared <see cref="IItemSink"/> harness. Mirrors <c>LoaderIfTests.AfterIfStep</c>'s shape.
 /// </summary>
-public sealed class MarkAfterDelayStep : SchemaStep<JsonObject, Unit>
+public sealed class MarkAfterDelayStep : SchemaStep<JsonObject, Unit>, Shokunin.Workflows.Metadata.IStepMetadata
 {
+    public static Shokunin.Workflows.Metadata.StepMetadata Metadata { get; } = new("MarkAfterDelayStep", "Test step MarkAfterDelayStep.", "Test");
+
     private readonly IItemSink _sink;
 
     public MarkAfterDelayStep(IItemSink sink) => _sink = sink;

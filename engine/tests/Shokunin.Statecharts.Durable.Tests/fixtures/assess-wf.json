@@ -1,6 +1,7 @@
 {
   "id": "assess-wf",
   "version": 1,
+  "metadata": { "displayName": "assess-wf", "description": "Fixture workflow assess-wf.", "category": "Test" },
   "inputLanguage": "jmespath",
   "steps": [
     {

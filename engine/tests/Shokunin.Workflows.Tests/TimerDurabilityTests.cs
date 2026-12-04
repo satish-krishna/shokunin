@@ -115,13 +115,17 @@ public class TimerDurabilityTests : IClassFixture<MongoFixture>
     // each writing a single boolean marker at its declared outputPath.
     // ------------------------------------------------------------------------------------------
 
-    public sealed class MarkBeforeStep : SchemaStep<JsonObject, bool>
+    public sealed class MarkBeforeStep : SchemaStep<JsonObject, bool>, Shokunin.Workflows.Metadata.IStepMetadata
     {
+        public static Shokunin.Workflows.Metadata.StepMetadata Metadata { get; } = new("MarkBeforeStep", "Test step MarkBeforeStep.", "Test");
+
         protected override Task<bool> Execute(JsonObject input, IStepExecutionContext ctx) => Task.FromResult(true);
     }
 
-    public sealed class MarkAfterStep : SchemaStep<JsonObject, bool>
+    public sealed class MarkAfterStep : SchemaStep<JsonObject, bool>, Shokunin.Workflows.Metadata.IStepMetadata
     {
+        public static Shokunin.Workflows.Metadata.StepMetadata Metadata { get; } = new("MarkAfterStep", "Test step MarkAfterStep.", "Test");
+
         protected override Task<bool> Execute(JsonObject input, IStepExecutionContext ctx) => Task.FromResult(true);
     }
 
@@ -133,8 +137,10 @@ public class TimerDurabilityTests : IClassFixture<MongoFixture>
     /// so the mid-loop restart window -- wait for count >= 2, then kill the host -- has room to prove
     /// the loop resumes and iterates further rather than merely finishing on the next tick).
     /// </summary>
-    public sealed class IncrementCountStep : SchemaStep<JsonObject, Unit>
+    public sealed class IncrementCountStep : SchemaStep<JsonObject, Unit>, Shokunin.Workflows.Metadata.IStepMetadata
     {
+        public static Shokunin.Workflows.Metadata.StepMetadata Metadata { get; } = new("IncrementCountStep", "Test step IncrementCountStep.", "Test");
+
         protected override Task<Unit> Execute(JsonObject input, IStepExecutionContext ctx)
         {
             var data = (JsonObject)ctx.Workflow.Data;
@@ -156,6 +162,7 @@ public class TimerDurabilityTests : IClassFixture<MongoFixture>
         {
           "id": "loader-delay-restart",
           "version": 1,
+          "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
           "steps": [
             { "id": "before", "stepType": "MarkBefore", "outputPath": "$.before", "next": "d" },
             { "id": "d", "stepType": "noop", "delay": "00:00:04", "next": "after" },
@@ -253,6 +260,7 @@ public class TimerDurabilityTests : IClassFixture<MongoFixture>
         {
           "id": "loader-recur-restart",
           "version": 1,
+          "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
           "steps": [
             { "id": "r", "stepType": "noop", "recur": { "every": "00:00:01", "until": "$.done" },
               "do": [ { "id": "inc", "stepType": "IncrementCount" } ] }
@@ -351,6 +359,7 @@ public class TimerDurabilityTests : IClassFixture<MongoFixture>
         const string json = """
         {
           "id": "loader-schedule-restart", "version": 1,
+          "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
           "steps": [
             { "id": "s", "stepType": "noop", "schedule": "00:00:05", "next": "main",
               "do": [ { "id": "mark", "stepType": "MarkScheduled" } ] },

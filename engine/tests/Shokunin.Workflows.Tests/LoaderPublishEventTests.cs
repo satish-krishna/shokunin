@@ -26,6 +26,7 @@ public class LoaderPublishEventTests
     {
       "id": "loader-publish-waiter",
       "version": 1,
+      "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
       "steps": [
         { "id": "wait", "stepType": "noop", "waitFor": { "event": "e1", "key": "k1" }, "outputPath": "$.got" }
       ]
@@ -36,6 +37,7 @@ public class LoaderPublishEventTests
     {
       "id": "loader-publish-emitter",
       "version": 1,
+      "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
       "steps": [
         { "id": "emit", "stepType": "noop", "publishEvent": { "event": "e1", "key": "k1", "payload": "$.body" } }
       ]
@@ -62,9 +64,9 @@ public class LoaderPublishEventTests
     [Fact]
     public async Task PublishEvent_step_emits_the_event_that_resumes_a_parked_waitFor()
     {
-        var (provider, loader) = TimerTestHarness.BuildInMemoryHost(
-            new ServiceCollection(),
-            ("PublishEvent", typeof(PublishEventStep)));
+        var services = new ServiceCollection();
+        services.AddTransient<PublishEventStep>();
+        var (provider, loader) = TimerTestHarness.BuildInMemoryHost(services);
         var host = provider.GetRequiredService<IWorkflowHost>();
         var workflowRegistry = provider.GetRequiredService<IWorkflowRegistry>();
         var persistence = provider.GetRequiredService<IPersistenceProvider>();
@@ -94,6 +96,7 @@ public class LoaderPublishEventTests
         {
           "id": "loader-publish-bad-outcomes",
           "version": 1,
+          "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
           "steps": [
             { "id": "emit", "stepType": "noop", "publishEvent": { "event": "e1", "key": "k1" },
               "outcomes": { "low": "done" } },
@@ -117,6 +120,7 @@ public class LoaderPublishEventTests
         {
           "id": "loader-publish-bad-do",
           "version": 1,
+          "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
           "steps": [
             { "id": "emit", "stepType": "noop", "publishEvent": { "event": "e1", "key": "k1" },
               "do": [ { "id": "inner", "stepType": "noop" } ] }

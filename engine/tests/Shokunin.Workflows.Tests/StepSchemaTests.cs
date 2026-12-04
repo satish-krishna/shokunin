@@ -33,8 +33,10 @@ public class StepSchemaTests
 
     public record ApprovalOutput(ApprovalDecision Decision, string? Reason);
 
-    public class ApprovalStep : SchemaStep<ApprovalInput, ApprovalOutput>
+    public class ApprovalStep : SchemaStep<ApprovalInput, ApprovalOutput>, Shokunin.Workflows.Metadata.IStepMetadata
     {
+        public static Shokunin.Workflows.Metadata.StepMetadata Metadata { get; } = new("ApprovalStep", "Test step ApprovalStep.", "Test");
+
         public ApprovalStep()
         {
             OutputPath = "$.score";
@@ -69,8 +71,10 @@ public class StepSchemaTests
         [property: JsonConverter(typeof(NumericDecisionConverter))] ExplicitNumericDecision Decision,
         string? Reason);
 
-    public class NumericDecisionStep : SchemaStep<ApprovalInput, NumericOutput>
+    public class NumericDecisionStep : SchemaStep<ApprovalInput, NumericOutput>, Shokunin.Workflows.Metadata.IStepMetadata
     {
+        public static Shokunin.Workflows.Metadata.StepMetadata Metadata { get; } = new("NumericDecisionStep", "Test step NumericDecisionStep.", "Test");
+
         public NumericDecisionStep()
         {
             OutputPath = "$.score";
@@ -83,8 +87,10 @@ public class StepSchemaTests
         }
     }
 
-    public class RootMergeStep : SchemaStep<ApprovalInput, ApprovalOutput>
+    public class RootMergeStep : SchemaStep<ApprovalInput, ApprovalOutput>, Shokunin.Workflows.Metadata.IStepMetadata
     {
+        public static Shokunin.Workflows.Metadata.StepMetadata Metadata { get; } = new("RootMergeStep", "Test step RootMergeStep.", "Test");
+
         public RootMergeStep()
         {
             OutcomeFrom = "$.decision";

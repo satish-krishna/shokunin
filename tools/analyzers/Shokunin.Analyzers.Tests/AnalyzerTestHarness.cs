@@ -208,4 +208,35 @@ internal static class AnalyzerTestHarness
             solution.GetProject(projectId)!.WithAssemblyName(fromAssembly).Solution);
         await test.RunAsync();
     }
+
+    public const string StepMetadataStubs = """
+        namespace Shokunin.Workflows.Steps
+        {
+            public abstract class SchemaStep<TInput, TOutput> { }
+        }
+
+        namespace Shokunin.Workflows.Metadata
+        {
+            public sealed class StepMetadata
+            {
+                public StepMetadata(string displayName, string description, string category) { }
+            }
+
+            public interface IStepMetadata
+            {
+            }
+        }
+        """;
+
+    public static async Task VerifyStepMetadata(string source, params DiagnosticResult[] expected)
+    {
+        var test = new CSharpAnalyzerTest<StepMetadataAnalyzer, DefaultVerifier>
+        {
+            TestCode = source + "\n" + StepMetadataStubs,
+        };
+        test.ExpectedDiagnostics.AddRange(expected);
+        test.SolutionTransforms.Add((solution, projectId) =>
+            solution.GetProject(projectId)!.WithAssemblyName("Shokunin.Workflows.Sample").Solution);
+        await test.RunAsync();
+    }
 }

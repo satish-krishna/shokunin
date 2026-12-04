@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Flurl.Http;
 using Flurl.Http.Content;
+using Shokunin.Workflows.Metadata;
 using Shokunin.Workflows.Steps;
 using WorkflowCore.Interface;
 
@@ -47,8 +48,16 @@ public sealed class HttpCallOut
 /// <see cref="HttpCallOut"/> data (<c>{status, body}</c>) for the workflow to branch on, never as a
 /// thrown <see cref="FlurlHttpException"/> that would fault the step.
 /// </remarks>
-public sealed class HttpCallStep : SchemaStep<HttpCallIn, HttpCallOut>
+public sealed class HttpCallStep : SchemaStep<HttpCallIn, HttpCallOut>, IStepMetadata
 {
+    public static StepMetadata Metadata { get; } = new(
+        DisplayName: "HTTP Call",
+        Description: "Sends an HTTP request configured from workflow data and writes the HTTP status code and response body back to workflow data.",
+        Category: "Integration",
+        Tags: ["http", "rest", "integration"],
+        Version: "1.0.0",
+        Icon: "globe");
+
     private readonly IFlurlClient _client;
 
     public HttpCallStep(IFlurlClient client)

@@ -37,7 +37,7 @@ public class LoaderParallelTests
 {
     private const string ParallelJson = """
     {
-      "id": "fan", "version": 1, "inputLanguage": "jmespath",
+      "id": "fan", "version": 1, "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" }, "inputLanguage": "jmespath",
       "steps": [
         { "id": "par", "stepType": "parallel", "branches": [
             [ { "id": "b1", "stepType": "MarkStep" } ],
@@ -90,6 +90,7 @@ public class LoaderParallelTests
         const string json = """
         {
           "id": "bad", "version": 1,
+          "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
           "steps": [
             { "id": "par", "stepType": "NotParallel", "branches": [ [ { "id": "b1", "stepType": "MarkStep" } ] ] }
           ]
@@ -107,6 +108,7 @@ public class LoaderParallelTests
         const string json = """
         {
           "id": "bad", "version": 1,
+          "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
           "steps": [
             { "id": "par", "stepType": "parallel", "outcomeFrom": "x", "outcomes": { "a": "done" },
               "branches": [ [ { "id": "b1", "stepType": "MarkStep" } ] ] },
@@ -126,6 +128,7 @@ public class LoaderParallelTests
         const string json = """
         {
           "id": "bad", "version": 1,
+          "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
           "steps": [
             { "id": "par", "stepType": "parallel", "branches": [] }
           ]
@@ -143,6 +146,7 @@ public class LoaderParallelTests
         const string json = """
         {
           "id": "bad", "version": 1,
+          "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
           "steps": [
             { "id": "par", "stepType": "parallel", "branches": [ [] ] }
           ]
@@ -160,6 +164,7 @@ public class LoaderParallelTests
         const string json = """
         {
           "id": "bad", "version": 1,
+          "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
           "steps": [
             { "id": "par", "stepType": "parallel", "branches": [
                 [ { "id": "b1", "stepType": "while", "while": "true",
@@ -180,6 +185,7 @@ public class LoaderParallelTests
         const string json = """
         {
           "id": "bad", "version": 1,
+          "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
           "steps": [
             { "id": "par", "stepType": "parallel", "branches": [
                 [ { "id": "b1", "stepType": "MarkStep", "outcomeFrom": "x", "outcomes": { "a": "b1" } } ]
@@ -199,6 +205,7 @@ public class LoaderParallelTests
         const string json = """
         {
           "id": "bad", "version": 1,
+          "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
           "steps": [
             { "id": "par", "stepType": "parallel", "branches": [
                 [ { "id": "b1", "stepType": "MarkStep", "outputPath": "x" } ]
@@ -261,8 +268,10 @@ public class LoaderParallelTests
 /// from Data (read-only) and its output is discarded (<see cref="SchemaStepOutputMode.Discarded"/> is
 /// applied by <see cref="Shokunin.Workflows.Loading.Shapes.ParallelStrategy"/>, not here).
 /// </summary>
-public sealed class MarkStep : SchemaStep<JsonObject, Unit>
+public sealed class MarkStep : SchemaStep<JsonObject, Unit>, Shokunin.Workflows.Metadata.IStepMetadata
 {
+    public static Shokunin.Workflows.Metadata.StepMetadata Metadata { get; } = new("MarkStep", "Test step MarkStep.", "Test");
+
     private readonly IItemSink _sink;
     public MarkStep(IItemSink sink) => _sink = sink;
     protected override Task<Unit> Execute(JsonObject input, IStepExecutionContext ctx)
@@ -276,8 +285,10 @@ public sealed class MarkStep : SchemaStep<JsonObject, Unit>
 /// A PLAIN marker step for the parallel container's `next` continuation -- proves the container
 /// joins all branches and advances past itself rather than dead-ending.
 /// </summary>
-public sealed class AfterStep : SchemaStep<JsonObject, Unit>
+public sealed class AfterStep : SchemaStep<JsonObject, Unit>, Shokunin.Workflows.Metadata.IStepMetadata
 {
+    public static Shokunin.Workflows.Metadata.StepMetadata Metadata { get; } = new("AfterStep", "Test step AfterStep.", "Test");
+
     private readonly IItemSink _sink;
     public AfterStep(IItemSink sink) => _sink = sink;
     protected override Task<Unit> Execute(JsonObject input, IStepExecutionContext ctx)

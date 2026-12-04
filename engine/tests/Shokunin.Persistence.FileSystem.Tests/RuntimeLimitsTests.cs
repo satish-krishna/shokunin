@@ -149,6 +149,7 @@ public sealed class RuntimeLimitsTests : IDisposable
     {
       "id": "settle-no-event-wf",
       "version": 1,
+      "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
       "steps": [
         { "id": "work", "stepType": "record-settle-payload" }
       ]
@@ -159,6 +160,7 @@ public sealed class RuntimeLimitsTests : IDisposable
     {
       "id": "terminal-no-event-wf",
       "version": 1,
+      "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
       "steps": [
         { "id": "cleanup", "stepType": "terminal-cleanup-no-event" }
       ]
@@ -169,14 +171,18 @@ public sealed class RuntimeLimitsTests : IDisposable
     {
       "id": "terminal-with-event-wf",
       "version": 1,
+      "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
       "steps": [
         { "id": "purge", "stepType": "terminal-cleanup-with-event" }
       ]
     }
     """;
 
-    private sealed class RecordSettlePayloadStep : StepBody
+    private sealed class RecordSettlePayloadStep : StepBody, Shokunin.Workflows.Metadata.IStepMetadata
     {
+        public static Shokunin.Workflows.Metadata.StepMetadata Metadata { get; } =
+            new("Record Settle Payload", "Test step recording settle payload.", "Test");
+
         public override ExecutionResult Run(IStepExecutionContext context)
         {
             var data = (JsonObject)context.Workflow.Data;
@@ -192,8 +198,11 @@ public sealed class RuntimeLimitsTests : IDisposable
         }
     }
 
-    private sealed class TerminalCleanupNoEventStep : StepBody
+    private sealed class TerminalCleanupNoEventStep : StepBody, Shokunin.Workflows.Metadata.IStepMetadata
     {
+        public static Shokunin.Workflows.Metadata.StepMetadata Metadata { get; } =
+            new("Terminal Cleanup No Event", "Test terminal cleanup step without event.", "Test");
+
         public override ExecutionResult Run(IStepExecutionContext context)
         {
             var data = (JsonObject)context.Workflow.Data;
@@ -202,8 +211,11 @@ public sealed class RuntimeLimitsTests : IDisposable
         }
     }
 
-    private sealed class TerminalCleanupWithEventStep : StepBody
+    private sealed class TerminalCleanupWithEventStep : StepBody, Shokunin.Workflows.Metadata.IStepMetadata
     {
+        public static Shokunin.Workflows.Metadata.StepMetadata Metadata { get; } =
+            new("Terminal Cleanup With Event", "Test terminal cleanup step with event.", "Test");
+
         public override ExecutionResult Run(IStepExecutionContext context)
         {
             var data = (JsonObject)context.Workflow.Data;

@@ -31,7 +31,7 @@ public class LoaderRecurTests
     public void Recur_missing_every_is_rejected()
     {
         const string json = """
-        { "id": "wf", "version": 1, "steps": [
+        { "id": "wf", "version": 1, "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" }, "steps": [
           { "id": "r", "stepType": "noop", "recur": { "until": "$.done" },
             "do": [ { "id": "b", "stepType": "noop" } ] } ] }
         """;
@@ -43,7 +43,7 @@ public class LoaderRecurTests
     public void Recur_missing_until_is_rejected()
     {
         const string json = """
-        { "id": "wf", "version": 1, "steps": [
+        { "id": "wf", "version": 1, "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" }, "steps": [
           { "id": "r", "stepType": "noop", "recur": { "every": "00:00:01" },
             "do": [ { "id": "b", "stepType": "noop" } ] } ] }
         """;
@@ -55,7 +55,7 @@ public class LoaderRecurTests
     public void Recur_with_empty_do_is_rejected()
     {
         const string json = """
-        { "id": "wf", "version": 1, "steps": [
+        { "id": "wf", "version": 1, "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" }, "steps": [
           { "id": "r", "stepType": "noop", "recur": { "every": "00:00:01", "until": "$.done" }, "do": [] } ] }
         """;
         var act = () => TimerTestHarness.BuildLoader().Load(json);
@@ -66,7 +66,7 @@ public class LoaderRecurTests
     public void Recur_with_outcomes_is_rejected()
     {
         const string json = """
-        { "id": "wf", "version": 1, "steps": [
+        { "id": "wf", "version": 1, "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" }, "steps": [
           { "id": "r", "stepType": "noop", "recur": { "every": "00:00:01", "until": "$.done" },
             "do": [ { "id": "b", "stepType": "noop" } ], "outcomes": { "a": "x" }, "outcomeFrom": "$.k" },
           { "id": "x", "stepType": "noop" } ] }
@@ -86,7 +86,7 @@ public class LoaderRecurTests
     public void Recur_body_step_with_outputPath_is_rejected()
     {
         const string json = """
-        { "id": "wf", "version": 1, "steps": [
+        { "id": "wf", "version": 1, "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" }, "steps": [
           { "id": "r", "stepType": "noop", "recur": { "every": "00:00:01", "until": "$.done" },
             "do": [ { "id": "b", "stepType": "noop", "outputPath": "$.x" } ] } ] }
         """;
@@ -103,7 +103,7 @@ public class LoaderRecurTests
     public void Recur_body_next_pointing_outside_its_do_list_is_rejected()
     {
         const string json = """
-        { "id": "wf", "version": 1, "steps": [
+        { "id": "wf", "version": 1, "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" }, "steps": [
           { "id": "r", "stepType": "noop", "recur": { "every": "00:00:01", "until": "$.done" },
             "do": [ { "id": "b", "stepType": "noop", "next": "after" } ] },
           { "id": "after", "stepType": "noop" } ] }
@@ -116,7 +116,7 @@ public class LoaderRecurTests
     public void Recur_top_level_next_targeting_a_body_step_is_rejected()
     {
         const string json = """
-        { "id": "wf", "version": 1, "steps": [
+        { "id": "wf", "version": 1, "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" }, "steps": [
           { "id": "before", "stepType": "noop", "next": "b" },
           { "id": "r", "stepType": "noop", "recur": { "every": "00:00:01", "until": "$.done" },
             "do": [ { "id": "b", "stepType": "noop" } ] } ] }
@@ -136,6 +136,7 @@ public class LoaderRecurTests
         const string json = """
         {
           "id": "wf-recur-stop", "version": 1,
+          "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
           "steps": [
             { "id": "r", "stepType": "noop", "recur": { "every": "00:00:01", "until": "$.done" },
               "do": [ { "id": "inc", "stepType": "IncrementCountStep" } ] }
@@ -205,8 +206,10 @@ public class LoaderRecurTests
 /// exactly like the while-loop counterpart's data-mutating body, is how the loop makes progress toward
 /// <c>until</c>).
 /// </summary>
-public sealed class IncrementRecurCountStep : SchemaStep<JsonObject, Unit>
+public sealed class IncrementRecurCountStep : SchemaStep<JsonObject, Unit>, Shokunin.Workflows.Metadata.IStepMetadata
 {
+    public static Shokunin.Workflows.Metadata.StepMetadata Metadata { get; } = new("IncrementRecurCountStep", "Test step IncrementRecurCountStep.", "Test");
+
     protected override Task<Unit> Execute(JsonObject input, IStepExecutionContext ctx)
     {
         var data = (JsonObject)ctx.Workflow.Data;

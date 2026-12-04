@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 
 namespace Shokunin.Workflows.Loading;
@@ -22,6 +23,14 @@ public class ShokuninDefinition
     public int Version { get; set; }
 
     /// <summary>
+    /// Required descriptive and builder-facing metadata for this workflow (display name,
+    /// description, category, optional tags, emitted statechart activity events, and optional
+    /// input/output JSON Schemas).
+    /// </summary>
+    [JsonRequired]
+    public WorkflowMetadata Metadata { get; set; } = default!;
+
+    /// <summary>
     /// The expression language for this workflow's input-side read expressions
     /// (<see cref="StepDefinition.InputPath"/>). Workflow-level only; no per-step override.
     /// Null/omitted resolves to the binder registry's default (JSONPath).
@@ -31,6 +40,50 @@ public class ShokuninDefinition
     /// <summary>The workflow's steps, in definition order. The first step is the entry point.</summary>
     [JsonRequired]
     public List<StepDefinition> Steps { get; set; } = new();
+}
+
+/// <summary>
+/// Author-supplied workflow metadata required on every <see cref="ShokuninDefinition"/> and
+/// surfaced by the Discovery module for workflow and statechart builders.
+/// </summary>
+public sealed class WorkflowMetadata
+{
+    [JsonRequired]
+    public string DisplayName { get; set; } = default!;
+
+    [JsonRequired]
+    public string Description { get; set; } = default!;
+
+    [JsonRequired]
+    public string Category { get; set; } = default!;
+
+    public List<string>? Tags { get; set; }
+
+    /// <summary>
+    /// Events this workflow can emit via its terminal data (<c>event</c> field) when executed as a
+    /// statechart state activity, enabling statechart builders to suggest outgoing transitions.
+    /// </summary>
+    public List<WorkflowEmittedEventMetadata>? EmittedEvents { get; set; }
+
+    /// <summary>Optional Draft 2020-12 JSON Schema describing expected workflow input data.</summary>
+    public JsonObject? InputSchema { get; set; }
+
+    /// <summary>Optional Draft 2020-12 JSON Schema describing terminal workflow output data.</summary>
+    public JsonObject? OutputSchema { get; set; }
+}
+
+/// <summary>
+/// Describes one event a workflow may emit back to a parent statechart upon completion.
+/// </summary>
+public sealed class WorkflowEmittedEventMetadata
+{
+    [JsonRequired]
+    public string Event { get; set; } = default!;
+
+    public string? Description { get; set; }
+
+    /// <summary>Optional Draft 2020-12 JSON Schema for the event's <c>payload</c> object.</summary>
+    public JsonObject? PayloadSchema { get; set; }
 }
 
 /// <summary>

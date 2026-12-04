@@ -31,7 +31,7 @@ public class LoaderScheduleTests
         // be expressed as an empty string here -- omitting the field entirely means Handles() is false
         // and the step falls through to the plain SchemaStepStrategy fallback instead.
         const string json = """
-        { "id": "wf", "version": 1, "steps": [
+        { "id": "wf", "version": 1, "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" }, "steps": [
           { "id": "s", "stepType": "noop", "schedule": "",
             "do": [ { "id": "b", "stepType": "noop" } ] } ] }
         """;
@@ -43,7 +43,7 @@ public class LoaderScheduleTests
     public void Schedule_with_empty_do_is_rejected()
     {
         const string json = """
-        { "id": "wf", "version": 1, "steps": [
+        { "id": "wf", "version": 1, "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" }, "steps": [
           { "id": "s", "stepType": "noop", "schedule": "00:00:01", "do": [] } ] }
         """;
         var act = () => TimerTestHarness.BuildLoader().Load(json);
@@ -54,7 +54,7 @@ public class LoaderScheduleTests
     public void Schedule_with_outcomes_is_rejected()
     {
         const string json = """
-        { "id": "wf", "version": 1, "steps": [
+        { "id": "wf", "version": 1, "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" }, "steps": [
           { "id": "s", "stepType": "noop", "schedule": "00:00:01",
             "do": [ { "id": "b", "stepType": "noop" } ], "outcomes": { "a": "x" }, "outcomeFrom": "$.k" },
           { "id": "x", "stepType": "noop" } ] }
@@ -74,7 +74,7 @@ public class LoaderScheduleTests
     public void Schedule_body_step_with_outputPath_is_rejected()
     {
         const string json = """
-        { "id": "wf", "version": 1, "steps": [
+        { "id": "wf", "version": 1, "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" }, "steps": [
           { "id": "s", "stepType": "noop", "schedule": "00:00:01",
             "do": [ { "id": "b", "stepType": "noop", "outputPath": "$.x" } ] } ] }
         """;
@@ -91,7 +91,7 @@ public class LoaderScheduleTests
     public void Schedule_body_next_pointing_outside_its_do_list_is_rejected()
     {
         const string json = """
-        { "id": "wf", "version": 1, "steps": [
+        { "id": "wf", "version": 1, "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" }, "steps": [
           { "id": "s", "stepType": "noop", "schedule": "00:00:01",
             "do": [ { "id": "b", "stepType": "noop", "next": "after" } ] },
           { "id": "after", "stepType": "noop" } ] }
@@ -104,7 +104,7 @@ public class LoaderScheduleTests
     public void Schedule_top_level_next_targeting_a_body_step_is_rejected()
     {
         const string json = """
-        { "id": "wf", "version": 1, "steps": [
+        { "id": "wf", "version": 1, "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" }, "steps": [
           { "id": "before", "stepType": "noop", "next": "b" },
           { "id": "s", "stepType": "noop", "schedule": "00:00:01",
             "do": [ { "id": "b", "stepType": "noop" } ] } ] }
@@ -126,6 +126,7 @@ public class LoaderScheduleTests
         const string json = """
         {
           "id": "wf-schedule-fanout", "version": 1,
+          "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
           "steps": [
             { "id": "s", "stepType": "noop", "schedule": "00:00:02", "next": "main",
               "do": [ { "id": "mark", "stepType": "MarkScheduled" } ] },
@@ -219,8 +220,10 @@ public class LoaderScheduleTests
 /// it, so mutating <see cref="IStepExecutionContext.Workflow"/>'s Data directly, rather than returning
 /// a write-back DTO, is how it records having run).
 /// </summary>
-public sealed class MarkScheduledBodyStep : SchemaStep<JsonObject, Unit>
+public sealed class MarkScheduledBodyStep : SchemaStep<JsonObject, Unit>, Shokunin.Workflows.Metadata.IStepMetadata
 {
+    public static Shokunin.Workflows.Metadata.StepMetadata Metadata { get; } = new("MarkScheduledBodyStep", "Test step MarkScheduledBodyStep.", "Test");
+
     protected override Task<Unit> Execute(JsonObject input, IStepExecutionContext ctx)
     {
         ((JsonObject)ctx.Workflow.Data)["scheduled"] = true;
@@ -229,8 +232,10 @@ public sealed class MarkScheduledBodyStep : SchemaStep<JsonObject, Unit>
 }
 
 /// <summary>The `next` (main-continuation) step -- a plain leaf, whole-document bind.</summary>
-public sealed class MarkMainContinuedBodyStep : SchemaStep<JsonObject, Unit>
+public sealed class MarkMainContinuedBodyStep : SchemaStep<JsonObject, Unit>, Shokunin.Workflows.Metadata.IStepMetadata
 {
+    public static Shokunin.Workflows.Metadata.StepMetadata Metadata { get; } = new("MarkMainContinuedBodyStep", "Test step MarkMainContinuedBodyStep.", "Test");
+
     protected override Task<Unit> Execute(JsonObject input, IStepExecutionContext ctx)
     {
         ((JsonObject)ctx.Workflow.Data)["mainContinued"] = true;

@@ -51,8 +51,10 @@ public class ValidationTests : IClassFixture<MongoFixture>
     public record DecisionOutput(Decision Decision);
 
     /// <summary>Root-merge branching step (no outputPath) -- outcomeFrom resolves as "$.Decision".</summary>
-    public class DecideStep : SchemaStep<DecisionInput, DecisionOutput>
+    public class DecideStep : SchemaStep<DecisionInput, DecisionOutput>, Shokunin.Workflows.Metadata.IStepMetadata
     {
+        public static Shokunin.Workflows.Metadata.StepMetadata Metadata { get; } = new("DecideStep", "Test step DecideStep.", "Test");
+
         protected override Task<DecisionOutput> Execute(DecisionInput input, IStepExecutionContext ctx)
         {
             return Task.FromResult(new DecisionOutput(Decision.Approve));
@@ -81,8 +83,10 @@ public class ValidationTests : IClassFixture<MongoFixture>
     public record NumericDecisionOutput(
         [property: JsonConverter(typeof(NumericEnumConverter))] ExplicitNumericDecision Decision);
 
-    public class NumericDecideStep : SchemaStep<DecisionInput, NumericDecisionOutput>
+    public class NumericDecideStep : SchemaStep<DecisionInput, NumericDecisionOutput>, Shokunin.Workflows.Metadata.IStepMetadata
     {
+        public static Shokunin.Workflows.Metadata.StepMetadata Metadata { get; } = new("NumericDecideStep", "Test step NumericDecideStep.", "Test");
+
         protected override Task<NumericDecisionOutput> Execute(DecisionInput input, IStepExecutionContext ctx)
         {
             return Task.FromResult(new NumericDecisionOutput(ExplicitNumericDecision.Approve));
@@ -94,8 +98,10 @@ public class ValidationTests : IClassFixture<MongoFixture>
 
     public record MarkerOut(string Marker);
 
-    public class MarkStep : SchemaStep<Ignored, MarkerOut>
+    public class MarkStep : SchemaStep<Ignored, MarkerOut>, Shokunin.Workflows.Metadata.IStepMetadata
     {
+        public static Shokunin.Workflows.Metadata.StepMetadata Metadata { get; } = new("MarkStep", "Test step MarkStep.", "Test");
+
         protected override Task<MarkerOut> Execute(Ignored input, IStepExecutionContext ctx)
         {
             return Task.FromResult(new MarkerOut("marked"));
@@ -146,6 +152,7 @@ public class ValidationTests : IClassFixture<MongoFixture>
         {
           "id": "   ",
           "version": 1,
+          "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
           "steps": [
             { "id": "a", "stepType": "mark" }
           ]
@@ -166,6 +173,7 @@ public class ValidationTests : IClassFixture<MongoFixture>
         {
           "id": "validation-outcomes-and-next",
           "version": 1,
+          "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
           "steps": [
             {
               "id": "a",
@@ -194,6 +202,7 @@ public class ValidationTests : IClassFixture<MongoFixture>
         {
           "id": "validation-outcomes-without-outcomeFrom",
           "version": 1,
+          "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
           "steps": [
             { "id": "a", "stepType": "decide", "outcomes": { "Approve": "b" } },
             { "id": "b", "stepType": "mark" }
@@ -225,6 +234,7 @@ public class ValidationTests : IClassFixture<MongoFixture>
         {
           "id": "validation-unknown-input-language",
           "version": 1,
+          "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
           "inputLanguage": "jsonpatch",
           "steps": [
             { "id": "a", "stepType": "mark" }
@@ -254,6 +264,7 @@ public class ValidationTests : IClassFixture<MongoFixture>
         {
           "id": "validation-compensate-without-target",
           "version": 1,
+          "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
           "steps": [
             { "id": "a", "stepType": "mark", "onError": { "behavior": "compensate" } }
           ]
@@ -279,6 +290,7 @@ public class ValidationTests : IClassFixture<MongoFixture>
         {
           "id": "validation-unknown-outcome-key",
           "version": 1,
+          "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
           "steps": [
             {
               "id": "a",
@@ -307,6 +319,7 @@ public class ValidationTests : IClassFixture<MongoFixture>
         {
           "id": "validation-non-exhaustive-no-default",
           "version": 1,
+          "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
           "steps": [
             {
               "id": "a",
@@ -334,6 +347,7 @@ public class ValidationTests : IClassFixture<MongoFixture>
         {
           "id": "validation-numeric-enum",
           "version": 1,
+          "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
           "steps": [
             {
               "id": "a",
@@ -367,6 +381,7 @@ public class ValidationTests : IClassFixture<MongoFixture>
         {
           "id": "validation-exhaustive-no-default",
           "version": 1,
+          "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
           "steps": [
             {
               "id": "a",
@@ -394,6 +409,7 @@ public class ValidationTests : IClassFixture<MongoFixture>
         {
           "id": "validation-default-covers-rest",
           "version": 1,
+          "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
           "steps": [
             {
               "id": "a",
@@ -426,6 +442,7 @@ public class ValidationTests : IClassFixture<MongoFixture>
         {
           "id": "validation-malformed-outputPath",
           "version": 1,
+          "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
           "steps": [
             { "id": "a", "stepType": "mark", "outputPath": "not-a-jsonpath" }
           ]
@@ -479,8 +496,10 @@ public class ValidationTests : IClassFixture<MongoFixture>
 
     public record ChoiceOutput(string Choice);
 
-    public class DecideByStringStep : SchemaStep<ChoiceInput, ChoiceOutput>
+    public class DecideByStringStep : SchemaStep<ChoiceInput, ChoiceOutput>, Shokunin.Workflows.Metadata.IStepMetadata
     {
+        public static Shokunin.Workflows.Metadata.StepMetadata Metadata { get; } = new("DecideByStringStep", "Test step DecideByStringStep.", "Test");
+
         protected override Task<ChoiceOutput> Execute(ChoiceInput input, IStepExecutionContext ctx)
         {
             return Task.FromResult(new ChoiceOutput(input.Seed));
@@ -491,6 +510,7 @@ public class ValidationTests : IClassFixture<MongoFixture>
     {
       "id": "validation-runtime-unmatched-outcome",
       "version": 1,
+      "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
       "steps": [
         {
           "id": "decide",
@@ -614,6 +634,7 @@ public class ValidationTests : IClassFixture<MongoFixture>
     {
       "id": "validation-runtime-unmatched-outcome-jmespath",
       "version": 1,
+      "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
       "inputLanguage": "jmespath",
       "steps": [
         {

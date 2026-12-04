@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+
 namespace Shokunin.Workflows.Binding;
 
 /// <summary>
@@ -11,6 +13,9 @@ namespace Shokunin.Workflows.Binding;
 /// </summary>
 public interface IBinderRegistry
 {
+    /// <summary>The language name used when a workflow omits <c>inputLanguage</c>.</summary>
+    string DefaultLanguage { get; }
+
     /// <summary>
     /// Resolves a binding-language name to its registered <see cref="IPathBinder"/>.
     /// Case-insensitive. <paramref name="languageName"/> null or empty resolves to the registry's
@@ -24,4 +29,7 @@ public interface IBinderRegistry
     /// </param>
     /// <returns>The <see cref="IPathBinder"/> registered for that language.</returns>
     IPathBinder Resolve(string? languageName);
+
+    /// <summary>Returns all registered binding language names in deterministic order.</summary>
+    IReadOnlyCollection<string> GetRegisteredLanguages();
 }

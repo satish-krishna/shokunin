@@ -14,6 +14,7 @@ public class TimerDefinitionParsingTests
         const string json = """
         {
           "id": "wf", "version": 1,
+          "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
           "steps": [
             { "id": "d", "stepType": "noop", "delay": "00:05:00", "next": "s" },
             { "id": "s", "stepType": "noop", "schedule": "01:00:00", "do": [ { "id": "b1", "stepType": "noop" } ] },

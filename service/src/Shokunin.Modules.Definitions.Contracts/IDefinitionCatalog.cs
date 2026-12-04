@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -8,33 +10,68 @@ namespace Shokunin.Modules.Definitions.Contracts;
 /// catalog concerns and do not leak across the module boundary.</summary>
 public sealed record CatalogEntry(string Id, int Version, string Kind, string Text);
 
+/// <summary>One version of one definition with read-only metadata needed by discovery projections.</summary>
+public sealed record CatalogRecordDetail(
+    string Id,
+    int Version,
+    string Kind,
+    string Text,
+    string ContentHash,
+    string Status,
+    DateTime CreatedUtc,
+    string? CreatedBy);
+
+/// <summary>One listing row returned across the catalog's cross-module contract.</summary>
+public sealed record CatalogSummary(
+    string Id,
+    int Version,
+    string Kind,
+    string ContentHash,
+    string Status,
+    DateTime CreatedUtc,
+    string? CreatedBy);
+
+/// <summary>Opaque keyset position across the catalog's cross-module contract.</summary>
+public sealed record CatalogKey(DateTime CreatedUtc, string Id);
+
+/// <summary>Read-only listing parameters for cross-module catalog queries (e.g. Discovery).</summary>
+public sealed record CatalogListQuery(
+    string? Kind = null,
+    bool IncludeDeprecated = false,
+    string? Name = null,
+    CatalogKey? After = null,
+    int Limit = 50);
+
+/// <summary>One page of cross-module catalog summaries.</summary>
+public sealed record CatalogPage(IReadOnlyList<CatalogSummary> Items, CatalogKey? Next);
+
 /// <summary>
-/// The catalog's entire cross-module surface: publish, and get back the version now current for that
-/// id. Listing, deprecation, actors, and reading one pinned version are not here — no other module has
-/// any business doing the first three, and no module needs the fourth yet. Slice 2 is what needs to
-/// resolve a pinned version, and it adds the member in the shape it actually calls rather than
-/// inheriting one guessed at in advance.
+/// The catalog's cross-module surface. Keeps internal Definitions domain types (<c>DefinitionKind</c>,
+/// <c>DefinitionStatus</c>, <c>IDefinitionStore</c>) behind the module boundary (SK0008).
 /// </summary>
-/// <remarks>
-/// Kind travels as a string rather than as DefinitionKind, so the enum stays an internal detail of the
-/// Definitions module and a caller does not take a type dependency on it to make one call. An unknown
-/// kind fails the publish the same way an unknown kind on the HTTP surface does.
-/// </remarks>
 public interface IDefinitionCatalog
 {
     /// <summary>Publishes the text and returns the version now current for that id — a new one if the
     /// content changed, the existing one if it did not. Throws when the definition does not load or the
-    /// publish conflicts, because a module seeding at startup has no Result envelope to inspect and a
-    /// silent failure here would leave the host running with no registered definition.</summary>
+    /// publish conflicts.</summary>
     Task<CatalogEntry> PublishAndRead(string id, string kind, string text, CancellationToken ct);
 
     /// <summary>
     /// One version of one definition, or null when it does not exist. A null <paramref name="version"/>
     /// resolves the latest ACTIVE version; an explicit version resolves that exact one, readable even
-    /// when deprecated, because an entity pinned to a deprecated version must keep resolving for its
-    /// whole life (ADR-0031).
+    /// when deprecated (ADR-0031).
     /// </summary>
-    /// <remarks>Returns null rather than throwing, unlike PublishAndRead: this caller has a Result
-    /// envelope to map a not-found into, and the boot seeder did not.</remarks>
     Task<CatalogEntry?> Read(string id, int? version, CancellationToken ct);
+
+    /// <summary>
+    /// Reads one definition version including status, content hash, and creation metadata for
+    /// read-only discovery projections, or null if not found.
+    /// </summary>
+    Task<CatalogRecordDetail?> ReadDetail(string id, int? version, CancellationToken ct);
+
+    /// <summary>
+    /// Lists the latest version per definition id matching <paramref name="query"/> in ascending id
+    /// order, inheriting store-level filtering (including future tenant isolation).
+    /// </summary>
+    Task<CatalogPage> List(CatalogListQuery query, CancellationToken ct);
 }

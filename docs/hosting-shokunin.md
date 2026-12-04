@@ -136,11 +136,16 @@ using var scope = host.Services.CreateScope();
 var publisher = scope.ServiceProvider.GetRequiredService<DefinitionPublisher>();
 var entities = scope.ServiceProvider.GetRequiredService<EntityCreator>();
 var commands = scope.ServiceProvider.GetRequiredService<CommandSubmitter>();
+
+// Headless in-process discovery (no HTTP server required):
+var steps = host.Services.GetRequiredService<IStepDiscovery>().ListSteps(new StepDiscoveryQuery(IncludeSchemas: true));
+var capabilities = host.Services.GetRequiredService<ICapabilitiesDiscovery>().GetCapabilities();
+var workflows = await scope.ServiceProvider.GetRequiredService<IWorkflowDiscovery>().ListWorkflows();
 ```
 
 ## Workflow definitions via the Definitions catalog
 
-Workflow definitions published through `POST /v1/definitions` (or `DefinitionPublisher.Publish`) with `kind: "workflow"` are automatically registered in WorkflowCore's `IWorkflowRegistry` immediately upon publish, and all active workflow definitions in `IDefinitionStore` are automatically loaded and registered on host startup before `IWorkflowHost.Start()` and `ActivityStartupRecovery`. Ensure every `stepType` referenced by those workflows is registered on the host via `shokunin.AddStep<TStep>(logicalName)`.
+Workflow definitions published through `POST /v1/definitions` (or `DefinitionPublisher.Publish`) with `kind: "workflow"` must include a `metadata` block (`displayName`, `description`, `category`, and optional `tags`, `emittedEvents`, `inputSchema`, `outputSchema`). They are automatically registered in WorkflowCore's `IWorkflowRegistry` immediately upon publish, loaded on host startup before `IWorkflowHost.Start()` and `ActivityStartupRecovery`, and surfaced through both HTTP discovery (`/v1/discovery/steps`, `/v1/discovery/steps/{logicalName}`, `/v1/discovery/workflows`, `/v1/discovery/workflows/{id}`, `/v1/discovery/capabilities`) and headless DI (`IStepDiscovery`, `IWorkflowDiscovery`, `ICapabilitiesDiscovery`). Ensure every `stepType` referenced by those workflows implements `IStepMetadata` and is registered on the host via `shokunin.AddStep<TStep>(logicalName)`.
 
 ## TypeScript client (`@satish-krishna/shokunin-client`)
 

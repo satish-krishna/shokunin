@@ -128,8 +128,10 @@ public class SchemaStepTests : IClassFixture<MongoFixture>
 
     public record ScoreOut(int Value);
 
-    public class OutputPathStep : SchemaStep<JsonObject, ScoreOut>
+    public class OutputPathStep : SchemaStep<JsonObject, ScoreOut>, Shokunin.Workflows.Metadata.IStepMetadata
     {
+        public static Shokunin.Workflows.Metadata.StepMetadata Metadata { get; } = new("OutputPathStep", "Test step OutputPathStep.", "Test");
+
         public OutputPathStep()
         {
             Binder = new JsonPathBinder();
@@ -184,8 +186,10 @@ public class SchemaStepTests : IClassFixture<MongoFixture>
 
     public record DecisionOut(string Decision);
 
-    public class OutcomeFromStep : SchemaStep<JsonObject, DecisionOut>
+    public class OutcomeFromStep : SchemaStep<JsonObject, DecisionOut>, Shokunin.Workflows.Metadata.IStepMetadata
     {
+        public static Shokunin.Workflows.Metadata.StepMetadata Metadata { get; } = new("OutcomeFromStep", "Test step OutcomeFromStep.", "Test");
+
         public OutcomeFromStep()
         {
             Binder = new JsonPathBinder();
@@ -226,8 +230,10 @@ public class SchemaStepTests : IClassFixture<MongoFixture>
 
     public record ResultOut(int Doubled);
 
-    public class MixedGrammarStep : SchemaStep<int, ResultOut>
+    public class MixedGrammarStep : SchemaStep<int, ResultOut>, Shokunin.Workflows.Metadata.IStepMetadata
     {
+        public static Shokunin.Workflows.Metadata.StepMetadata Metadata { get; } = new("MixedGrammarStep", "Test step MixedGrammarStep.", "Test");
+
         public MixedGrammarStep()
         {
             Binder = new JmesPathBinder();
@@ -282,8 +288,10 @@ public class SchemaStepTests : IClassFixture<MongoFixture>
     // Caveat 3: the guarded JsonObject cast, exercised directly against RunAsync (no host needed).
     // ------------------------------------------------------------------------------------------
 
-    public class GuardedCastStep : SchemaStep<JsonObject, JsonObject>
+    public class GuardedCastStep : SchemaStep<JsonObject, JsonObject>, Shokunin.Workflows.Metadata.IStepMetadata
     {
+        public static Shokunin.Workflows.Metadata.StepMetadata Metadata { get; } = new("GuardedCastStep", "Test step GuardedCastStep.", "Test");
+
         protected override Task<JsonObject> Execute(JsonObject input, IStepExecutionContext ctx)
         {
             return Task.FromResult(input);
@@ -314,8 +322,10 @@ public class SchemaStepTests : IClassFixture<MongoFixture>
     // ReadInput no-match diagnostic (names the path).
     // ------------------------------------------------------------------------------------------
 
-    public class MissingPathStep : SchemaStep<JsonObject, JsonObject>
+    public class MissingPathStep : SchemaStep<JsonObject, JsonObject>, Shokunin.Workflows.Metadata.IStepMetadata
     {
+        public static Shokunin.Workflows.Metadata.StepMetadata Metadata { get; } = new("MissingPathStep", "Test step MissingPathStep.", "Test");
+
         public MissingPathStep()
         {
             Binder = new JsonPathBinder();

@@ -99,14 +99,18 @@ public class WaitForOnPostgresTests : IClassFixture<PostgresFixture>
     }
 
     /// <summary>Side-effect-free filler leaf -- mirrors <c>Shokunin.Workflows.Tests.NoopStep</c>.</summary>
-    public sealed class NoopStep : SchemaStep<JsonObject, Unit>
+    public sealed class NoopStep : SchemaStep<JsonObject, Unit>, Shokunin.Workflows.Metadata.IStepMetadata
     {
+        public static Shokunin.Workflows.Metadata.StepMetadata Metadata { get; } = new("NoopStep", "Test step NoopStep.", "Test");
+
         protected override Task<Unit> Execute(JsonObject input, IStepExecutionContext ctx) => Task.FromResult(Unit.Value);
     }
 
     /// <summary>Marks completion at the step's declared <c>outputPath</c> -- mirrors <c>WaitForDurabilityTests.MarkDoneStep</c>.</summary>
-    public sealed class MarkDoneStep : SchemaStep<JsonObject, bool>
+    public sealed class MarkDoneStep : SchemaStep<JsonObject, bool>, Shokunin.Workflows.Metadata.IStepMetadata
     {
+        public static Shokunin.Workflows.Metadata.StepMetadata Metadata { get; } = new("MarkDoneStep", "Test step MarkDoneStep.", "Test");
+
         protected override Task<bool> Execute(JsonObject input, IStepExecutionContext ctx) => Task.FromResult(true);
     }
 
@@ -124,6 +128,7 @@ public class WaitForOnPostgresTests : IClassFixture<PostgresFixture>
         {
           "id": "waitfor-restart",
           "version": 1,
+          "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
           "steps": [
             { "id": "wait", "stepType": "noop", "waitFor": { "event": "kata.done", "key": "restart-key" }, "outputPath": "$.outcome", "next": "done" },
             { "id": "done", "stepType": "MarkDone", "outputPath": "$.done" }

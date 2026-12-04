@@ -106,7 +106,7 @@ public abstract class EntityEndpointTests
         await client.PostAsJsonAsync("/v1/definitions", new
         {
             id = "some-workflow", kind = "Workflow",
-            text = """{"id":"some-workflow","version":1,"steps":[{"id":"wait","stepType":"noop","waitFor":{"event":"ping","key":"k"}}]}"""
+            text = """{"id":"some-workflow","version":1,"metadata":{"displayName":"Some Workflow","description":"Test workflow.","category":"Test"},"steps":[{"id":"wait","stepType":"noop","waitFor":{"event":"ping","key":"k"}}]}"""
         });
 
         var response = await client.PostAsJsonAsync("/v1/entities", new

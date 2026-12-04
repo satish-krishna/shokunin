@@ -29,7 +29,7 @@ public class ParallelRoutingTests
     {
         // branch A's step 'a1' declares next 'b1', a step in branch B -> escape.
         var json = """
-        { "id": "wf", "version": 1, "steps": [
+        { "id": "wf", "version": 1, "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" }, "steps": [
           { "id": "par", "stepType": "parallel", "branches": [
               [ { "id": "a1", "stepType": "x", "next": "b1" } ],
               [ { "id": "b1", "stepType": "x" } ] ] }
@@ -43,7 +43,7 @@ public class ParallelRoutingTests
     public void Rejects_outside_step_routing_into_a_branch()
     {
         var json = """
-        { "id": "wf", "version": 1, "steps": [
+        { "id": "wf", "version": 1, "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" }, "steps": [
           { "id": "before", "stepType": "x", "next": "a1" },
           { "id": "par", "stepType": "parallel", "branches": [ [ { "id": "a1", "stepType": "x" } ] ] }
         ] }

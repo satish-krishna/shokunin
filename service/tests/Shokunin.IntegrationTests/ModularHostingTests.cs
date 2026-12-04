@@ -68,6 +68,14 @@ public sealed class ModularHostingTests
         {
           "id": "verify-doc-wf",
           "version": 1,
+          "metadata": {
+            "displayName": "Verify Document",
+            "description": "Emits verify.passed for document verification.",
+            "category": "Verification",
+            "emittedEvents": [
+              { "event": "verify.passed", "description": "Document passed verification." }
+            ]
+          },
           "steps": [
             {
               "id": "run-check",
@@ -81,8 +89,13 @@ public sealed class ModularHostingTests
 
     private sealed record EmptyInput;
 
-    private sealed class EmitVerifyPassedStep : SchemaStep<EmptyInput, string>
+    private sealed class EmitVerifyPassedStep : SchemaStep<EmptyInput, string>, Shokunin.Workflows.Metadata.IStepMetadata
     {
+        public static Shokunin.Workflows.Metadata.StepMetadata Metadata { get; } = new(
+            DisplayName: "Emit Verify Passed",
+            Description: "Returns verify.passed outcome for modular hosting tests.",
+            Category: "Test");
+
         protected override Task<string> Execute(EmptyInput input, IStepExecutionContext context) =>
             Task.FromResult("verify.passed");
     }

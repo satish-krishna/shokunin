@@ -100,14 +100,17 @@ public abstract class TransitionCrashRecoveryTests
     {
       "id": "activity-launch-observer",
       "version": 1,
+      "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
       "steps": [
         { "id": "wait", "stepType": "noop", "waitFor": { "event": "activity.launched", "key": "f1" }, "outputPath": "$.observed" }
       ]
     }
     """;
 
-    public sealed class NoopMarkerStep : SchemaStep<JsonObject, object>
+    public sealed class NoopMarkerStep : SchemaStep<JsonObject, object>, Shokunin.Workflows.Metadata.IStepMetadata
     {
+        public static Shokunin.Workflows.Metadata.StepMetadata Metadata { get; } = new("NoopMarkerStep", "Test step NoopMarkerStep.", "Test");
+
         protected override Task<object> Execute(JsonObject input, IStepExecutionContext ctx) => Task.FromResult<object>(new object());
     }
 

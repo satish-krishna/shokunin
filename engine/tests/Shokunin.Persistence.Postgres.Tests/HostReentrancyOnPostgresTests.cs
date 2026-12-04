@@ -110,6 +110,7 @@ public class HostReentrancyOnPostgresTests : IClassFixture<PostgresFixture>
     {
       "id": "emit-child",
       "version": 1,
+      "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
       "steps": [
         { "id": "emit", "stepType": "noop", "publishEvent": { "event": "child.done", "key": "kx", "payload": "$.body" } }
       ]
@@ -120,6 +121,7 @@ public class HostReentrancyOnPostgresTests : IClassFixture<PostgresFixture>
     {
       "id": "waiter",
       "version": 1,
+      "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
       "steps": [
         { "id": "wait", "stepType": "noop", "waitFor": { "event": "child.done", "key": "kx" }, "outputPath": "$.got" }
       ]
@@ -267,8 +269,10 @@ public class HostReentrancyOnPostgresTests : IClassFixture<PostgresFixture>
     /// actually runs (both loader-built definitions here are marker leaves: <c>publishEvent</c>/
     /// <c>waitFor</c> shapes replace the declared body type entirely), mirrors
     /// <c>WaitForOnPostgresTests.NoopStep</c>.</summary>
-    public sealed class NoopMarkerStep : SchemaStep<JsonObject, object>
+    public sealed class NoopMarkerStep : SchemaStep<JsonObject, object>, Shokunin.Workflows.Metadata.IStepMetadata
     {
+        public static Shokunin.Workflows.Metadata.StepMetadata Metadata { get; } = new("NoopMarkerStep", "Test step NoopMarkerStep.", "Test");
+
         protected override Task<object> Execute(JsonObject input, IStepExecutionContext ctx) => Task.FromResult<object>(new object());
     }
 }

@@ -45,7 +45,7 @@ public class LoaderForeachValidationTests
     }
 
     private static string Wrap(string step) =>
-        $$"""{ "id": "wf", "version": 1, "steps": [ {{step}} ] }""";
+        $$"""{ "id": "wf", "version": 1, "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" }, "steps": [ {{step}} ] }""";
 
     [Fact]
     public void Rejects_foreach_with_empty_do()
@@ -116,6 +116,7 @@ public class LoaderForeachValidationTests
         var json = """
         {
           "id": "wf", "version": 1,
+          "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
           "steps": [
             {
               "id": "loop", "stepType": "foreach", "foreach": "$.items",
@@ -135,6 +136,7 @@ public class LoaderForeachValidationTests
         var json = """
         {
           "id": "wf", "version": 1,
+          "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
           "steps": [
             { "id": "before", "stepType": "RecordItemStep", "next": "b" },
             {
@@ -154,6 +156,7 @@ public class LoaderForeachValidationTests
         var json = """
         {
           "id": "wf", "version": 1,
+          "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
           "steps": [
             {
               "id": "before", "stepType": "RecordItemStep", "outcomeFrom": "$.x",
@@ -182,6 +185,7 @@ public class LoaderForeachValidationTests
         var json = """
         {
           "id": "wf", "version": 1,
+          "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
           "steps": [
             {
               "id": "loop", "stepType": "foreach", "foreach": "$.items",
@@ -201,6 +205,7 @@ public class LoaderForeachValidationTests
         var json = """
         {
           "id": "wf", "version": 1,
+          "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
           "steps": [
             { "id": "before", "stepType": "RecordItemStep", "onError": { "behavior": "compensate", "compensateWith": "b" } },
             {

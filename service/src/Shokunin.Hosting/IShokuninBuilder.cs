@@ -4,7 +4,10 @@ using System.Linq;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Shokunin.SharedKernel;
+using Shokunin.Workflows.Loading;
+using Shokunin.Workflows.Metadata;
 using WorkflowCore.Interface;
+using WorkflowCore.Models;
 
 namespace Shokunin.Hosting;
 
@@ -70,16 +73,37 @@ public interface IShokuninBuilder
     ShokuninRuntimeOptions RuntimeOptions { get; }
 
     /// <summary>
-    /// Registers a concrete workflow step type both in DI (as transient) and in
-    /// <see cref="Shokunin.Workflows.Loading.IStepTypeRegistry"/> under <paramref name="logicalName"/>.
+    /// Registers a concrete workflow step type implementing <see cref="IStepMetadata"/> both in DI
+    /// (as transient) and in <see cref="IStepTypeRegistry"/> under <paramref name="logicalName"/>.
     /// </summary>
-    IShokuninBuilder AddStep<TStep>(string logicalName) where TStep : class, IStepBody;
+    IShokuninBuilder AddStep<TStep>(string logicalName)
+        where TStep : class, IStepBody, IStepMetadata;
+
+    /// <summary>
+    /// Registers a concrete third-party <see cref="IStepBody"/> step type with explicit
+    /// <see cref="StepMetadata"/> both in DI (as transient) and in <see cref="IStepTypeRegistry"/>
+    /// under <paramref name="logicalName"/>.
+    /// </summary>
+    IShokuninBuilder AddStep<TStep>(string logicalName, StepMetadata metadata)
+        where TStep : class, IStepBody;
 
     /// <summary>
     /// Registers a concrete workflow step <paramref name="stepType"/> both in DI (as transient) and in
-    /// <see cref="Shokunin.Workflows.Loading.IStepTypeRegistry"/> under <paramref name="logicalName"/>.
+    /// <see cref="IStepTypeRegistry"/> under <paramref name="logicalName"/>. When <paramref name="metadata"/>
+    /// is null, <paramref name="stepType"/> must implement <see cref="IStepMetadata"/>.
     /// </summary>
-    IShokuninBuilder AddStep(string logicalName, Type stepType);
+    IShokuninBuilder AddStep(string logicalName, Type stepType, StepMetadata? metadata = null);
+
+    /// <summary>
+    /// Registers a programmatic <see cref="WorkflowDefinition"/> with its mandatory
+    /// <see cref="WorkflowMetadata"/> so it is registered in WorkflowCore at host startup and exposed
+    /// through Shokunin discovery.
+    /// </summary>
+    IShokuninBuilder AddWorkflow(
+        WorkflowDefinition definition,
+        WorkflowMetadata metadata,
+        string? inputLanguage = null,
+        IReadOnlyList<string>? referencedStepTypes = null);
 
     /// <summary>Registers an additional <see cref="IModule"/> implementation explicitly.</summary>
     IShokuninBuilder AddModule<TModule>() where TModule : class, IModule, new();

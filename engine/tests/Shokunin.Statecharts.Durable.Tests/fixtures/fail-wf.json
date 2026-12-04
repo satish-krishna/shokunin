@@ -1,6 +1,7 @@
 {
   "id": "fail-wf",
   "version": 1,
+  "metadata": { "displayName": "fail-wf", "description": "Fixture workflow fail-wf.", "category": "Test" },
   "inputLanguage": "jmespath",
   "steps": [
     { "id": "boom", "stepType": "throw", "onError": { "behavior": "terminate" } }

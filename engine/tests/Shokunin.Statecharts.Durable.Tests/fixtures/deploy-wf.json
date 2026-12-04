@@ -1,6 +1,7 @@
 {
   "id": "deploy-wf",
   "version": 1,
+  "metadata": { "displayName": "deploy-wf", "description": "Fixture workflow deploy-wf.", "category": "Test" },
   "inputLanguage": "jmespath",
   "steps": [
     { "id": "emit", "stepType": "emit-outcome", "inputPath": "`{\"event\": \"deploy.succeeded\"}`" }

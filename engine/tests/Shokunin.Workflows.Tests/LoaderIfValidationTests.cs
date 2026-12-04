@@ -46,7 +46,7 @@ public class LoaderIfValidationTests
     }
 
     private static string Wrap(string step) =>
-        $$"""{ "id": "wf", "version": 1, "steps": [ {{step}} ] }""";
+        $$"""{ "id": "wf", "version": 1, "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" }, "steps": [ {{step}} ] }""";
 
     [Fact]
     public void Rejects_if_with_non_if_stepType()
@@ -106,6 +106,7 @@ public class LoaderIfValidationTests
         var json = """
         {
           "id": "wf", "version": 1,
+          "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
           "steps": [
             {
               "id": "gate", "stepType": "if", "if": "run",
@@ -125,6 +126,7 @@ public class LoaderIfValidationTests
         var json = """
         {
           "id": "wf", "version": 1,
+          "metadata": { "displayName": "Test Workflow", "description": "Test workflow.", "category": "Test" },
           "steps": [
             { "id": "before", "stepType": "AfterIfStep", "next": "b" },
             {

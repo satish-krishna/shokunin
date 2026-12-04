@@ -42,7 +42,9 @@ namespace Shokunin.Statecharts.Durable.Tests;
 /// workflow's Data root, which is exactly what the sketch intended.
 /// </para>
 /// </remarks>
-public sealed class EmitOutcomeStep : SchemaStep<JsonObject, JsonObject>
+public sealed class EmitOutcomeStep : SchemaStep<JsonObject, JsonObject>, Shokunin.Workflows.Metadata.IStepMetadata
 {
+    public static Shokunin.Workflows.Metadata.StepMetadata Metadata { get; } = new("EmitOutcomeStep", "Test step EmitOutcomeStep.", "Test");
+
     protected override Task<JsonObject> Execute(JsonObject input, IStepExecutionContext ctx) => Task.FromResult(input);
 }
