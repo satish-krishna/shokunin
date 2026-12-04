@@ -1,13 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <Description>Shokunin Workflows module registering loader, binders, schema provider, and step error policy enforcer.</Description>
+    <PackageTags>shokunin;workflows;workflow-core</PackageTags>
+  </PropertyGroup>
   <ItemGroup>
-    <FrameworkReference Include="Microsoft.AspNetCore.App" />
-    <PackageReference Include="FastEndpoints" />
+    <PackageReference Include="Microsoft.Extensions.Options.ConfigurationExtensions" />
     <PackageReference Include="WorkflowCore" />
     <ProjectReference Include="..\Shokunin.SharedKernel\Shokunin.SharedKernel.csproj" />
-    <ProjectReference Include="..\Shokunin.Web\Shokunin.Web.csproj" />
     <ProjectReference Include="..\..\..\engine\src\Shokunin.Workflows\Shokunin.Workflows.csproj" />
-    <!-- The statechart activity spine: WorkflowsInitializer registers TransitionWorkflow and starts
-         the subscriber and the sweep, because they share workflow-core's host lifecycle. -->
-    <ProjectReference Include="..\..\..\engine\src\Shokunin.Statecharts\Shokunin.Statecharts.csproj" />
   </ItemGroup>
 </Project>

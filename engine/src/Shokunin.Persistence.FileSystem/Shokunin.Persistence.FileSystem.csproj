@@ -1,5 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <Description>Folder-backed JSON file persistence and in-process locking for single-process desktop and local Shokunin hosts.</Description>
+    <PackageTags>shokunin;persistence;filesystem;desktop;local;statecharts</PackageTags>
+  </PropertyGroup>
+
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
   </ItemGroup>

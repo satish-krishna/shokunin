@@ -1,5 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <Description>MongoDB command-intake persistence adapter for the Shokunin Entities module.</Description>
+    <PackageTags>shokunin;entities;commands;persistence;mongodb</PackageTags>
+  </PropertyGroup>
+
   <ItemGroup>
     <PackageReference Include="MongoDB.Driver" />
   </ItemGroup>

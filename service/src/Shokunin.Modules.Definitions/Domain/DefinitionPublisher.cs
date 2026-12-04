@@ -36,43 +36,51 @@ namespace Shokunin.Modules.Definitions.Domain;
 public sealed class DefinitionPublisher(
     IDefinitionStore store,
     ShokuninDefinitionLoader workflowLoader,
-    StatechartLoader statechartLoader)
+    StatechartLoader statechartLoader,
+    IWorkflowDefinitionRegistrar? workflowRegistrar = null)
 {
-    public Task<Result<PublishOutcome>> Publish(DefinitionDraft draft, CancellationToken ct)
+    public async Task<Result<PublishOutcome>> Publish(DefinitionDraft draft, CancellationToken ct)
     {
         var idValidation = DefinitionId.Validate(draft.Id);
         if (!idValidation.IsSuccess)
         {
-            return Task.FromResult<Result<PublishOutcome>>(idValidation.Error!);
+            return idValidation.Error!;
         }
 
         if (string.IsNullOrWhiteSpace(draft.Text))
         {
-            return Task.FromResult(Result<PublishOutcome>.Failure(
-                Error.Validation("definition text must be a non-empty string")));
+            return Result<PublishOutcome>.Failure(
+                Error.Validation("definition text must be a non-empty string"));
         }
 
+        WorkflowCore.Models.WorkflowDefinition? loadedWorkflow = null;
         try
         {
             switch (draft.Kind)
             {
                 case DefinitionKind.Workflow:
-                    workflowLoader.Load(draft.Text);
+                    loadedWorkflow = workflowLoader.Load(draft.Text);
                     break;
                 case DefinitionKind.Statechart:
                     statechartLoader.Load(draft.Text);
                     break;
                 default:
-                    return Task.FromResult(Result<PublishOutcome>.Failure(
-                        Error.Validation($"unknown definition kind '{draft.Kind}'")));
+                    return Result<PublishOutcome>.Failure(
+                        Error.Validation($"unknown definition kind '{draft.Kind}'"));
             }
         }
         catch (Exception ex)
         {
-            return Task.FromResult(Result<PublishOutcome>.Failure(
-                Error.Validation($"definition did not load: {ex.Message}")));
+            return Result<PublishOutcome>.Failure(
+                Error.Validation($"definition did not load: {ex.Message}"));
         }
 
-        return store.Publish(draft, ct);
+        var published = await store.Publish(draft, ct);
+        if (published.IsSuccess && loadedWorkflow is not null && workflowRegistrar is not null)
+        {
+            workflowRegistrar.Register(loadedWorkflow, replaceExisting: published.Value!.Created);
+        }
+
+        return published;
     }
 }

@@ -10,6 +10,21 @@
   </PropertyGroup>
 
   <PropertyGroup>
+    <!-- Opt-in packing: test projects, analyzers, and the reference Shokunin.Host executable stay
+         non-packable by default; library projects under engine/src and service/src set
+         <IsPackable>true</IsPackable> with their own PackageId/Description/PackageTags. -->
+    <IsPackable>false</IsPackable>
+    <!-- Overridden in CI via -p:Version from the release tag or workflow_dispatch input. -->
+    <Version>0.1.0-local</Version>
+    <Authors>SatishKrishna Pilla</Authors>
+    <!-- Links every package to this private repository on GitHub Packages so it inherits private visibility. -->
+    <RepositoryUrl>https://github.com/satish-krishna/shokunin</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <!-- GitHub Packages does not host a separate .snupkg symbol server; embed PDBs in the assembly. -->
+    <DebugType>embedded</DebugType>
+  </PropertyGroup>
+
+  <PropertyGroup>
     <!-- Centralize bin/obj/publish under a single artifacts/ tree (SDK-native; handles
          Configuration/TFM layering correctly). Replaces a hand-rolled OutputPath override. -->
     <UseArtifactsOutput>true</UseArtifactsOutput>

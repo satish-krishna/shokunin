@@ -17,7 +17,7 @@ namespace Shokunin.Modules.Definitions;
 /// it depends on, and registering a second one would give this module a loader whose stores are not the
 /// ones the workflow host reads from. StatechartLoader is stateless and has no such registration
 /// anywhere yet, so this module owns it.</remarks>
-internal sealed class DefinitionsModule : IModule
+public sealed class DefinitionsModule : IModule
 {
     public void Register(IServiceCollection services, IConfiguration configuration)
     {

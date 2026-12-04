@@ -1,5 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <Description>Shared Entity Framework Core persistence base for Shokunin statecharts and WorkflowCore.</Description>
+    <PackageTags>shokunin;persistence;efcore;entity-framework;statecharts</PackageTags>
+  </PropertyGroup>
+
   <ItemGroup>
     <PackageReference Include="WorkflowCore.Persistence.EntityFramework" />
     <PackageReference Include="Microsoft.EntityFrameworkCore" />

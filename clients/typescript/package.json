@@ -1,0 +1,30 @@
+{
+  "name": "@satish-krishna/shokunin-client",
+  "version": "0.1.0-local",
+  "description": "Typed TypeScript HTTP client for the Shokunin orchestration service (browsers, Tauri/Electron desktop apps, Node.js, and Bun).",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/satish-krishna/shokunin.git",
+    "directory": "clients/typescript"
+  },
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com"
+  }
+}

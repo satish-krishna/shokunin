@@ -1,45 +1,21 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="FastEndpoints" />
-    <PackageReference Include="FastEndpoints.OpenApi" />
-    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
-    <PackageReference Include="Scalar.AspNetCore" />
+    <!-- Used only by this in-repo reference host so Shokunin.IntegrationTests can attach
+         Shokunin.Modules.TestSupport via WebApplicationFactory<Program> without a production
+         ProjectReference. Reusable external hosts use Shokunin.Hosting.AspNetCore directly, which
+         never touches DependencyContext.Default. -->
     <PackageReference Include="Microsoft.Extensions.DependencyModel" />
-    <ProjectReference Include="..\Shokunin.SharedKernel\Shokunin.SharedKernel.csproj" />
-    <ProjectReference Include="..\Shokunin.Web\Shokunin.Web.csproj" />
-    <ProjectReference Include="..\Shokunin.Modules.Workflows\Shokunin.Modules.Workflows.csproj" />
-    <ProjectReference Include="..\Shokunin.Modules.Definitions\Shokunin.Modules.Definitions.csproj" />
-    <ProjectReference Include="..\Shokunin.Modules.Entities\Shokunin.Modules.Entities.csproj" />
-    <!-- Both providers' persistence and locking assemblies are referenced so HostComposition can
-         compose either one (ADR-0021). Referencing both is not auto-discovery: selection is still
-         explicit and still made in code at a composition root: Program.cs builds a
-         PersistenceSelection and HostComposition calls exactly one provider's Add* methods, so
-         exactly one provider is composed per process. Provider persistence used to be wired
-         through an auto-discovered Mongo IModule (ModuleDiscovery enumerates every
-         "Shokunin.Modules.*" assembly in the process's DependencyContext), and that shape breaks
-         the moment a second provider's persistence assembly is also in the graph: it would
-         register BOTH providers' persistence in one host process, two backends in one host,
-         violating the one-store invariant (ADR-0021). Explicit composition-root calls are
-         structurally immune to that. See Program.cs for the selection and the eager-config
-         read-order contract, and HostComposition for the branch. -->
-    <ProjectReference Include="..\Shokunin.Modules.Definitions.Persistence.Postgres\Shokunin.Modules.Definitions.Persistence.Postgres.csproj" />
-    <ProjectReference Include="..\Shokunin.Modules.Definitions.Persistence.Mongo\Shokunin.Modules.Definitions.Persistence.Mongo.csproj" />
-    <ProjectReference Include="..\Shokunin.Modules.Definitions.Persistence.FileSystem\Shokunin.Modules.Definitions.Persistence.FileSystem.csproj" />
-    <ProjectReference Include="..\Shokunin.Modules.Entities.Persistence.Postgres\Shokunin.Modules.Entities.Persistence.Postgres.csproj" />
-    <ProjectReference Include="..\Shokunin.Modules.Entities.Persistence.Mongo\Shokunin.Modules.Entities.Persistence.Mongo.csproj" />
-    <ProjectReference Include="..\Shokunin.Modules.Entities.Persistence.FileSystem\Shokunin.Modules.Entities.Persistence.FileSystem.csproj" />
-    <ProjectReference Include="..\..\..\engine\src\Shokunin.Persistence.Postgres\Shokunin.Persistence.Postgres.csproj" />
-    <ProjectReference Include="..\..\..\engine\src\Shokunin.Persistence.Mongo\Shokunin.Persistence.Mongo.csproj" />
-    <ProjectReference Include="..\..\..\engine\src\Shokunin.Persistence.FileSystem\Shokunin.Persistence.FileSystem.csproj" />
-    <!-- The lock substrate, one per provider. HostComposition registers exactly one of them
-         (AddPostgresLocking / AddMongoLocking), which points BOTH the statechart per-entity lock
-         and workflow-core's own host-level lock at the selected store, a deliberate adoption of
-         ADR-0025's stated intent: before this slice the host registered no lock substrate at all
-         and only constructed a Medallion provider inline for the schema lease. The Postgres
-         reference also brings Medallion.Threading.Postgres in transitively, which that lease
-         still uses directly. -->
-    <ProjectReference Include="..\..\..\engine\src\Shokunin.Locking.Postgres\Shokunin.Locking.Postgres.csproj" />
-    <ProjectReference Include="..\..\..\engine\src\Shokunin.Locking.Mongo\Shokunin.Locking.Mongo.csproj" />
-    <ProjectReference Include="..\..\..\engine\src\Shokunin.Persistence.Abstractions\Shokunin.Persistence.Abstractions.csproj" />
+    <ProjectReference Include="..\Shokunin.Hosting.AspNetCore\Shokunin.Hosting.AspNetCore.csproj" />
+    <!-- Reference host includes all three built-in persistence bundles and both built-in HTTP auth
+         providers so Program.cs and integration test factories can exercise each combination.
+         External consumer apps install ONLY the single persistence bundle and auth package they use. -->
+    <ProjectReference Include="..\Shokunin.Hosting.Persistence.Postgres\Shokunin.Hosting.Persistence.Postgres.csproj" />
+    <ProjectReference Include="..\Shokunin.Hosting.Persistence.Mongo\Shokunin.Hosting.Persistence.Mongo.csproj" />
+    <ProjectReference Include="..\Shokunin.Hosting.Persistence.FileSystem\Shokunin.Hosting.Persistence.FileSystem.csproj" />
+    <ProjectReference Include="..\Shokunin.Auth.Jwt\Shokunin.Auth.Jwt.csproj" />
+    <ProjectReference Include="..\Shokunin.Auth.LocalToken\Shokunin.Auth.LocalToken.csproj" />
   </ItemGroup>
 </Project>

@@ -1,4 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <Description>Optional HTTP call step (HttpCallStep) for Shokunin.Workflows.</Description>
+    <PackageTags>shokunin;workflows;http;flurl</PackageTags>
+  </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Flurl.Http" />
   </ItemGroup>

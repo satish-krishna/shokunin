@@ -1,9 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <Nullable>enable</Nullable>
+    <IsPackable>true</IsPackable>
+    <Description>Persistence abstractions for Shokunin: ISchemaInitializer, ISchemaBootstrapCoordinator, and ADR-0021 single-provider DI validation.</Description>
+    <PackageTags>shokunin;persistence;abstractions;schema</PackageTags>
   </PropertyGroup>
 
   <ItemGroup>
