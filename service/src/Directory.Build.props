@@ -8,10 +8,16 @@
   <!-- Scoped to service/src deliberately: the endpoint contract has nothing to say about the
        engine libraries under engine/, and attaching the analyzer at the repository root would run
        it against every one of them. -->
+  <PropertyGroup>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591;CS1574;CS1734</NoWarn>
+  </PropertyGroup>
+
   <ItemGroup>
     <ProjectReference Include="$(MSBuildThisFileDirectory)..\..\tools\analyzers\Shokunin.Analyzers\Shokunin.Analyzers.csproj"
                       OutputItemType="Analyzer"
-                      ReferenceOutputAssembly="false" />
+                      ReferenceOutputAssembly="false"
+                      PrivateAssets="all" />
   </ItemGroup>
 
   <!-- The layer map SK0004 reads at analysis time. An AdditionalFiles item, not a ProjectReference:

@@ -6,3 +6,4 @@ artifacts/
 /.idea
 *.DotSettings
 node_modules/
+clients/typescript/dist/

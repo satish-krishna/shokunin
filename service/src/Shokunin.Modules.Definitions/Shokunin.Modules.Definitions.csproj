@@ -1,9 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <Description>Shokunin Definitions catalog domain module (immutable versioned workflow and statechart definitions).</Description>
+    <PackageTags>shokunin;definitions;catalog;workflows;statecharts</PackageTags>
+  </PropertyGroup>
   <ItemGroup>
-    <FrameworkReference Include="Microsoft.AspNetCore.App" />
-    <PackageReference Include="FastEndpoints" />
     <ProjectReference Include="..\Shokunin.SharedKernel\Shokunin.SharedKernel.csproj" />
-    <ProjectReference Include="..\Shokunin.Web\Shokunin.Web.csproj" />
     <!-- Publish validates through the REAL loaders, so a definition that cannot load never enters
          the store (spec decision 4). Domain/ may reference these: the layer map forbids
          *.Domain -> *.Application, *.Transport, and *.Infrastructure, and an engine assembly is

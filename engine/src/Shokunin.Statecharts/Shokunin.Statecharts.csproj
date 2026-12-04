@@ -1,4 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <Description>Durable SCXML/XState-derived statechart runtime with JMESPath guards, JSON Schema validation, activities, and escalation timers.</Description>
+    <PackageTags>shokunin;statecharts;state-machine;workflow-core;jmespath</PackageTags>
+  </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Corvus.Text.Json.Validator" />
   </ItemGroup>

@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <Description>Loopback-only local bearer-token authentication provider for single-user desktop sidecar Shokunin hosts (zero JwtBearer/OIDC dependencies).</Description>
+    <PackageTags>shokunin;auth;local;loopback;desktop;sidecar</PackageTags>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="..\Shokunin.Hosting.AspNetCore\Shokunin.Hosting.AspNetCore.csproj" />
+    <ProjectReference Include="..\Shokunin.SharedKernel\Shokunin.SharedKernel.csproj" />
+  </ItemGroup>
+</Project>

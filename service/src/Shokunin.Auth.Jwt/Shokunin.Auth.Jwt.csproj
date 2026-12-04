@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <Description>JWT / OIDC bearer-token authentication provider for Shokunin.Hosting.AspNetCore (Keycloak defaults plus customizable claim mappers for Entra ID, Auth0, Cognito, and custom issuers).</Description>
+    <PackageTags>shokunin;auth;jwt;oidc;keycloak;aspnetcore</PackageTags>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
+    <ProjectReference Include="..\Shokunin.Hosting.AspNetCore\Shokunin.Hosting.AspNetCore.csproj" />
+    <ProjectReference Include="..\Shokunin.SharedKernel\Shokunin.SharedKernel.csproj" />
+  </ItemGroup>
+</Project>

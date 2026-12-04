@@ -1,5 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <Description>MongoDB engine persistence adapter and scoped JsonObject BSON serialization for Shokunin workflows and statecharts.</Description>
+    <PackageTags>shokunin;persistence;mongodb;statecharts;workflows</PackageTags>
+  </PropertyGroup>
+
   <ItemGroup>
     <PackageReference Include="WorkflowCore.Persistence.MongoDB" />
     <PackageReference Include="MongoDB.Driver" />

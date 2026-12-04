@@ -36,7 +36,7 @@ namespace Shokunin.Modules.Entities;
 /// slice; see HostComposition.AddStatechartRuntime for the same note at the registration site.
 /// </para>
 /// </remarks>
-internal sealed class EntitiesModule : IModule
+public sealed class EntitiesModule : IModule
 {
     public void Register(IServiceCollection services, IConfiguration configuration)
     {

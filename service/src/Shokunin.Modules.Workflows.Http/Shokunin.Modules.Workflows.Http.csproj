@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <Description>FastEndpoints HTTP transport layer for the Shokunin Workflows module (/v1/instances).</Description>
+    <PackageTags>shokunin;workflows;http;fastendpoints</PackageTags>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="FastEndpoints" />
+    <PackageReference Include="WorkflowCore" />
+    <ProjectReference Include="..\Shokunin.SharedKernel\Shokunin.SharedKernel.csproj" />
+    <ProjectReference Include="..\Shokunin.Web\Shokunin.Web.csproj" />
+    <ProjectReference Include="..\Shokunin.Modules.Workflows\Shokunin.Modules.Workflows.csproj" />
+  </ItemGroup>
+</Project>

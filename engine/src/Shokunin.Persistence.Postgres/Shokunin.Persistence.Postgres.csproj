@@ -1,5 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <Description>PostgreSQL engine persistence adapter and EF Core migrations for Shokunin workflows and statecharts.</Description>
+    <PackageTags>shokunin;persistence;postgres;postgresql;efcore;statecharts</PackageTags>
+  </PropertyGroup>
+
   <ItemGroup>
     <PackageReference Include="WorkflowCore.Persistence.PostgreSQL" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />

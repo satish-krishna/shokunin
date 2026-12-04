@@ -1,4 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <Description>Distributed lock bridge connecting Medallion DistributedLock to Shokunin statecharts and WorkflowCore.</Description>
+    <PackageTags>shokunin;locking;distributed-lock;workflow-core</PackageTags>
+  </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="DistributedLock.Core" />
     <PackageReference Include="WorkflowCore" />

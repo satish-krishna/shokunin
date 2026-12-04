@@ -15,10 +15,16 @@
 
        ReferenceOutputAssembly="false": this is a build-time analyzer attachment, not a runtime
        dependency. Nothing in the engine's shipped output references Shokunin.Analyzers. -->
+  <PropertyGroup>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591;CS1574;CS1734</NoWarn>
+  </PropertyGroup>
+
   <ItemGroup>
     <ProjectReference Include="$(MSBuildThisFileDirectory)..\..\tools\analyzers\Shokunin.Analyzers\Shokunin.Analyzers.csproj"
                       OutputItemType="Analyzer"
-                      ReferenceOutputAssembly="false" />
+                      ReferenceOutputAssembly="false"
+                      PrivateAssets="all" />
   </ItemGroup>
 
   <!-- Required, not optional, once the analyzer is attached: SK0005 is a CompilationEnd diagnostic

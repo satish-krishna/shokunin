@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <Description>ASP.NET Core hosting for Shokunin: FastEndpoints HTTP API, scope-based authorization over ICurrentUser, dedicated and embedded web app modes, OpenAPI/Scalar, and liveness checks.</Description>
+    <PackageTags>shokunin;hosting;aspnetcore;fastendpoints;openapi;web</PackageTags>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="FastEndpoints" />
+    <PackageReference Include="FastEndpoints.OpenApi" />
+    <PackageReference Include="Scalar.AspNetCore" />
+    <ProjectReference Include="..\Shokunin.Hosting\Shokunin.Hosting.csproj" />
+    <ProjectReference Include="..\Shokunin.SharedKernel\Shokunin.SharedKernel.csproj" />
+    <ProjectReference Include="..\Shokunin.Web\Shokunin.Web.csproj" />
+    <ProjectReference Include="..\Shokunin.Modules.Definitions.Http\Shokunin.Modules.Definitions.Http.csproj" />
+    <ProjectReference Include="..\Shokunin.Modules.Entities.Http\Shokunin.Modules.Entities.Http.csproj" />
+    <ProjectReference Include="..\Shokunin.Modules.Workflows.Http\Shokunin.Modules.Workflows.Http.csproj" />
+  </ItemGroup>
+</Project>

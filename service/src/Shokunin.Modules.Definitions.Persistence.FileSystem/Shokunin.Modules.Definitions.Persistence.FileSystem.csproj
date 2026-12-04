@@ -1,5 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <Description>Folder-backed JSON file persistence adapter for the Shokunin Definitions catalog module.</Description>
+    <PackageTags>shokunin;definitions;persistence;filesystem;desktop</PackageTags>
+  </PropertyGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\Shokunin.Modules.Definitions\Shokunin.Modules.Definitions.csproj" />
     <ProjectReference Include="..\..\..\engine\src\Shokunin.Persistence.Abstractions\Shokunin.Persistence.Abstractions.csproj" />

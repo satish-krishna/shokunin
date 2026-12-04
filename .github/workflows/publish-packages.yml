@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'SemVer version to publish (e.g. 0.1.0 or 0.1.0-beta.1)'
+        description: 'SemVer version to publish (e.g. 0.2.0 or 0.2.0-beta.1)'
         required: true
         type: string
 
@@ -40,7 +40,7 @@ jobs:
             exit 1
           fi
           echo "value=$ver" >> "$GITHUB_OUTPUT"
-          echo "Publishing Shokunin.Workflows $ver"
+          echo "Publishing Shokunin NuGet packages and @satish-krishna/shokunin-client $ver"
 
       - uses: actions/setup-dotnet@v4
         with:
@@ -49,25 +49,96 @@ jobs:
       - name: Restore
         run: dotnet restore Shokunin.sln
 
-      - name: Build and test Shokunin.Workflows
+      - name: Build solution
         run: |
-          dotnet build engine/src/Shokunin.Workflows/Shokunin.Workflows.csproj --no-restore --configuration Release -p:Version="${{ steps.version.outputs.value }}" -maxcpucount:1
-          dotnet test engine/tests/Shokunin.Workflows.Tests/Shokunin.Workflows.Tests.csproj --no-restore --configuration Release -maxcpucount:1
-
-      - name: Pack Shokunin.Workflows
-        run: |
-          dotnet pack engine/src/Shokunin.Workflows/Shokunin.Workflows.csproj \
+          dotnet build Shokunin.sln \
             --no-restore \
             --configuration Release \
             -p:Version="${{ steps.version.outputs.value }}" \
             -maxcpucount:1
 
-      - name: Push to GitHub Packages
+      - name: Test solution
+        env:
+          SHOKUNIN_TEST_TIMEOUT_SCALE: '3'
+        run: |
+          dotnet test Shokunin.sln \
+            --no-build \
+            --configuration Release \
+            -maxcpucount:1 \
+            --filter "Stability!=Flaky"
+
+      - name: Pack all Shokunin NuGet packages
+        run: |
+          dotnet pack Shokunin.sln \
+            --no-build \
+            --configuration Release \
+            -p:Version="${{ steps.version.outputs.value }}" \
+            -maxcpucount:1
+
+      - name: Verify packed NuGet dependency hygiene
+        env:
+          PACKAGE_VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          pkgs=(artifacts/package/release/*."${PACKAGE_VERSION}".nupkg)
+          if [ "${#pkgs[@]}" -eq 0 ]; then
+            echo "::error::No .nupkg files were produced for version ${PACKAGE_VERSION}"
+            exit 1
+          fi
+          echo "Packed ${#pkgs[@]} NuGet packages:"
+          for pkg in "${pkgs[@]}"; do
+            echo "  - $(basename "$pkg")"
+            deps=$(unzip -p "$pkg" '*.nuspec' | grep -E '<dependency |<frameworkReference ' || true)
+            if echo "$deps" | grep -qE 'Shokunin\.Analyzers|Microsoft\.EntityFrameworkCore\.Design'; then
+              echo "::error::Forbidden build-time dependency leaked into $(basename "$pkg")"
+              exit 1
+            fi
+          done
+          fs_deps=$(unzip -p "artifacts/package/release/Shokunin.Hosting.Persistence.FileSystem.${PACKAGE_VERSION}.nupkg" '*.nuspec' | grep -E '<dependency |<frameworkReference ' || true)
+          if echo "$fs_deps" | grep -qiE 'Postgres|Mongo|EntityFramework|Npgsql'; then
+            echo "::error::Database provider leaked into Shokunin.Hosting.Persistence.FileSystem"
+            exit 1
+          fi
+          local_deps=$(unzip -p "artifacts/package/release/Shokunin.Auth.LocalToken.${PACKAGE_VERSION}.nupkg" '*.nuspec' | grep -E '<dependency |<frameworkReference ' || true)
+          if echo "$local_deps" | grep -qiE 'JwtBearer'; then
+            echo "::error::JwtBearer leaked into Shokunin.Auth.LocalToken"
+            exit 1
+          fi
+          headless_deps=$(unzip -p "artifacts/package/release/Shokunin.Hosting.${PACKAGE_VERSION}.nupkg" '*.nuspec' | grep -E '<dependency |<frameworkReference ' || true)
+          if echo "$headless_deps" | grep -qiE 'AspNetCore|FastEndpoints|Postgres|Mongo|FileSystem|JwtBearer'; then
+            echo "::error::Web, DB, or Auth dependency leaked into Shokunin.Hosting"
+            exit 1
+          fi
+
+      - name: Push NuGet packages to GitHub Packages
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PACKAGE_VERSION: ${{ steps.version.outputs.value }}
         run: |
-          dotnet nuget push "artifacts/package/release/Shokunin.Workflows.${PACKAGE_VERSION}.nupkg" \
+          set -euo pipefail
+          dotnet nuget push "artifacts/package/release/*.${PACKAGE_VERSION}.nupkg" \
             --source "https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json" \
             --api-key "$GITHUB_TOKEN" \
             --skip-duplicate
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          registry-url: 'https://npm.pkg.github.com'
+          scope: '@satish-krishna'
+
+      - name: Build and publish @satish-krishna/shokunin-client
+        working-directory: clients/typescript
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PACKAGE_VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          set -euo pipefail
+          npm version --no-git-tag-version --allow-same-version "$PACKAGE_VERSION"
+          npx --yes -p typescript@5.8.3 tsc -p tsconfig.json
+          if npm view "@satish-krishna/shokunin-client@${PACKAGE_VERSION}" version >/dev/null 2>&1; then
+            echo "@satish-krishna/shokunin-client@${PACKAGE_VERSION} already published; skipping."
+          else
+            npm publish --access restricted
+          fi

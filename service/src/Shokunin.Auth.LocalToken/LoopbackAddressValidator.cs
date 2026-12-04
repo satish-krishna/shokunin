@@ -3,13 +3,15 @@ using System.Collections.Generic;
 using System.Net;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
+using Shokunin.Hosting.AspNetCore;
 
-namespace Shokunin.Host.Security;
+namespace Shokunin.Auth.LocalToken;
 
 /// <summary>
 /// Validates that a host running in local authorization mode binds exclusively to loopback
@@ -17,7 +19,7 @@ namespace Shokunin.Host.Security;
 /// (<c>*</c>, <c>+</c>, <c>0.0.0.0</c>, <c>[::]</c>), <c>ASPNETCORE_HTTP_PORTS</c>/<c>HTTPS_PORTS</c>,
 /// and any non-loopback host or IP address.
 /// </summary>
-internal static class LoopbackAddressValidator
+public static class LoopbackAddressValidator
 {
     public static bool IsLoopbackIp(IPAddress address)
     {
@@ -116,12 +118,11 @@ internal static class LoopbackAddressValidator
 }
 
 /// <summary>
-/// Post-bind safety backstop registered only when local authorization mode is active: inspects the
-/// actual addresses bound by the server (catching programmatic <c>ConfigureKestrel(k =&gt; k.ListenAnyIP(...))</c>
-/// calls that bypass configuration and <c>app.Urls</c>) and aborts startup if any bound address is
-/// non-loopback.
+/// Post-bind safety backstop registered when local authorization mode is active: inspects the actual
+/// addresses bound by the server (catching programmatic <c>ListenAnyIP</c> calls) and aborts startup
+/// if any bound address is non-loopback.
 /// </summary>
-internal sealed class LoopbackBindingGuardService(IServer server) : IHostedLifecycleService
+public sealed class LoopbackBindingGuardService(IServer server) : IHostedLifecycleService
 {
     public Task StartingAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
@@ -143,4 +144,9 @@ internal sealed class LoopbackBindingGuardService(IServer server) : IHostedLifec
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
     public Task StoppedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+}
+
+internal sealed class LocalLoopbackPipelineValidator : IShokuninPipelineValidator
+{
+    public void Validate(WebApplication app) => LoopbackAddressValidator.ValidateUrls(app.Urls);
 }

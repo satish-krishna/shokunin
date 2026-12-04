@@ -9,6 +9,9 @@
     <PackageVersion Include="Corvus.Text.Json.Validator" Version="5.8.12" />
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="9.0.22" />
     <PackageVersion Include="Microsoft.Extensions.Configuration.Abstractions" Version="9.0.22" />
+    <PackageVersion Include="Microsoft.Extensions.Hosting.Abstractions" Version="9.0.22" />
+    <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="9.0.22" />
+    <PackageVersion Include="Microsoft.Extensions.Options.ConfigurationExtensions" Version="9.0.22" />
     <PackageVersion Include="WorkflowCore" Version="3.22.0" />
     <PackageVersion Include="WorkflowCore.Persistence.MongoDB" Version="3.22.0" />
     <PackageVersion Include="WorkflowCore.Persistence.EntityFramework" Version="3.22.0" />

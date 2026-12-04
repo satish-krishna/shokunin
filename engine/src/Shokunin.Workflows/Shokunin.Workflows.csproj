@@ -3,20 +3,9 @@
   <PropertyGroup>
     <IsPackable>true</IsPackable>
     <PackageId>Shokunin.Workflows</PackageId>
-    <!-- Overridden in CI via -p:Version from the release tag or workflow_dispatch input. -->
-    <Version>0.1.0-local</Version>
-    <Authors>SatishKrishna Pilla</Authors>
     <Description>Schema-driven workflow engine library over unmodified WorkflowCore, providing SchemaStep&lt;TInput, TOutput&gt;, JSONPath/JMESPath binding, and System.Text.Json DTO schemas.</Description>
-    <PackageTags>workflow;workflow-core;orchestration;jsonpath;jmespath;system-text-json</PackageTags>
-    <!-- Links the package to this private repository on GitHub Packages so it inherits private visibility. -->
-    <RepositoryUrl>https://github.com/satish-krishna/shokunin</RepositoryUrl>
-    <RepositoryType>git</RepositoryType>
-    <GenerateDocumentationFile>true</GenerateDocumentationFile>
-    <NoWarn>$(NoWarn);CS1591;CS1574;CS1734</NoWarn>
+    <PackageTags>shokunin;workflow;workflow-core;orchestration;jsonpath;jmespath;system-text-json</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
-    <!-- GitHub Packages does not host a separate .snupkg symbol server; embed PDBs in the assembly. -->
-    <DebugType>embedded</DebugType>
-    <ContinuousIntegrationBuild Condition="'$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>
   </PropertyGroup>
 
   <ItemGroup>

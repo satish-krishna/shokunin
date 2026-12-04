@@ -1,4 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <Description>Shared ASP.NET Core and FastEndpoints transport primitives for Shokunin: ResultEndpoint, FallbackExceptionHandler, and keyset Cursor codec.</Description>
+    <PackageTags>shokunin;web;aspnetcore;fastendpoints</PackageTags>
+  </PropertyGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="FastEndpoints" />
