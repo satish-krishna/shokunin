@@ -288,13 +288,14 @@ internal sealed class GatedGrantStep : StepBodyAsync
 
     internal sealed class Gate
     {
+        public bool ParkWithSleep { get; init; }
         public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
-    public static Gate ArmGate(string entityId)
+    public static Gate ArmGate(string entityId, bool parkWithSleep = false)
     {
-        var gate = new Gate();
+        var gate = new Gate { ParkWithSleep = parkWithSleep };
         Gates[entityId] = gate;
         return gate;
     }
@@ -308,7 +309,12 @@ internal sealed class GatedGrantStep : StepBodyAsync
         if (Gates.TryGetValue(entityId, out var gate))
         {
             gate.Entered.TrySetResult();
-            await gate.Release.Task.WaitAsync(context.CancellationToken).ConfigureAwait(false);
+            if (gate.ParkWithSleep)
+            {
+                return ExecutionResult.Sleep(TimeSpan.FromHours(1), null);
+            }
+
+            await gate.Release.Task.ConfigureAwait(false);
         }
 
         data["event"] = "grant.done";
@@ -340,8 +346,9 @@ public class FileSystemDeferredCommandIntakeTests : DeferredCommandIntakeTests, 
             var entityId = "LOCK-RESTART-" + Guid.NewGuid().ToString("N")[..8];
             var commandId = $"cmd-restart-{entityId}";
 
-            // Host 1 creates the entity, enters "granting" (parked on gate), and accepts a deferred command.
-            var gate = GatedGrantStep.ArmGate(entityId);
+            // Host 1 creates the entity, enters "granting" (parked via Sleep so WorkflowCore stops
+            // cleanly without terminating the step), and accepts a deferred command.
+            var gate = GatedGrantStep.ArmGate(entityId, parkWithSleep: true);
             var host1 = new FileSystemAppFactory(dataRoot)
             {
                 BeforeStart = RegisterGatedWorkflow,
@@ -397,9 +404,8 @@ public class FileSystemDeferredCommandIntakeTests : DeferredCommandIntakeTests, 
             }
             finally
             {
-                // Stop Host 1 while the activity is still parked (dropping in-memory WorkflowCore state).
+                // Stop Host 1 cleanly while the activity is parked (dropping in-memory WorkflowCore state).
                 await host1.DisposeAsync();
-                gate.Release.TrySetResult();
             }
 
             GatedGrantStep.Cleanup(entityId);
