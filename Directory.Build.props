@@ -22,7 +22,6 @@
     <RepositoryType>git</RepositoryType>
     <!-- GitHub Packages does not host a separate .snupkg symbol server; embed PDBs in the assembly. -->
     <DebugType>embedded</DebugType>
-    <ContinuousIntegrationBuild Condition="'$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>
   </PropertyGroup>
 
   <PropertyGroup>

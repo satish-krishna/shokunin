@@ -56,11 +56,13 @@
         "tags": [
           "V1"
         ],
+        "summary": "The latest version of every definition, so a caller can discover what is deployable before\n            asking to run it. Deprecated versions are hidden unless asked for. Paged, sorted, and filtered on\n            the same keyset idiom GET /v1/entities uses (Cursor, Sort, Order, Limit) rather than a second one\n            invented for this catalog.",
         "operationId": "ShokuninModulesDefinitionsTransportListDefinitionsEndpoint",
         "parameters": [
           {
             "name": "type",
             "in": "query",
+            "description": "Bound from the \"type\" query parameter for the caller, named Kind internally so it never\n            reads as System.Type. Null means every kind.",
             "schema": {
               "type": "string",
               "nullable": true
@@ -69,6 +71,7 @@
           {
             "name": "includeDeprecated",
             "in": "query",
+            "description": "Nullable so the generated spec renders it optional. A non-nullable bool is emitted as\n            required:true even though the endpoint defaults it happily, which tells every generated client\n            that a plain list call must send a value it does not have to send. Null means false.",
             "schema": {
               "type": "boolean",
               "nullable": true
@@ -77,6 +80,7 @@
           {
             "name": "name",
             "in": "query",
+            "description": "Case-insensitive substring match over the id. Null means no filter.",
             "schema": {
               "type": "string",
               "nullable": true
@@ -85,6 +89,7 @@
           {
             "name": "sort",
             "in": "query",
+            "description": "\"createdUtc\" or \"id\", parsed case-insensitively. Null means \"createdUtc\".",
             "schema": {
               "type": "string",
               "nullable": true
@@ -93,6 +98,7 @@
           {
             "name": "order",
             "in": "query",
+            "description": "\"asc\" or \"desc\", parsed case-insensitively. Null means the direction that matches\n            Sort's default.",
             "schema": {
               "type": "string",
               "nullable": true
@@ -144,6 +150,8 @@
         "tags": [
           "V1"
         ],
+        "summary": "Publishes a definition. 201 with a Location on a new version, 200 on a content-hash match\n            against the current latest, 400 carrying the loader's own message when it does not load.",
+        "description": "Created versus existing is not inferred here — PublishOutcome.Created carries it out of the\n            store, which is the only place that knows. Inferring it would mean an extra read on the publish path\n            to reconstruct a fact that was already established one call earlier, and a content-hash match\n            returns a perfectly ordinary record with nothing to distinguish it.",
         "operationId": "ShokuninModulesDefinitionsTransportPublishDefinitionEndpoint",
         "requestBody": {
           "content": {
@@ -195,6 +203,7 @@
         "tags": [
           "V1"
         ],
+        "summary": "The latest ACTIVE version of one definition, full text included.",
         "operationId": "ShokuninModulesDefinitionsTransportGetLatestDefinitionEndpoint",
         "parameters": [
           {
@@ -236,6 +245,8 @@
         "tags": [
           "V1"
         ],
+        "summary": "Soft deprecation. A hard delete would strand every entity pinned to this version and fail\n            at dispatch time, far from the delete that caused it — so this hides the version from the default\n            listing and stops new entities pinning it, and never removes anything.",
+        "description": "200 with a body rather than 204: the response says which version is now deprecated, which\n            makes an idempotent repeat self-describing instead of silent.",
         "operationId": "ShokuninModulesDefinitionsTransportDeprecateDefinitionEndpoint",
         "parameters": [
           {
@@ -284,6 +295,7 @@
         "tags": [
           "V1"
         ],
+        "summary": "One exact version, readable even when deprecated — an entity pinned to a deprecated\n            version must keep resolving for its whole life, which is the contract Slice 2 builds on.",
         "operationId": "ShokuninModulesDefinitionsTransportGetDefinitionVersionEndpoint",
         "parameters": [
           {
@@ -504,11 +516,13 @@
         "tags": [
           "V1"
         ],
+        "summary": "HTTP command intake. Answers 202 rather than 201 because the submission is recorded and its\nconsequences are still unfolding: a committed transition may have launched an activity or armed a\ndeadline that are both still in flight when this returns.",
         "operationId": "ShokuninModulesEntitiesTransportSubmitCommandEndpoint",
         "parameters": [
           {
             "name": "id",
             "in": "path",
+            "description": "The entity, from the route.",
             "required": true,
             "schema": {
               "type": "string"
@@ -727,7 +741,8 @@
             "type": "string",
             "nullable": true
           }
-        }
+        },
+        "description": "Wrapped in an object rather than returned as a bare array: a top-level array has nowhere to\n            grow a paging cursor, and changing the envelope later is a breaking change where adding a field to\n            one is not."
       },
       "ShokuninModulesDefinitionsTransportPublishDefinitionRequest": {
         "type": "object",
@@ -736,12 +751,14 @@
             "type": "string"
           },
           "kind": {
-            "type": "string"
+            "type": "string",
+            "description": "\"Workflow\" or \"Statechart\", parsed case-insensitively. A string rather than the enum so\n            an unknown value is a 400 the endpoint words itself, not a model-binding failure."
           },
           "text": {
             "type": "string"
           }
-        }
+        },
+        "description": "The catalog's wire shapes."
       },
       "ShokuninModulesEntitiesTransportCommandResponse": {
         "type": "object",
@@ -771,7 +788,8 @@
             "format": "date-time",
             "nullable": true
           }
-        }
+        },
+        "description": "The command resource. It deliberately carries neither the fingerprint nor preDispatchSeq: both are\ninternal arbitration state, and exposing the fingerprint would invite clients to compute it\nthemselves and depend on its algorithm."
       },
       "ShokuninModulesEntitiesTransportCreateEntityRequest": {
         "type": "object",
@@ -784,6 +802,7 @@
           },
           "version": {
             "type": "integer",
+            "description": "Omit to pin the latest ACTIVE version. Supplied, it pins that exact version, which is\n            readable even when deprecated.",
             "format": "int32",
             "nullable": true
           },
@@ -873,13 +892,15 @@
             "format": "date-time",
             "nullable": true
           }
-        }
+        },
+        "description": "One row of a listing. Deliberately NOT EntityResponse: it drops Data, which is unbounded and would\ndominate a page (exactly as DefinitionSummary drops Text), and which is JsonElement? -- the known\ncodegen trap that generates as \"void | null\" in the TypeScript client. The point read keeps Data\nand keeps that generated type; a listing has no reason to inherit it."
       },
       "ShokuninModulesEntitiesTransportEntitySummaryResponseArray": {
         "type": "array",
         "items": {
           "$ref": "#/components/schemas/ShokuninModulesEntitiesTransportEntitySummaryResponse"
-        }
+        },
+        "description": "One row of a listing. Deliberately NOT EntityResponse: it drops Data, which is unbounded and would\ndominate a page (exactly as DefinitionSummary drops Text), and which is JsonElement? -- the known\ncodegen trap that generates as \"void | null\" in the TypeScript client. The point read keeps Data\nand keeps that generated type; a listing has no reason to inherit it."
       },
       "ShokuninModulesEntitiesTransportListEntitiesResponse": {
         "type": "object",
@@ -897,10 +918,12 @@
         "type": "object",
         "properties": {
           "commandId": {
-            "type": "string"
+            "type": "string",
+            "description": "The caller's idempotency key, and the id of the command resource this creates. Required: a\nserver-minted fallback would make the idempotency optional in practice, which defeats it."
           },
           "event": {
-            "type": "string"
+            "type": "string",
+            "description": "The statechart event to apply, for example \"prd.approved\"."
           },
           "payload": {
             "oneOf": [

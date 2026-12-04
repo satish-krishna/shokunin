@@ -48,17 +48,34 @@ export type ShokuninModulesDefinitionsTransportDeprecateDefinitionResponse = {
   status?: string;
 };
 
+/**
+ * Wrapped in an object rather than returned as a bare array: a top-level array has nowhere to
+ *             grow a paging cursor, and changing the envelope later is a breaking change where adding a field to
+ *             one is not.
+ */
 export type ShokuninModulesDefinitionsTransportListDefinitionsResponse = {
   items?: ShokuninModulesDefinitionsTransportDefinitionSummaryResponseArray;
   nextCursor?: string | null;
 };
 
+/**
+ * The catalog's wire shapes.
+ */
 export type ShokuninModulesDefinitionsTransportPublishDefinitionRequest = {
   id?: string;
+  /**
+   * "Workflow" or "Statechart", parsed case-insensitively. A string rather than the enum so
+   *             an unknown value is a 400 the endpoint words itself, not a model-binding failure.
+   */
   kind?: string;
   text?: string;
 };
 
+/**
+ * The command resource. It deliberately carries neither the fingerprint nor preDispatchSeq: both are
+ * internal arbitration state, and exposing the fingerprint would invite clients to compute it
+ * themselves and depend on its algorithm.
+ */
 export type ShokuninModulesEntitiesTransportCommandResponse = {
   commandId?: string;
   entityId?: string;
@@ -79,6 +96,9 @@ export type ShokuninModulesEntitiesTransportCreateEntityRequest = {
   id?: string;
   definitionId?: string;
   /**
+   * Omit to pin the latest ACTIVE version. Supplied, it pins that exact version, which is
+   *             readable even when deprecated.
+   *
    * @format int32
    */
   version?: number | null;
@@ -106,6 +126,12 @@ export type ShokuninModulesEntitiesTransportEntityResponse = {
   closedAt?: string | null;
 };
 
+/**
+ * One row of a listing. Deliberately NOT EntityResponse: it drops Data, which is unbounded and would
+ * dominate a page (exactly as DefinitionSummary drops Text), and which is JsonElement? -- the known
+ * codegen trap that generates as "void | null" in the TypeScript client. The point read keeps Data
+ * and keeps that generated type; a listing has no reason to inherit it.
+ */
 export type ShokuninModulesEntitiesTransportEntitySummaryResponse = {
   id?: string;
   entityType?: string;
@@ -130,6 +156,12 @@ export type ShokuninModulesEntitiesTransportEntitySummaryResponse = {
   closedAt?: string | null;
 };
 
+/**
+ * One row of a listing. Deliberately NOT EntityResponse: it drops Data, which is unbounded and would
+ * dominate a page (exactly as DefinitionSummary drops Text), and which is JsonElement? -- the known
+ * codegen trap that generates as "void | null" in the TypeScript client. The point read keeps Data
+ * and keeps that generated type; a listing has no reason to inherit it.
+ */
 export type ShokuninModulesEntitiesTransportEntitySummaryResponseArray =
   ShokuninModulesEntitiesTransportEntitySummaryResponse[];
 
@@ -139,7 +171,14 @@ export type ShokuninModulesEntitiesTransportListEntitiesResponse = {
 };
 
 export type ShokuninModulesEntitiesTransportSubmitCommandRequest = {
+  /**
+   * The caller's idempotency key, and the id of the command resource this creates. Required: a
+   * server-minted fallback would make the idempotency optional in practice, which defeats it.
+   */
   commandId?: string;
+  /**
+   * The statechart event to apply, for example "prd.approved".
+   */
   event?: string;
   payload?: (any | null) | SystemNullableOfSystemTextJsonJsonElement;
 };

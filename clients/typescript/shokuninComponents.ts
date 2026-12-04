@@ -33,10 +33,29 @@ export const shokuninModulesEntitiesTransportGetCommandEndpoint = (
 
 export type ShokuninModulesDefinitionsTransportListDefinitionsEndpointQueryParams =
   {
+    /**
+     * Bound from the "type" query parameter for the caller, named Kind internally so it never
+     *             reads as System.Type. Null means every kind.
+     */
     type?: string | null;
+    /**
+     * Nullable so the generated spec renders it optional. A non-nullable bool is emitted as
+     *             required:true even though the endpoint defaults it happily, which tells every generated client
+     *             that a plain list call must send a value it does not have to send. Null means false.
+     */
     includeDeprecated?: boolean | null;
+    /**
+     * Case-insensitive substring match over the id. Null means no filter.
+     */
     name?: string | null;
+    /**
+     * "createdUtc" or "id", parsed case-insensitively. Null means "createdUtc".
+     */
     sort?: string | null;
+    /**
+     * "asc" or "desc", parsed case-insensitively. Null means the direction that matches
+     *             Sort's default.
+     */
     order?: string | null;
     cursor?: string | null;
     /**
@@ -74,6 +93,12 @@ export type ShokuninModulesDefinitionsTransportPublishDefinitionEndpointVariable
     body?: Schemas.ShokuninModulesDefinitionsTransportPublishDefinitionRequest;
   };
 
+/**
+ * Created versus existing is not inferred here — PublishOutcome.Created carries it out of the
+ *             store, which is the only place that knows. Inferring it would mean an extra read on the publish path
+ *             to reconstruct a fact that was already established one call earlier, and a content-hash match
+ *             returns a perfectly ordinary record with nothing to distinguish it.
+ */
 export const shokuninModulesDefinitionsTransportPublishDefinitionEndpoint = (
   variables: ShokuninModulesDefinitionsTransportPublishDefinitionEndpointVariables,
   signal?: AbortSignal,
@@ -130,6 +155,10 @@ export type ShokuninModulesDefinitionsTransportDeprecateDefinitionEndpointVariab
     pathParams: ShokuninModulesDefinitionsTransportDeprecateDefinitionEndpointPathParams;
   };
 
+/**
+ * 200 with a body rather than 204: the response says which version is now deprecated, which
+ *             makes an idempotent repeat self-describing instead of silent.
+ */
 export const shokuninModulesDefinitionsTransportDeprecateDefinitionEndpoint = (
   variables: ShokuninModulesDefinitionsTransportDeprecateDefinitionEndpointVariables,
   signal?: AbortSignal,
@@ -261,6 +290,9 @@ export const shokuninModulesEntitiesTransportGetEntityEndpoint = (
   >({ url: "/v1/entities/{id}", method: "get", ...variables, signal });
 
 export type ShokuninModulesEntitiesTransportSubmitCommandEndpointPathParams = {
+  /**
+   * The entity, from the route.
+   */
   id: string;
 };
 
