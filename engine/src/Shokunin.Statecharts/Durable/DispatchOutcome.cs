@@ -28,4 +28,11 @@ public enum DispatchOutcome
 
     /// <summary>A step failed and the transition instance terminated. The entity was not advanced.</summary>
     Error,
+
+    /// <summary>
+    /// No transition matched the event while the entity was <see cref="Runtime.EntityStatus.InProgress"/>
+    /// (an activity is currently in flight). No write occurred; command intake holds the command as
+    /// pending and replays it once the entity settles.
+    /// </summary>
+    Deferred,
 }

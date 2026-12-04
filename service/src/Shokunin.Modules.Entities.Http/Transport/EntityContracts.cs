@@ -1,6 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
+using Shokunin.Modules.Entities.Domain;
 using Shokunin.Statecharts.Runtime;
 
 namespace Shokunin.Modules.Entities.Transport;
@@ -52,10 +55,9 @@ public sealed class GetEntityRequest
 }
 
 /// <summary>
-/// One row of a listing. Deliberately NOT EntityResponse: it drops Data, which is unbounded and would
-/// dominate a page (exactly as DefinitionSummary drops Text), and which is JsonElement? -- the known
-/// codegen trap that generates as "void | null" in the TypeScript client. The point read keeps Data
-/// and keeps that generated type; a listing has no reason to inherit it.
+/// One row of a listing. Omits <see cref="Data"/> by default so unbounded entity payloads do not
+/// dominate list responses; populates <see cref="Data"/> only with the projected fields requested
+/// via the <c>fields</c> query parameter.
 /// </summary>
 public sealed class EntitySummaryResponse
 {
@@ -69,7 +71,14 @@ public sealed class EntitySummaryResponse
     public DateTime CreatedUtc { get; set; }
     public DateTimeOffset? ClosedAt { get; set; }
 
-    public static EntitySummaryResponse From(EntityInstance e) => new()
+    /// <summary>
+    /// Projected entity data fields when the caller supplies the <c>fields</c> query parameter;
+    /// omitted from JSON otherwise.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, object?>? Data { get; set; }
+
+    public static EntitySummaryResponse From(EntityInstance e, IReadOnlyList<string>? fields = null) => new()
     {
         Id = e.Id,
         EntityType = e.EntityType,
@@ -80,6 +89,7 @@ public sealed class EntitySummaryResponse
         Seq = e.Seq,
         CreatedUtc = e.CreatedUtc,
         ClosedAt = e.ClosedAt,
+        Data = fields is null ? null : EntityLister.ProjectData(e.Data, fields),
     };
 }
 
@@ -88,6 +98,13 @@ public sealed class ListEntitiesRequest
     public string? Type { get; set; }
     public string? State { get; set; }
     public string? Status { get; set; }
+
+    /// <summary>Optional JMESPath predicate evaluated against each entity's <c>data</c> object.</summary>
+    public string? Filter { get; set; }
+
+    /// <summary>Optional comma-separated JMESPath expressions projected into each item's <c>data</c> object.</summary>
+    public string? Fields { get; set; }
+
     public string? Sort { get; set; }
     public string? Order { get; set; }
     public string? Cursor { get; set; }

@@ -87,6 +87,8 @@ public sealed class MongoDocumentMappingTests
             CreatedUtc = new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc),
             ResolvedUtc = new DateTime(2026, 1, 2, 3, 4, 6, DateTimeKind.Utc),
             ClaimedUtc = new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc),
+            PayloadJson = "{}",
+            Actor = "user:alice",
         };
 
         doc.ToBsonDocument().Names.Should().BeEquivalentTo(new[]
@@ -101,6 +103,8 @@ public sealed class MongoDocumentMappingTests
             "createdUtc",
             "resolvedUtc",
             "claimedUtc",
+            "payloadJson",
+            "actor",
         });
     }
 

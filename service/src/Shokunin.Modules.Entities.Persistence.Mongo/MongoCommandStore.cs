@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using MongoDB.Driver;
@@ -43,6 +45,8 @@ public sealed class MongoCommandStore : ICommandStore
             Detail = record.Detail,
             CreatedUtc = record.CreatedUtc,
             ResolvedUtc = record.ResolvedUtc,
+            PayloadJson = record.PayloadJson,
+            Actor = record.Actor,
         };
 
         try
@@ -58,6 +62,7 @@ public sealed class MongoCommandStore : ICommandStore
 
     private static readonly string PendingName = CommandStatus.Pending.ToString();
     private static readonly string InFlightName = CommandStatus.InFlight.ToString();
+    private static readonly string DeferredName = CommandStatus.Deferred.ToString();
 
     public async Task<Result<bool>> TryClaim(
         string commandId, DateTime claimedUtc, DateTime reclaimStaleClaimsBefore, CancellationToken ct)
@@ -68,6 +73,7 @@ public sealed class MongoCommandStore : ICommandStore
             Builders<CommandDocument>.Filter.Eq(d => d.Id, commandId),
             Builders<CommandDocument>.Filter.Or(
                 Builders<CommandDocument>.Filter.Eq(d => d.Status, PendingName),
+                Builders<CommandDocument>.Filter.Eq(d => d.Status, DeferredName),
                 Builders<CommandDocument>.Filter.And(
                     Builders<CommandDocument>.Filter.Eq(d => d.Status, InFlightName),
                     Builders<CommandDocument>.Filter.Lt(d => d.ClaimedUtc, reclaimStaleClaimsBefore))));
@@ -83,16 +89,73 @@ public sealed class MongoCommandStore : ICommandStore
         return exists ? false : Error.NotFound($"command {commandId} not found");
     }
 
+    public async Task<Result<Unit>> Defer(string commandId, CancellationToken ct)
+    {
+        var filter = Builders<CommandDocument>.Filter.And(
+            Builders<CommandDocument>.Filter.Eq(d => d.Id, commandId),
+            Builders<CommandDocument>.Filter.Or(
+                Builders<CommandDocument>.Filter.Eq(d => d.Status, PendingName),
+                Builders<CommandDocument>.Filter.Eq(d => d.Status, InFlightName),
+                Builders<CommandDocument>.Filter.Eq(d => d.Status, DeferredName)));
+
+        var result = await _collection.UpdateOneAsync(
+            filter,
+            Builders<CommandDocument>.Update
+                .Set(d => d.Status, DeferredName)
+                .Set(d => d.ClaimedUtc, null),
+            cancellationToken: ct);
+
+        if (result.MatchedCount > 0) return Unit.Value;
+
+        var exists = await ExistsById(commandId, ct);
+        return exists ? Unit.Value : Error.NotFound($"command {commandId} not found");
+    }
+
+    public async Task<IReadOnlyList<CommandRecord>> ListDeferred(string entityId, CancellationToken ct)
+    {
+        var filter = Builders<CommandDocument>.Filter.And(
+            Builders<CommandDocument>.Filter.Eq(d => d.Status, DeferredName),
+            Builders<CommandDocument>.Filter.Eq(d => d.EntityId, entityId));
+
+        var docs = await _collection
+            .Find(filter)
+            .Sort(Builders<CommandDocument>.Sort.Ascending(d => d.CreatedUtc).Ascending(d => d.Id))
+            .ToListAsync(ct);
+
+        return docs
+            .Select(ToRecord)
+            .OrderBy(r => r.CreatedUtc)
+            .ThenBy(r => r.CommandId, StringComparer.Ordinal)
+            .ToList();
+    }
+
+    public async Task<IReadOnlyList<CommandRecord>> ListAllDeferred(CancellationToken ct)
+    {
+        var filter = Builders<CommandDocument>.Filter.Eq(d => d.Status, DeferredName);
+
+        var docs = await _collection
+            .Find(filter)
+            .Sort(Builders<CommandDocument>.Sort.Ascending(d => d.CreatedUtc).Ascending(d => d.Id))
+            .ToListAsync(ct);
+
+        return docs
+            .Select(ToRecord)
+            .OrderBy(r => r.CreatedUtc)
+            .ThenBy(r => r.CommandId, StringComparer.Ordinal)
+            .ToList();
+    }
+
     public async Task<Result<Unit>> Resolve(
         string commandId, CommandStatus status, string? detail, DateTime resolvedUtc, CancellationToken ct)
     {
-        // Scoped to the two non-terminal statuses: once a row has resolved, a later call here is a
+        // Scoped to the non-terminal statuses: once a row has resolved, a later call here is a
         // no-op rather than a contradicting overwrite (see ICommandStore.Resolve's remarks).
         var filter = Builders<CommandDocument>.Filter.And(
             Builders<CommandDocument>.Filter.Eq(d => d.Id, commandId),
             Builders<CommandDocument>.Filter.Or(
                 Builders<CommandDocument>.Filter.Eq(d => d.Status, PendingName),
-                Builders<CommandDocument>.Filter.Eq(d => d.Status, InFlightName)));
+                Builders<CommandDocument>.Filter.Eq(d => d.Status, InFlightName),
+                Builders<CommandDocument>.Filter.Eq(d => d.Status, DeferredName)));
 
         var result = await _collection.UpdateOneAsync(
             filter,
@@ -124,5 +187,7 @@ public sealed class MongoCommandStore : ICommandStore
         Enum.Parse<CommandStatus>(d.Status),
         d.Detail,
         DateTime.SpecifyKind(d.CreatedUtc, DateTimeKind.Utc),
-        d.ResolvedUtc is { } resolved ? DateTime.SpecifyKind(resolved, DateTimeKind.Utc) : null);
+        d.ResolvedUtc is { } resolved ? DateTime.SpecifyKind(resolved, DateTimeKind.Utc) : null,
+        d.PayloadJson,
+        d.Actor);
 }

@@ -20,9 +20,14 @@ namespace Shokunin.Modules.Entities.Persistence.Mongo;
 public sealed class MongoCommandsSchemaInitializer(IMongoDatabase database) : ISchemaInitializer
 {
     public Task Initialize(CancellationToken ct) =>
-        database.GetCollection<CommandDocument>("commands").Indexes.CreateOneAsync(
-            new CreateIndexModel<CommandDocument>(
-                Builders<CommandDocument>.IndexKeys.Ascending(d => d.EntityId),
-                new CreateIndexOptions { Name = "ix_commands_entity_id" }),
+        database.GetCollection<CommandDocument>("commands").Indexes.CreateManyAsync(
+            [
+                new CreateIndexModel<CommandDocument>(
+                    Builders<CommandDocument>.IndexKeys.Ascending(d => d.EntityId),
+                    new CreateIndexOptions { Name = "ix_commands_entity_id" }),
+                new CreateIndexModel<CommandDocument>(
+                    Builders<CommandDocument>.IndexKeys.Ascending(d => d.Status).Ascending(d => d.EntityId),
+                    new CreateIndexOptions { Name = "ix_commands_status_entity_id" }),
+            ],
             cancellationToken: ct);
 }

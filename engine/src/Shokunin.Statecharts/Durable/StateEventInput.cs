@@ -55,13 +55,21 @@ public sealed class StateEventInput
     /// The seeding path: builds the workflow data for one inbound event, ready to hand to
     /// <c>StartWorkflow</c>/<c>RunWorkflowSync</c>.
     /// </summary>
-    public static JsonObject Seed(string entityId, string type, JsonObject? payload = null, string? by = null) =>
+    public static JsonObject Seed(
+        string entityId,
+        string type,
+        JsonObject? payload = null,
+        string? by = null,
+        bool fromActivity = false,
+        bool isArmed = false) =>
         new StateEventInput
         {
             EntityId = entityId,
             Type = type,
             Payload = payload?.DeepClone().AsObject(),
             By = by,
+            FromActivity = fromActivity,
+            IsArmed = isArmed,
         }.ToData();
 
     /// <summary>The step-body read path: deserializes the running instance's data into a typed copy.</summary>
@@ -101,6 +109,12 @@ public sealed class StateEventInput
 
     /// <summary>Optional actor/principal that raised the event (logged on the <c>TransitionRecord</c>).</summary>
     public string? By { get; init; }
+
+    /// <summary>True when this event was routed back from a completed activity workflow.</summary>
+    public bool FromActivity { get; init; }
+
+    /// <summary>True when this event carried an epoch-gate <see cref="Runtime.StateEvent.ArmedSeq"/>.</summary>
+    public bool IsArmed { get; init; }
 
     /// <summary>
     /// Written by <see cref="ApplyTransitionStep"/> through <see cref="Complete"/>, read by

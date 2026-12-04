@@ -154,6 +154,7 @@ public class ShokuninBuilder : IShokuninBuilder
         services.AddSingleton<ActivityOutcomeDispatcher>();
         services.AddSingleton<ActivityLifecycleSubscriber>();
         services.AddSingleton<ActivityStartupRecovery>();
+        services.AddSingleton<DeadlineStartupRecovery>();
         services.AddSingleton<ActivitySweep>();
     }
 

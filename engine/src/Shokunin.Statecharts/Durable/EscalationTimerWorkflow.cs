@@ -91,7 +91,12 @@ public static class EscalationTimerWorkflow
         var raw = ((JsonObject)data)["after"]?.GetValue<string>()
             ?? throw new InvalidOperationException("Escalation timer: 'after' is required.");
 
-        if (TimeSpan.TryParse(raw, out var span))
+        return ParseAfterString(raw);
+    }
+
+    internal static TimeSpan ParseAfterString(string raw)
+    {
+        if (TimeSpan.TryParse(raw, System.Globalization.CultureInfo.InvariantCulture, out var span))
         {
             return span;
         }

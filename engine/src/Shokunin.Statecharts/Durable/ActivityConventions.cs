@@ -21,6 +21,11 @@ public static class ActivityConventions
     /// (routing the entity to a failure transition). Not yet published by anything in this task.</summary>
     public const string FailedEvent = "activity.failed";
 
+    /// <summary>Reserved event name for an activity that completed with no explicit <c>event</c> in
+    /// its terminal data. <see cref="ApplyTransitionStep"/> validates and merges any accompanying
+    /// <c>payload</c> into entity data and settles the entity in its current state.</summary>
+    public const string SettledEvent = "activity.settled";
+
     /// <summary>The namespace reserved for the activity spine's own events. HTTP intake rejects any
     /// event type starting with this, because a caller able to post one could complete an activity
     /// that never ran or forge the terminal failure mark. Matched as a PREFIX rather than against a

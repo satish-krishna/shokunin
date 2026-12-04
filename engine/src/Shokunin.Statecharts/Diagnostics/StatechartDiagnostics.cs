@@ -61,6 +61,7 @@ public static class StatechartDiagnostics
         public const string Transitioned = "transitioned";
         public const string DroppedStale = "dropped_stale";
         public const string DroppedUnhandled = "dropped_unhandled";
+        public const string Deferred = "deferred";
         public const string Error = "error";
     }
 
@@ -95,5 +96,13 @@ public static class StatechartDiagnostics
         if (span is null) return;
         span.SetTag(Tags.FromState, from);
         span.SetTag(Tags.Outcome, Outcomes.DroppedUnhandled);
+    }
+
+    /// <summary>The verdict for an external event that matched no transition while an activity was in flight.</summary>
+    public static void StampDeferred(Activity? span, string from)
+    {
+        if (span is null) return;
+        span.SetTag(Tags.FromState, from);
+        span.SetTag(Tags.Outcome, Outcomes.Deferred);
     }
 }

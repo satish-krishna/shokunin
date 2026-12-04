@@ -259,4 +259,74 @@ public abstract class CommandStoreContractTests
 
         second.Error!.Kind.Should().Be(ErrorKind.Conflict);
     }
+
+    [Fact]
+    public async Task PayloadJson_and_Actor_round_trip_through_create_and_read()
+    {
+        var store = NewStore();
+        var record = Pending() with
+        {
+            PayloadJson = "{\"requester\":\"alice\"}",
+            Actor = "user:alice",
+        };
+
+        (await store.Create(record, CancellationToken.None)).IsSuccess.Should().BeTrue();
+
+        var read = await store.Read("cmd-1", CancellationToken.None);
+        read.Should().NotBeNull();
+        read!.PayloadJson.Should().Be("{\"requester\":\"alice\"}");
+        read.Actor.Should().Be("user:alice");
+    }
+
+    [Fact]
+    public async Task Defer_moves_in_flight_command_to_deferred_and_allows_reclaim_and_resolve()
+    {
+        var store = NewStore();
+        await store.Create(Pending(), CancellationToken.None);
+        (await store.TryClaim("cmd-1", Created, Created.AddSeconds(-1), CancellationToken.None))
+            .Value.Should().BeTrue();
+
+        (await store.Defer("cmd-1", CancellationToken.None)).IsSuccess.Should().BeTrue();
+        (await store.Read("cmd-1", CancellationToken.None))!.Status.Should().Be(CommandStatus.Deferred);
+
+        // A Deferred row is immediately claimable without waiting for stale-claim expiry.
+        var reclaimed = await store.TryClaim("cmd-1", Resolved, Created.AddSeconds(-1), CancellationToken.None);
+        reclaimed.IsSuccess.Should().BeTrue();
+        reclaimed.Value.Should().BeTrue();
+
+        // Defer again, then Resolve directly from Deferred to terminal.
+        (await store.Defer("cmd-1", CancellationToken.None)).IsSuccess.Should().BeTrue();
+        (await store.Resolve("cmd-1", CommandStatus.Applied, null, Resolved, CancellationToken.None))
+            .IsSuccess.Should().BeTrue();
+        (await store.Read("cmd-1", CancellationToken.None))!.Status.Should().Be(CommandStatus.Applied);
+
+        // Defer refuses to move a row out of a terminal status.
+        (await store.Defer("cmd-1", CancellationToken.None)).IsSuccess.Should().BeTrue();
+        (await store.Read("cmd-1", CancellationToken.None))!.Status.Should().Be(CommandStatus.Applied);
+    }
+
+    [Fact]
+    public async Task ListDeferred_and_ListAllDeferred_return_only_deferred_rows_in_FIFO_order()
+    {
+        var store = NewStore();
+        await store.Create(Pending("cmd-b", "E1") with { CreatedUtc = Created.AddSeconds(2) }, CancellationToken.None);
+        await store.Create(Pending("cmd-a", "E1") with { CreatedUtc = Created.AddSeconds(1) }, CancellationToken.None);
+        await store.Create(Pending("cmd-tie-B", "E1") with { CreatedUtc = Created.AddSeconds(1) }, CancellationToken.None);
+        await store.Create(Pending("cmd-other", "E2") with { CreatedUtc = Created }, CancellationToken.None);
+        await store.Create(Pending("cmd-applied", "E1") with { CreatedUtc = Created }, CancellationToken.None);
+
+        await store.Defer("cmd-b", CancellationToken.None);
+        await store.Defer("cmd-a", CancellationToken.None);
+        await store.Defer("cmd-tie-B", CancellationToken.None);
+        await store.Defer("cmd-other", CancellationToken.None);
+        await store.Resolve("cmd-applied", CommandStatus.Applied, null, Resolved, CancellationToken.None);
+
+        var forE1 = await store.ListDeferred("E1", CancellationToken.None);
+        forE1.Select(c => c.CommandId).Should().ContainInOrder("cmd-a", "cmd-tie-B", "cmd-b");
+        forE1.Should().HaveCount(3);
+
+        var all = await store.ListAllDeferred(CancellationToken.None);
+        all.Select(c => c.CommandId).Should().ContainInOrder("cmd-other", "cmd-a", "cmd-tie-B", "cmd-b");
+        all.Should().HaveCount(4);
+    }
 }

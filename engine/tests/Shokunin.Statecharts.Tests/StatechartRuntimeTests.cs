@@ -120,4 +120,91 @@ public class StatechartRuntimeTests
         after.State.Should().Be(before.State);
         after.Seq.Should().Be(before.Seq);   // no write happened
     }
+
+    [Fact]
+    public void Activity_without_event_merges_payload_and_settles_in_current_state()
+    {
+        const string json = """
+        {
+          "entityType": "lock", "version": 1, "initial": "idle",
+          "dataSchema": {
+            "type": "object",
+            "properties": { "holder": { "type": "string" } }
+          },
+          "states": {
+            "idle": {
+              "activity": "sync-wf",
+              "on": { "claim": [ { "to": "idle" } ] }
+            }
+          }
+        }
+        """;
+        var store = new InMemoryEntityStore();
+        var def = new StatechartLoader().Load(json);
+        var launches = 0;
+        var rt = new StatechartRuntime(
+            def,
+            store,
+            new BinderRegistry().Resolve("jmespath"),
+            new FakeInvoker(_ =>
+            {
+                launches++;
+                return new[]
+                {
+                    new StateEvent(
+                        Shokunin.Statecharts.Durable.ActivityConventions.SettledEvent,
+                        new JsonObject { ["holder"] = $"run-{launches}" })
+                };
+            }),
+            () => DateTimeOffset.UnixEpoch);
+
+        var created = rt.Create("l1", new JsonObject());
+        created.State.Should().Be("idle");
+        created.Status.Should().Be(EntityStatus.WaitingOnHuman);
+        created.Data["holder"]!.GetValue<string>().Should().Be("run-1");
+
+        // Self-transition re-enters 'idle', re-runs its entry activity, and settles again.
+        rt.Dispatch("l1", new StateEvent("claim"));
+        var updated = store.Load("l1")!;
+        launches.Should().Be(2);
+        updated.Status.Should().Be(EntityStatus.WaitingOnHuman);
+        updated.Data["holder"]!.GetValue<string>().Should().Be("run-2");
+    }
+
+    [Fact]
+    public void Terminal_state_runs_its_activity_and_closes_when_activity_settles()
+    {
+        const string json = """
+        {
+          "entityType": "sample", "version": 1, "initial": "active",
+          "states": {
+            "active": { "on": { "finish": [ { "to": "done" } ] } },
+            "done": { "terminal": true, "activity": "cleanup-wf" }
+          }
+        }
+        """;
+        var store = new InMemoryEntityStore();
+        var def = new StatechartLoader().Load(json);
+        var invoked = new List<string>();
+        var rt = new StatechartRuntime(
+            def,
+            store,
+            new BinderRegistry().Resolve("jmespath"),
+            new FakeInvoker(id =>
+            {
+                invoked.Add(id);
+                return new[] { new StateEvent("cleanup.done", new JsonObject { ["cleaned"] = true }) };
+            }),
+            () => DateTimeOffset.UnixEpoch);
+
+        rt.Create("e1", new JsonObject());
+        rt.Dispatch("e1", new StateEvent("finish"));
+
+        invoked.Should().ContainSingle().Which.Should().Be("cleanup-wf");
+        var e = store.Load("e1")!;
+        e.State.Should().Be("done");
+        e.Status.Should().Be(EntityStatus.Completed);
+        e.ClosedAt.Should().Be(DateTimeOffset.UnixEpoch);
+        e.Data["cleaned"]!.GetValue<bool>().Should().BeTrue();
+    }
 }

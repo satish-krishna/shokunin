@@ -236,6 +236,14 @@ export type ShokuninModulesEntitiesTransportListEntitiesEndpointQueryParams = {
   type?: string | null;
   state?: string | null;
   status?: string | null;
+  /**
+   * Optional JMESPath predicate evaluated against each entity's data object.
+   */
+  filter?: string | null;
+  /**
+   * Optional comma-separated JMESPath expressions projected into each item's data object.
+   */
+  fields?: string | null;
   sort?: string | null;
   order?: string | null;
   cursor?: string | null;

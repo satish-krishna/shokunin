@@ -21,17 +21,16 @@ internal static class StatechartFixtures
     internal static readonly string FeatureChart = File.ReadAllText("fixtures/feature.statechart.json");
 
     /// <summary>
-    /// A one-step activity workflow that completes immediately and emits NOTHING. The step is a zero
-    /// delay rather than a step body, because the loader resolves <c>stepType</c> through
-    /// <c>IStepTypeRegistry</c> only for the shapes <c>SchemaStepStrategy</c> claims: a <c>delay</c>
-    /// step is claimed by <c>DelayStrategy</c> first and never consults the registry, so this stub
-    /// needs no step type registered in the host.
+    /// A one-step activity workflow that stays parked in flight (1-hour delay) rather than
+    /// completing immediately, so tests that transition into an activity-bearing state and assert
+    /// <c>InProgress</c> observe an active, non-settled activity. Uses a <c>delay</c> step claimed by
+    /// <c>DelayStrategy</c> so no custom <c>stepType</c> needs to be registered.
     /// </summary>
     private const string StubActivity = """
     {
       "id": "PLACEHOLDER",
       "version": 1,
-      "steps": [ { "id": "done", "stepType": "noop", "delay": "00:00:00" } ]
+      "steps": [ { "id": "done", "stepType": "noop", "delay": "01:00:00" } ]
     }
     """;
 

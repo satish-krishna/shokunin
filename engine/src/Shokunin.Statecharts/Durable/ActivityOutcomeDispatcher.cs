@@ -55,20 +55,21 @@ public sealed class ActivityOutcomeDispatcher
         var data = inst.Data as JsonObject
             ?? JsonSerializer.SerializeToNode(inst.Data, ShokuninJsonOptions.Default)!.AsObject();
         var evt = data["event"]?.GetValue<string>();
-        if (evt is null)
-        {
-            _logger.LogWarning("Activity {Id} completed with no 'event' in terminal Data.", instanceId);
-            return;
-        }
-
         var payload = data["payload"] is JsonObject payloadObj
             ? payloadObj.DeepClone().AsObject()
             : null;
 
-        await _dispatcher.Dispatch(entityId,
-            new StateEvent(evt, payload, ArmedSeq: launchEpoch)).ConfigureAwait(false);
+        var eventType = string.IsNullOrWhiteSpace(evt)
+            ? ActivityConventions.SettledEvent
+            : evt;
+
+        await _dispatcher.Dispatch(
+            entityId,
+            new StateEvent(eventType, payload, ArmedSeq: launchEpoch, FromActivity: true)).ConfigureAwait(false);
     }
 
     public Task DispatchFailure(string entityId, long launchEpoch) =>
-        _dispatcher.Dispatch(entityId, new StateEvent(ActivityConventions.FailedEvent, ArmedSeq: launchEpoch));
+        _dispatcher.Dispatch(
+            entityId,
+            new StateEvent(ActivityConventions.FailedEvent, ArmedSeq: launchEpoch, FromActivity: true));
 }

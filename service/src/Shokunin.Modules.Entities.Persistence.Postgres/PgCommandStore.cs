@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -21,6 +22,7 @@ public sealed class PgCommandStore(CommandsDbContext db) : ICommandStore
     private static readonly NpgsqlUniqueViolationClassifier Violations = new();
     private static readonly string PendingName = CommandStatus.Pending.ToString();
     private static readonly string InFlightName = CommandStatus.InFlight.ToString();
+    private static readonly string DeferredName = CommandStatus.Deferred.ToString();
 
     public async Task<CommandRecord?> Read(string commandId, CancellationToken ct)
     {
@@ -41,6 +43,8 @@ public sealed class PgCommandStore(CommandsDbContext db) : ICommandStore
             Detail = record.Detail,
             CreatedUtc = record.CreatedUtc,
             ResolvedUtc = record.ResolvedUtc,
+            PayloadJson = record.PayloadJson,
+            Actor = record.Actor,
         };
 
         db.Commands.Add(row);
@@ -48,19 +52,11 @@ public sealed class PgCommandStore(CommandsDbContext db) : ICommandStore
         {
             await db.SaveChangesAsync(ct);
 
-            // Detached after a successful write too, not only on the violation path below: without
-            // this, the row stays tracked in this context's identity map, so a second Create for the
-            // same CommandId on the same context throws InvalidOperationException out of EF's identity
-            // map -- before Postgres is ever consulted -- instead of reaching SaveChangesAsync and
-            // producing the modeled Conflict. Detaching makes this store stateless per call, which is
-            // also the right shape for a Scoped store reused across a request.
             db.Entry(row).State = EntityState.Detached;
             return Unit.Value;
         }
         catch (Exception ex) when (Violations.IsUniqueViolation(ex))
         {
-            // Detached before returning: EF's identity map would otherwise hand back this rejected row
-            // on the caller's next read, and the caller's very next move is to re-read and replay.
             db.Entry(row).State = EntityState.Detached;
             return Error.Conflict($"command {record.CommandId} already exists");
         }
@@ -74,6 +70,7 @@ public sealed class PgCommandStore(CommandsDbContext db) : ICommandStore
         var affected = await db.Commands
             .Where(r => r.CommandId == commandId
                 && (r.Status == PendingName
+                    || r.Status == DeferredName
                     || (r.Status == InFlightName && r.ClaimedUtc < reclaimStaleClaimsBefore)))
             .ExecuteUpdateAsync(
                 s => s.SetProperty(r => r.Status, InFlightName).SetProperty(r => r.ClaimedUtc, claimedUtc),
@@ -85,13 +82,61 @@ public sealed class PgCommandStore(CommandsDbContext db) : ICommandStore
         return exists ? false : Error.NotFound($"command {commandId} not found");
     }
 
+    public async Task<Result<Unit>> Defer(string commandId, CancellationToken ct)
+    {
+        var affected = await db.Commands
+            .Where(r => r.CommandId == commandId
+                && (r.Status == PendingName || r.Status == InFlightName || r.Status == DeferredName))
+            .ExecuteUpdateAsync(
+                s => s.SetProperty(r => r.Status, DeferredName).SetProperty(r => r.ClaimedUtc, (DateTime?)null),
+                ct);
+
+        if (affected > 0) return Unit.Value;
+
+        var exists = await db.Commands.AsNoTracking().AnyAsync(r => r.CommandId == commandId, ct);
+        return exists ? Unit.Value : Error.NotFound($"command {commandId} not found");
+    }
+
+    public async Task<IReadOnlyList<CommandRecord>> ListDeferred(string entityId, CancellationToken ct)
+    {
+        var rows = await db.Commands
+            .AsNoTracking()
+            .Where(r => r.Status == DeferredName && r.EntityId == entityId)
+            .OrderBy(r => r.CreatedUtc)
+            .ThenBy(r => r.CommandId)
+            .ToListAsync(ct);
+
+        return rows
+            .Select(ToRecord)
+            .OrderBy(r => r.CreatedUtc)
+            .ThenBy(r => r.CommandId, StringComparer.Ordinal)
+            .ToList();
+    }
+
+    public async Task<IReadOnlyList<CommandRecord>> ListAllDeferred(CancellationToken ct)
+    {
+        var rows = await db.Commands
+            .AsNoTracking()
+            .Where(r => r.Status == DeferredName)
+            .OrderBy(r => r.CreatedUtc)
+            .ThenBy(r => r.CommandId)
+            .ToListAsync(ct);
+
+        return rows
+            .Select(ToRecord)
+            .OrderBy(r => r.CreatedUtc)
+            .ThenBy(r => r.CommandId, StringComparer.Ordinal)
+            .ToList();
+    }
+
     public async Task<Result<Unit>> Resolve(
         string commandId, CommandStatus status, string? detail, DateTime resolvedUtc, CancellationToken ct)
     {
-        // Scoped to the two non-terminal statuses: once a row has resolved, a later call here is a
+        // Scoped to the non-terminal statuses: once a row has resolved, a later call here is a
         // no-op rather than a contradicting overwrite (see ICommandStore.Resolve's remarks).
         var affected = await db.Commands
-            .Where(r => r.CommandId == commandId && (r.Status == PendingName || r.Status == InFlightName))
+            .Where(r => r.CommandId == commandId
+                && (r.Status == PendingName || r.Status == InFlightName || r.Status == DeferredName))
             .ExecuteUpdateAsync(
                 s => s.SetProperty(r => r.Status, status.ToString())
                     .SetProperty(r => r.Detail, detail)
@@ -113,5 +158,7 @@ public sealed class PgCommandStore(CommandsDbContext db) : ICommandStore
         Enum.Parse<CommandStatus>(r.Status),
         r.Detail,
         DateTime.SpecifyKind(r.CreatedUtc, DateTimeKind.Utc),
-        r.ResolvedUtc is { } resolved ? DateTime.SpecifyKind(resolved, DateTimeKind.Utc) : null);
+        r.ResolvedUtc is { } resolved ? DateTime.SpecifyKind(resolved, DateTimeKind.Utc) : null,
+        r.PayloadJson,
+        r.Actor);
 }
