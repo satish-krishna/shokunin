@@ -11,12 +11,18 @@ public static class PersistenceProviderNames
     public const string Postgres = "Postgres";
     public const string Mongo = "Mongo";
     public const string FileSystem = "FileSystem";
+    public const string Sqlite = "Sqlite";
 
     /// <summary>
     /// Known provider tokens that appear as the trailing segment of Shokunin persistence and locking
     /// assembly names (e.g. <c>Shokunin.Persistence.Mongo</c>, <c>Shokunin.Locking.Postgres</c>).
     /// </summary>
-    internal static readonly string[] KnownProviders = [Postgres, Mongo, FileSystem];
+    internal static readonly string[] KnownProviders = [Postgres, Mongo, FileSystem, Sqlite];
+
+    /// <summary>
+    /// Providers backed by the shared <c>Shokunin.Persistence.EntityFramework</c> relational base.
+    /// </summary>
+    internal static readonly string[] EntityFrameworkProviders = [Postgres, Sqlite];
 }
 
 /// <summary>
@@ -104,7 +110,7 @@ public static class PersistenceServiceCollectionExtensions
         {
             throw new InvalidOperationException(
                 "No persistence provider is registered on this IServiceCollection. " +
-                "Register exactly one provider (for example AddPostgresPersistence, AddMongoPersistence, or AddFileSystemEntityPersistence).");
+                "Register exactly one provider (for example AddPostgresPersistence, AddMongoPersistence, AddFileSystemPersistence, or AddSqlitePersistence).");
         }
 
         if (providers.Count > 1)
@@ -141,8 +147,7 @@ public static class PersistenceServiceCollectionExtensions
                     ?? registrations[0].ImplementationInstance?.GetType();
 
                 if (implType is not null
-                    && TryInferProviderFromAssembly(implType.Assembly.GetName().Name, out var implProvider)
-                    && !string.Equals(implProvider, activeProvider, StringComparison.OrdinalIgnoreCase))
+                    && TryGetConflictingProvider(implType.Assembly.GetName().Name, activeProvider, out var implProvider))
                 {
                     throw new InvalidOperationException(
                         $"Persistence port '{port.Name}' is registered to '{implType.FullName}' (provider '{implProvider}'), " +
@@ -200,7 +205,7 @@ public static class PersistenceServiceCollectionExtensions
         ?? descriptor.ImplementationFactory?.Method.DeclaringType?.FullName
         ?? "factory";
 
-    private static bool TryInferProviderFromAssembly(string? assemblyName, out string provider)
+    private static bool TryGetConflictingProvider(string? assemblyName, string activeProvider, out string provider)
     {
         provider = string.Empty;
         if (string.IsNullOrWhiteSpace(assemblyName))
@@ -214,10 +219,15 @@ public static class PersistenceServiceCollectionExtensions
             return false;
         }
 
-        // EntityFramework is the shared relational base backing Postgres (and any future EF top).
+        // EntityFramework is the shared relational base backing EF-based providers (Postgres, Sqlite).
         if (assemblyName.EndsWith(".EntityFramework", StringComparison.Ordinal))
         {
-            provider = PersistenceProviderNames.Postgres;
+            if (PersistenceProviderNames.EntityFrameworkProviders.Contains(activeProvider, StringComparer.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            provider = "EntityFramework";
             return true;
         }
 
@@ -225,6 +235,11 @@ public static class PersistenceServiceCollectionExtensions
         {
             if (assemblyName.EndsWith("." + known, StringComparison.Ordinal))
             {
+                if (string.Equals(known, activeProvider, StringComparison.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
+
                 provider = known;
                 return true;
             }

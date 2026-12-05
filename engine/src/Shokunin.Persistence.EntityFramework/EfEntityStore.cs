@@ -182,7 +182,7 @@ public sealed class EfEntityStore(StatechartDbContext db, IUniqueViolationClassi
         Data = r.Data,
         Seq = r.Seq,
         ClosedAt = r.ClosedAt,
-        CreatedUtc = r.CreatedUtc
+        CreatedUtc = DateTime.SpecifyKind(r.CreatedUtc, DateTimeKind.Utc)
     };
 
     private static EntityRow ToRow(EntityInstance e) => new()

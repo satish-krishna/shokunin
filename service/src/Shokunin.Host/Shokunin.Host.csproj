@@ -9,12 +9,13 @@
          never touches DependencyContext.Default. -->
     <PackageReference Include="Microsoft.Extensions.DependencyModel" />
     <ProjectReference Include="..\Shokunin.Hosting.AspNetCore\Shokunin.Hosting.AspNetCore.csproj" />
-    <!-- Reference host includes all three built-in persistence bundles and both built-in HTTP auth
+    <!-- Reference host includes all built-in persistence bundles and both built-in HTTP auth
          providers so Program.cs and integration test factories can exercise each combination.
          External consumer apps install ONLY the single persistence bundle and auth package they use. -->
     <ProjectReference Include="..\Shokunin.Hosting.Persistence.Postgres\Shokunin.Hosting.Persistence.Postgres.csproj" />
     <ProjectReference Include="..\Shokunin.Hosting.Persistence.Mongo\Shokunin.Hosting.Persistence.Mongo.csproj" />
     <ProjectReference Include="..\Shokunin.Hosting.Persistence.FileSystem\Shokunin.Hosting.Persistence.FileSystem.csproj" />
+    <ProjectReference Include="..\Shokunin.Hosting.Persistence.Sqlite\Shokunin.Hosting.Persistence.Sqlite.csproj" />
     <ProjectReference Include="..\Shokunin.Auth.Jwt\Shokunin.Auth.Jwt.csproj" />
     <ProjectReference Include="..\Shokunin.Auth.LocalToken\Shokunin.Auth.LocalToken.csproj" />
   </ItemGroup>

@@ -110,8 +110,13 @@ jobs:
             fi
           done
           fs_deps=$(unzip -p "artifacts/package/release/Shokunin.Hosting.Persistence.FileSystem.${PACKAGE_VERSION}.nupkg" '*.nuspec' | grep -E '<dependency |<frameworkReference ' || true)
-          if echo "$fs_deps" | grep -qiE 'Postgres|Mongo|EntityFramework|Npgsql'; then
+          if echo "$fs_deps" | grep -qiE 'Postgres|Mongo|EntityFramework|Npgsql|Sqlite'; then
             echo "::error::Database provider leaked into Shokunin.Hosting.Persistence.FileSystem"
+            exit 1
+          fi
+          sqlite_deps=$(unzip -p "artifacts/package/release/Shokunin.Hosting.Persistence.Sqlite.${PACKAGE_VERSION}.nupkg" '*.nuspec' | grep -E '<dependency |<frameworkReference ' || true)
+          if echo "$sqlite_deps" | grep -qiE 'Postgres|Mongo|Npgsql|FileSystem'; then
+            echo "::error::Conflicting provider leaked into Shokunin.Hosting.Persistence.Sqlite"
             exit 1
           fi
           local_deps=$(unzip -p "artifacts/package/release/Shokunin.Auth.LocalToken.${PACKAGE_VERSION}.nupkg" '*.nuspec' | grep -E '<dependency |<frameworkReference ' || true)

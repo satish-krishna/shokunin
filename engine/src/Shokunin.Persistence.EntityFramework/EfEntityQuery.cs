@@ -105,6 +105,6 @@ public sealed class EfEntityQuery(StatechartDbContext db) : IEntityQuery
         Data = r.Data,
         Seq = r.Seq,
         ClosedAt = r.ClosedAt,
-        CreatedUtc = r.CreatedUtc
+        CreatedUtc = DateTime.SpecifyKind(r.CreatedUtc, DateTimeKind.Utc)
     };
 }

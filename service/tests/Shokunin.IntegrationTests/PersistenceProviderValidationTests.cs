@@ -11,14 +11,18 @@ using Shokunin.Modules.Definitions.Domain;
 using Shokunin.Modules.Definitions.Persistence.FileSystem;
 using Shokunin.Modules.Definitions.Persistence.Mongo;
 using Shokunin.Modules.Definitions.Persistence.Postgres;
+using Shokunin.Modules.Definitions.Persistence.Sqlite;
 using Shokunin.Modules.Entities.Domain;
 using Shokunin.Modules.Entities.Persistence.FileSystem;
 using Shokunin.Modules.Entities.Persistence.Mongo;
 using Shokunin.Modules.Entities.Persistence.Postgres;
+using Shokunin.Modules.Entities.Persistence.Sqlite;
 using Shokunin.Persistence.Abstractions;
+using Shokunin.Persistence.EntityFramework;
 using Shokunin.Persistence.FileSystem;
 using Shokunin.Persistence.Mongo;
 using Shokunin.Persistence.Postgres;
+using Shokunin.Persistence.Sqlite;
 using Shokunin.Statecharts.Runtime;
 using Xunit;
 
@@ -237,5 +241,57 @@ public sealed class PersistenceProviderValidationTests
 
         act.Should().Throw<InvalidOperationException>()
             .WithMessage("*Multiple registrations*IEntityStore*");
+    }
+
+    [Fact]
+    public void Same_provider_registrations_compose_and_pass_build_time_validation_for_Sqlite()
+    {
+        var dbPath = Path.Combine(Path.GetTempPath(), $"shokunin_di_sqlite_{Guid.NewGuid():N}.db");
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSqlitePersistence(dbPath, pollInterval: TimeSpan.FromMilliseconds(100));
+        services.AddDefinitionsSqlitePersistence(dbPath);
+        services.AddEntitiesSqlitePersistence(dbPath);
+
+        var factory = new ValidatingPersistenceServiceProviderFactory(
+            new DefaultServiceProviderFactory(new ServiceProviderOptions
+            {
+                ValidateScopes = true,
+                ValidateOnBuild = true,
+            }),
+            requireProvider: true);
+
+        using var provider = (ServiceProvider)factory.CreateServiceProvider(factory.CreateBuilder(services));
+        using var scope = provider.CreateScope();
+
+        scope.ServiceProvider.GetRequiredService<IEntityStore>().Should().BeOfType<EfEntityStore>();
+        scope.ServiceProvider.GetRequiredService<IDefinitionStore>().Should().BeOfType<SqliteDefinitionStore>();
+        scope.ServiceProvider.GetRequiredService<ICommandStore>().Should().BeOfType<SqliteCommandStore>();
+    }
+
+    [Fact]
+    public void Mixing_Sqlite_and_Postgres_persistence_throws_at_registration_time()
+    {
+        var dbPath = Path.Combine(Path.GetTempPath(), $"shokunin_di_mix_{Guid.NewGuid():N}.db");
+        var services = new ServiceCollection();
+        services.AddSqlitePersistence(dbPath);
+
+        var act = () => services.AddDefinitionsPostgresPersistence(DummyPostgresCs);
+
+        act.Should().Throw<InvalidOperationException>()
+            .WithMessage("*Cannot register persistence provider 'Postgres'*'Sqlite'*");
+    }
+
+    [Fact]
+    public void Mixing_Sqlite_and_FileSystem_persistence_throws_at_registration_time()
+    {
+        var dbPath = Path.Combine(Path.GetTempPath(), $"shokunin_di_mix_fs_{Guid.NewGuid():N}.db");
+        var services = new ServiceCollection();
+        services.AddSqlitePersistence(dbPath);
+
+        var act = () => services.AddDefinitionsFileSystemPersistence(Path.GetTempPath());
+
+        act.Should().Throw<InvalidOperationException>()
+            .WithMessage("*Cannot register persistence provider 'FileSystem'*'Sqlite'*");
     }
 }
