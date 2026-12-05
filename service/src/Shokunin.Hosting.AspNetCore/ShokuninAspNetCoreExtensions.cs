@@ -295,5 +295,10 @@ public static class ShokuninAspNetCoreExtensions
                     new HealthCheckOptions { Predicate = r => r.Tags.Contains("live") })
                 .AllowAnonymous();
         }
+
+        foreach (var contributor in app.Services.GetServices<IShokuninEndpointContributor>())
+        {
+            contributor.Map(app, options);
+        }
     }
 }

@@ -119,6 +119,16 @@ public interface IShokuninPipelineValidator
 }
 
 /// <summary>
+/// Hook run when Shokunin maps endpoints onto a <see cref="WebApplication"/> (used by optional
+/// packages such as <c>Shokunin.Studio.AspNetCore</c> to mount additional endpoints without
+/// coupling <c>Shokunin.Hosting.AspNetCore</c> to UI assets).
+/// </summary>
+public interface IShokuninEndpointContributor
+{
+    void Map(WebApplication app, ShokuninWebOptions options);
+}
+
+/// <summary>
 /// Fluent builder for composing an ASP.NET Core Shokunin host (dedicated service, loopback desktop
 /// sidecar, or embedded inside an existing web app).
 /// </summary>

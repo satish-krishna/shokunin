@@ -1,7 +1,7 @@
 import { Injectable, computed, effect, inject, signal } from '@angular/core';
 import { createShokuninClient } from '@satish-krishna/shokunin-client';
 import { SkMonacoLoader } from '@shokunin/ui/monaco';
-import { SHOKUNIN_HOST_CONTEXT, type StudioToast } from './host-context';
+import { SHOKUNIN_HOST_CONTEXT, readStudioRuntimeConfig, type StudioToast } from './host-context';
 import type {
   DiscoveryCapabilitiesModel,
   DiscoveryStepModel,
@@ -26,10 +26,11 @@ export class StudioService {
 
   readonly backend = computed<StudioBackend>(() => this.overrideBackend() ?? this.hostCtx.backend());
   readonly hostMode = computed<'standalone' | 'embedded'>(() => this.overrideMode() ?? this.hostCtx.mode());
+  readonly navigation = this.hostCtx.navigation;
   readonly basePath = this.hostCtx.basePath;
   readonly hostCallbacks = this.hostCtx.host;
 
-  readonly liveBaseUrl = signal('');
+  readonly liveBaseUrl = signal(readStudioRuntimeConfig()?.apiBaseUrl ?? '');
   readonly liveToken = signal('');
 
   readonly capabilities = signal<DiscoveryCapabilitiesModel>({

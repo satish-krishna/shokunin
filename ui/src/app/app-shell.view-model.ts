@@ -1,5 +1,6 @@
 import { DOCUMENT } from '@angular/common';
 import { Injectable, computed, effect, inject } from '@angular/core';
+import { resolveStudioNavGroups } from './core/host-context';
 import { StudioService } from './core/studio.service';
 import { PreferencesService } from './preferences/preferences.service';
 
@@ -13,6 +14,7 @@ export class AppShellViewModel {
   readonly hostMode = computed(() => this.studio.hostMode());
   readonly backendLabel = computed(() => this.studio.backend().label);
   readonly backendKind = computed(() => this.studio.backend().mode);
+  readonly navGroups = computed(() => resolveStudioNavGroups(this.studio.navigation()));
   readonly toasts = computed(() => this.studio.toasts());
 
   constructor() {
