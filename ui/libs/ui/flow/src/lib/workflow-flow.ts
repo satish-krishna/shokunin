@@ -224,7 +224,6 @@ interface WfEdgeView {
       </f-flow>
 
       <div class="sk-flow-hud">
-        <span class="sk-hud-label">&#64;foblex/flow · fGroup</span>
         <button type="button" class="sk-hud-btn" (click)="fitView()">Fit</button>
         <button type="button" class="sk-hud-btn" (click)="resetView()">100%</button>
       </div>
@@ -234,13 +233,15 @@ interface WfEdgeView {
     :host {
       display: flex;
       flex: 1;
-      min-height: 22rem;
+      height: 100%;
+      min-height: 0;
       min-width: 0;
     }
     .sk-flow-frame {
       position: relative;
       flex: 1;
-      min-height: 22rem;
+      height: 100%;
+      min-height: 0;
       border-radius: var(--radius);
       border: 1px solid var(--border);
       background: var(--muted);
@@ -424,11 +425,6 @@ interface WfEdgeView {
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       font-size: 0.75rem;
       z-index: 5;
-    }
-    .sk-hud-label {
-      color: var(--muted-foreground);
-      padding-right: 0.25rem;
-      border-right: 1px solid var(--border);
     }
     .sk-hud-btn {
       background: transparent;

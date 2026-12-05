@@ -48,7 +48,7 @@
 
   <div class="statecharts__workspace" [class.statecharts__workspace--wide]="vm.viewMode() !== 'visual'">
     <!-- Left Catalog -->
-    <hlm-card class="statecharts__catalog">
+    <hlm-card size="sm" class="statecharts__catalog">
       <hlm-card-header>
         <h2 hlmCardTitle>Catalog</h2>
       </hlm-card-header>
@@ -69,11 +69,12 @@
           @for (item of vm.filteredCatalog(); track item.id) {
             <button
               hlmBtn
+              size="sm"
               [variant]="item.id === vm.selectedId() ? 'secondary' : 'ghost'"
               class="statecharts__catalog-item"
               (click)="vm.openDefinition(item.id, item.version)"
             >
-              <span>{{ item.id }}</span>
+              <span class="statecharts__catalog-label">{{ item.id }}</span>
               <span hlmBadge variant="outline">v{{ item.version }}</span>
             </button>
           } @empty {
@@ -130,7 +131,7 @@
       </div>
 
       <!-- Engine-Parity Validation Strip -->
-      <hlm-card>
+      <hlm-card size="sm">
         <div hlmCardContent class="statecharts__diag">
           <div class="statecharts__diag-head">
             <span hlmSmall>Engine Parity Check</span>
@@ -163,7 +164,7 @@
 
     <!-- Right Inspector (Visual Mode) -->
     @if (vm.viewMode() === 'visual') {
-      <hlm-card class="statecharts__inspector">
+      <hlm-card size="sm" class="statecharts__inspector">
         <hlm-card-header>
           <div class="statecharts__inspector-tabs">
             <button hlmBtn size="sm" [variant]="vm.inspectorTab() === 'state' ? 'default' : 'ghost'" (click)="vm.inspectorTab.set('state')">State</button>

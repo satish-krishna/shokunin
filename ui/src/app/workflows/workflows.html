@@ -46,7 +46,7 @@
 
   <div class="workflows__workspace" [class.workflows__workspace--wide]="vm.viewMode() !== 'visual'">
     <!-- Left Rail: Step Palette / Workflow Catalog -->
-    <hlm-card>
+    <hlm-card size="sm" class="workflows__rail">
       <hlm-card-header>
         <div class="workflows__rail-tabs">
           <button hlmBtn size="sm" [variant]="vm.leftTab() === 'palette' ? 'default' : 'ghost'" (click)="vm.leftTab.set('palette')">Step Palette</button>
@@ -65,8 +65,8 @@
           />
           <div class="workflows__palette-list">
             @for (step of vm.filteredPalette(); track step.logicalName) {
-              <button hlmBtn variant="outline" class="workflows__palette-item" (click)="vm.appendStep(step.logicalName)">
-                <span>{{ step.displayName }}</span>
+              <button hlmBtn size="sm" variant="outline" class="workflows__palette-item" (click)="vm.appendStep(step.logicalName)">
+                <span class="workflows__palette-label">{{ step.displayName }}</span>
                 <span hlmBadge [variant]="step.capabilities.isContainer ? 'default' : 'secondary'">
                   {{ step.capabilities.isContainer ? 'fGroup' : step.logicalName }}
                 </span>
@@ -78,11 +78,12 @@
             @for (item of vm.catalog(); track item.id) {
               <button
                 hlmBtn
+                size="sm"
                 [variant]="item.id === vm.selectedId() ? 'secondary' : 'ghost'"
                 class="workflows__palette-item"
                 (click)="vm.openWorkflow(item.id, item.version)"
               >
-                <span>{{ item.id }}</span>
+                <span class="workflows__palette-label">{{ item.id }}</span>
                 <span hlmBadge variant="outline">v{{ item.version }}</span>
               </button>
             }
@@ -138,7 +139,7 @@
       </div>
 
       <!-- Workflow Validation Strip -->
-      <hlm-card>
+      <hlm-card size="sm">
         <div hlmCardContent class="workflows__diag">
           <div class="workflows__diag-head">
             <span hlmSmall>Workflow Loader Check</span>
@@ -171,7 +172,7 @@
 
     <!-- Right Inspector (Visual Mode) -->
     @if (vm.viewMode() === 'visual') {
-      <hlm-card>
+      <hlm-card size="sm" class="workflows__inspector">
         <hlm-card-header>
           <div class="workflows__rail-tabs">
             <button hlmBtn size="sm" [variant]="vm.inspectorTab() === 'step' ? 'default' : 'ghost'" (click)="vm.inspectorTab.set('step')">Step</button>

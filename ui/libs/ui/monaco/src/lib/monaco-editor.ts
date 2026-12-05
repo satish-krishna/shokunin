@@ -34,13 +34,15 @@ import { SkMonacoLoader, type MonacoMarkerInput } from './monaco-loader';
       display: flex;
       flex-direction: column;
       flex: 1;
-      min-height: 22rem;
+      height: 100%;
+      min-height: 0;
       min-width: 0;
     }
     .sk-monaco-wrap {
       position: relative;
       flex: 1;
-      min-height: 22rem;
+      height: 100%;
+      min-height: 0;
       width: 100%;
       overflow: hidden;
       border-radius: var(--radius);

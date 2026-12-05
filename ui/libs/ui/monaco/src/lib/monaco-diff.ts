@@ -18,7 +18,9 @@ import { SkMonacoLoader } from './monaco-loader';
     :host {
       display: flex;
       flex: 1;
-      min-height: 22rem;
+      height: 100%;
+      min-height: 0;
+      min-width: 0;
       position: relative;
       border-radius: var(--radius);
       border: 1px solid var(--border);

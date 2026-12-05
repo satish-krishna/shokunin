@@ -1,7 +1,7 @@
 @reference "../../styles.css";
 
 .runs {
-  @apply grid gap-4 p-4 sm:p-6;
+  @apply grid h-full min-h-0 flex-1 grid-rows-[auto_1fr] gap-4 overflow-hidden p-4;
 }
 
 .runs__header {
@@ -33,19 +33,19 @@
 }
 
 .runs__workspace {
-  @apply grid grid-cols-1 gap-4 lg:grid-cols-[320px_1fr];
+  @apply grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-hidden lg:grid-cols-[320px_1fr];
 }
 
 .runs__list {
-  @apply grid gap-1.5;
+  @apply flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto;
 }
 
 .runs__list-item {
-  @apply w-full justify-between;
+  @apply w-full shrink-0 justify-between gap-2 overflow-hidden;
 }
 
 .runs__detail {
-  @apply grid gap-4 min-w-0;
+  @apply flex min-h-0 min-w-0 flex-col gap-4 overflow-y-auto;
 }
 
 .runs__detail-head {
@@ -65,5 +65,5 @@
 }
 
 .runs__json-box {
-  @apply grid min-h-[18rem];
+  @apply grid min-h-72 flex-1;
 }

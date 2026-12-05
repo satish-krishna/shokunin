@@ -1,7 +1,7 @@
 @reference "../../styles.css";
 
 .statecharts {
-  @apply grid gap-4 p-4 sm:p-6;
+  @apply grid h-full min-h-0 flex-1 grid-rows-[auto_1fr] gap-4 overflow-hidden p-4;
 }
 
 .statecharts__header {
@@ -25,15 +25,19 @@
 }
 
 .statecharts__workspace {
-  @apply grid grid-cols-1 gap-4 lg:grid-cols-[240px_1fr_320px];
+  @apply grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-hidden lg:grid-cols-[240px_1fr_320px];
 }
 
 .statecharts__workspace--wide {
   @apply lg:grid-cols-[240px_1fr];
 }
 
+.statecharts__catalog {
+  @apply h-full min-h-0;
+}
+
 .statecharts__catalog-body {
-  @apply grid gap-3;
+  @apply flex min-h-0 flex-1 flex-col gap-2 overflow-hidden;
 }
 
 .statecharts__sr-only {
@@ -45,19 +49,23 @@
 }
 
 .statecharts__catalog-list {
-  @apply grid gap-1;
+  @apply flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto;
 }
 
 .statecharts__catalog-item {
-  @apply w-full justify-between;
+  @apply w-full shrink-0 justify-between gap-2 overflow-hidden;
+}
+
+.statecharts__catalog-label {
+  @apply min-w-0 truncate;
 }
 
 .statecharts__stage {
-  @apply grid gap-3 min-w-0;
+  @apply grid min-h-0 min-w-0 grid-rows-[1fr_auto] gap-3 overflow-hidden;
 }
 
 .statecharts__editors {
-  @apply grid grid-cols-1 gap-3 min-h-[26rem];
+  @apply grid min-h-0 min-w-0 grid-cols-1 gap-3 overflow-hidden;
 }
 
 .statecharts__editors--split {
@@ -65,7 +73,7 @@
 }
 
 .statecharts__monaco {
-  @apply grid grid-rows-[auto_1fr] gap-2 min-w-0;
+  @apply grid min-h-0 min-w-0 grid-rows-[auto_1fr] gap-2 overflow-hidden;
 }
 
 .statecharts__monaco-bar {
@@ -85,11 +93,15 @@
 }
 
 .statecharts__diag-list {
-  @apply grid gap-1 max-h-28 overflow-y-auto;
+  @apply grid max-h-24 gap-1 overflow-y-auto;
 }
 
 .statecharts__diag-row {
   @apply flex flex-wrap items-center gap-2;
+}
+
+.statecharts__inspector {
+  @apply h-full min-h-0;
 }
 
 .statecharts__inspector-tabs {
@@ -97,7 +109,7 @@
 }
 
 .statecharts__inspector-body {
-  @apply grid gap-3;
+  @apply flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto;
 }
 
 .statecharts__inspector-head {
@@ -133,5 +145,5 @@
 }
 
 .statecharts__tr-row {
-  @apply grid grid-cols-1 gap-1.5 sm:grid-cols-[1fr_1fr_auto] items-center;
+  @apply grid grid-cols-1 items-center gap-1.5 sm:grid-cols-[1fr_1fr_auto];
 }

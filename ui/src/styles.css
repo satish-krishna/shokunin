@@ -124,10 +124,29 @@
 }
 
 @layer base {
+  html,
+  body {
+    height: 100%;
+    overflow: hidden;
+  }
   * {
     @apply border-border outline-ring/50;
   }
   body {
     @apply bg-background text-foreground;
+  }
+  app-root,
+  app-statecharts,
+  app-workflows,
+  app-entities,
+  app-runs,
+  app-settings {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 0%;
+    height: 100%;
+    min-height: 0;
+    width: 100%;
+    overflow: hidden;
   }
 }
