@@ -14,6 +14,7 @@
     <PackageReference Include="Testcontainers.PostgreSql" />
     <PackageReference Include="Testcontainers.Keycloak" />
     <PackageReference Include="Microsoft.EntityFrameworkCore" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
   </ItemGroup>
   <ItemGroup>
@@ -23,11 +24,14 @@
     <ProjectReference Include="..\..\src\Shokunin.Modules.Definitions.Persistence.Postgres\Shokunin.Modules.Definitions.Persistence.Postgres.csproj" />
     <ProjectReference Include="..\..\src\Shokunin.Modules.Definitions.Persistence.Mongo\Shokunin.Modules.Definitions.Persistence.Mongo.csproj" />
     <ProjectReference Include="..\..\src\Shokunin.Modules.Definitions.Persistence.FileSystem\Shokunin.Modules.Definitions.Persistence.FileSystem.csproj" />
+    <ProjectReference Include="..\..\src\Shokunin.Modules.Definitions.Persistence.Sqlite\Shokunin.Modules.Definitions.Persistence.Sqlite.csproj" />
     <ProjectReference Include="..\..\src\Shokunin.Modules.Entities.Persistence.Postgres\Shokunin.Modules.Entities.Persistence.Postgres.csproj" />
     <ProjectReference Include="..\..\src\Shokunin.Modules.Entities.Persistence.Mongo\Shokunin.Modules.Entities.Persistence.Mongo.csproj" />
     <ProjectReference Include="..\..\src\Shokunin.Modules.Entities.Persistence.FileSystem\Shokunin.Modules.Entities.Persistence.FileSystem.csproj" />
+    <ProjectReference Include="..\..\src\Shokunin.Modules.Entities.Persistence.Sqlite\Shokunin.Modules.Entities.Persistence.Sqlite.csproj" />
     <ProjectReference Include="..\..\..\engine\src\Shokunin.Persistence.EntityFramework\Shokunin.Persistence.EntityFramework.csproj" />
     <ProjectReference Include="..\..\..\engine\src\Shokunin.Persistence.FileSystem\Shokunin.Persistence.FileSystem.csproj" />
+    <ProjectReference Include="..\..\..\engine\src\Shokunin.Persistence.Sqlite\Shokunin.Persistence.Sqlite.csproj" />
     <!-- TestTimeouts: the ONE scaling helper for completion waits, shared with
          Shokunin.Statecharts.Durable.Tests rather than reimplemented here. -->
     <ProjectReference Include="..\..\..\engine\tests\Shokunin.TestSupport\Shokunin.TestSupport.csproj" />

@@ -6,18 +6,19 @@ Shokunin keeps its workflow and statechart engines provider-agnostic and places 
 
 | Store | Scope | Supported Ports | Intended Use |
 |---|---|---|---|
-| **PostgreSQL** | Full host + engine (deployed default) | WorkflowCore (`wfc` schema), `IEntityStore`, `IEntityQuery`, `IDefinitionStore`, `ICommandStore`, `IEntityLock`, WorkflowCore `IDistributedLockProvider`, `ISchemaInitializer` | Production `Shokunin.Host` deployments and embedded durable hosts |
+| **PostgreSQL** | Full host + engine | WorkflowCore (`wfc` schema), `IEntityStore`, `IEntityQuery`, `IDefinitionStore`, `ICommandStore`, `IEntityLock`, WorkflowCore `IDistributedLockProvider`, `ISchemaInitializer` | Production `Shokunin.Host` deployments and embedded durable hosts |
 | **MongoDB** | Full host + engine | WorkflowCore, `IEntityStore`, `IEntityQuery`, `IDefinitionStore`, `ICommandStore`, `IEntityLock`, WorkflowCore `IDistributedLockProvider`, `ISchemaInitializer` | Production `Shokunin.Host` deployments and embedded durable hosts |
-| **FileSystem** | Single-process `Shokunin.Host` + desktop / embedded engine | WorkflowCore (in-memory + `ActivityStartupRecovery`), `IEntityStore`, `IEntityQuery`, `IEntityLock` (`InProcessEntityLock`), `IDefinitionTextResolver`, `IDefinitionStore`, `ICommandStore`, `ISchemaInitializer` | Single-user desktop apps (e.g. Tauri sidecar on loopback), Git-backed statecharts/entities, and GitOps tooling |
+| **SQLite** | Single-process `Shokunin.Host` + desktop / embedded durable engine | WorkflowCore (`WorkflowCore.Persistence.Sqlite`), `IEntityStore` (`EfEntityStore`), `IEntityQuery` (`EfEntityQuery`), `IDefinitionStore` (`SqliteDefinitionStore`), `ICommandStore` (`SqliteCommandStore`), `IEntityLock` (`SqliteEntityLock`), `ISchemaInitializer` (EF Core migrations + WAL mode) | Single-file durable desktop apps, CLI tools, and zero-container local hosts needing full relational + WorkflowCore durability |
+| **FileSystem** | Single-process `Shokunin.Host` (default) + desktop / embedded engine | WorkflowCore (in-memory + `ActivityStartupRecovery`), `IEntityStore`, `IEntityQuery`, `IEntityLock` (`InProcessEntityLock`), `IDefinitionTextResolver`, `IDefinitionStore`, `ICommandStore`, `ISchemaInitializer` | Single-user desktop apps (e.g. Tauri sidecar on loopback), Git-backed statecharts/entities, and GitOps tooling |
 | **In-Memory** | Engine only (test doubles) | `IEntityStore` (`InMemoryEntityStore`), `IEntityQuery` (`InMemoryEntityQuery`) | Single-threaded unit tests only; never for production |
 
 ## How the One-Store-Per-Instance Rule Is Enforced
 
 Shokunin enforces one persistence provider per process through five structural mechanisms rather than runtime convention:
 
-1. **Code-level selection at the composition root.** `service/src/Shokunin.Host/Program.cs` constructs a single `PersistenceSelection` (`PersistenceProvider.Postgres`, `PersistenceProvider.Mongo`, or `PersistenceProvider.FileSystem`) and passes it to `HostComposition.ConfigureServices(builder, selection)` and `HostComposition.InitializeSchema(app, selection)`. There is deliberately no `Workflows:Provider` runtime config toggle — changing a deployment's backend is a reviewed one-line edit at the composition root.
-2. **Exclusive branching in `HostComposition.AddPersistence`.** `HostComposition` has one private `AddPersistence` entry point that executes exactly one provider branch (`Postgres`, `Mongo`, or `FileSystem`), never more than one. Engine persistence, definitions catalog, commands, and locking all come from that single branch.
-3. **No `IModule` auto-discovery for persistence.** `ModuleDiscovery` scans `Shokunin.Modules.*` assemblies for `IModule` implementations, but provider persistence assemblies (`*.Persistence.Postgres`, `*.Persistence.Mongo`, `*.Persistence.FileSystem`) deliberately never implement `IModule`. Even though `Shokunin.Host` references all three providers' assemblies, only the branch explicitly invoked by `HostComposition.AddPersistence` registers services.
+1. **Code-level selection at the composition root.** `service/src/Shokunin.Host/Program.cs` constructs a single `PersistenceSelection` (`PersistenceProvider.Postgres`, `PersistenceProvider.Mongo`, `PersistenceProvider.FileSystem`, or `PersistenceProvider.Sqlite`) and passes it to `HostComposition.ConfigureServices(builder, selection)` and `HostComposition.InitializeSchema(app, selection)`. There is deliberately no `Workflows:Provider` runtime config toggle — changing a deployment's backend is a reviewed one-line edit at the composition root.
+2. **Exclusive branching in `HostComposition.ConfigurePersistence`.** `HostComposition` has one private `ConfigurePersistence` entry point that executes exactly one provider branch (`Postgres`, `Mongo`, `FileSystem`, or `Sqlite`), never more than one. Engine persistence, definitions catalog, commands, and locking all come from that single branch.
+3. **No `IModule` auto-discovery for persistence.** `ModuleDiscovery` scans `Shokunin.Modules.*` assemblies for `IModule` implementations, but provider persistence assemblies (`*.Persistence.Postgres`, `*.Persistence.Mongo`, `*.Persistence.FileSystem`, `*.Persistence.Sqlite`) deliberately never implement `IModule`. Even though `Shokunin.Host` references all four providers' assemblies, only the branch explicitly invoked by `HostComposition.ConfigurePersistence` registers services.
 4. **Registration-time guard on `IServiceCollection`.** Every `Add*Persistence` and `Add*Locking` extension method calls `services.EnsureSinglePersistenceProvider(...)` (from `Shokunin.Persistence.Abstractions`). The first registration records a `PersistenceProviderRegistration` marker and tracks its single-instance store/lock ports (`IEntityStore`, `IEntityQuery`, `IDefinitionStore`, `ICommandStore`, `IEntityLock`, `IDefinitionTextResolver`); calling a registration method from any other provider on the same `IServiceCollection` throws `InvalidOperationException` immediately.
 5. **Build-time validation when building `IServiceProvider`.** `HostComposition.ConfigureServices` wraps `DefaultServiceProviderFactory` (with `ValidateScopes = true` and `ValidateOnBuild = true`) in `ValidatingPersistenceServiceProviderFactory(requireProvider: true)`. At `builder.Build()` time, `services.ValidatePersistenceRegistrations(...)` runs automatically and throws `InvalidOperationException` if no provider is registered, if multiple provider markers exist, if any single-instance store port was registered more than once (for example calling `AddFileSystemEntityPersistence` twice), or if a manual store registration references an implementation from a conflicting Shokunin provider assembly. Custom standalone hosts can call `services.ValidatePersistenceRegistrations(requireProvider: true)` directly or use `ValidatingPersistenceServiceProviderFactory` before `BuildServiceProvider()`. `OneStoreInvariantTests` and `PersistenceProviderValidationTests` verify these invariants automatically.
 
@@ -148,6 +149,22 @@ Naming `EntityInstance.Id` with `PseudoKey.New().ToString()` produces `<pseudoKe
 ### 4. Using In-Memory Doubles in Tests
 
 Construct `InMemoryEntityStore` and `InMemoryEntityQuery` directly inside unit tests — they intentionally have no `IServiceCollection` extension so they cannot be wired into a production host by accident:
+
+```csharp
+var store = new InMemoryEntityStore();
+var query = new InMemoryEntityQuery(store);
+```
+
+## Contract Test Verification
+
+Every production-capable adapter is held to the same shared contract test suites:
+
+- `EntityStoreContractTests` — run by `PostgresEntityStoreTests`, `MongoEntityStoreTests`, `FileSystemEntityStoreTests`, and `SqliteEntityStoreTests`.
+- `EntityQueryContractTests` — run by `PostgresEntityQueryTests`, `MongoEntityQueryTests`, `FileSystemEntityQueryTests`, and `SqliteEntityQueryTests`.
+- `DefinitionStoreContractTests` — run by `PostgresDefinitionStoreTests`, `MongoDefinitionStoreTests`, `FileSystemDefinitionStoreTests`, and `SqliteDefinitionStoreTests`.
+- `CommandStoreContractTests` — run by `PostgresCommandStoreTests`, `MongoCommandStoreTests`, `FileSystemCommandStoreTests`, and `SqliteCommandStoreTests` in `Shokunin.IntegrationTests`.
+- `CommandIntakeTests` and `StatechartWalkTests` — run against Postgres, Mongo, and FileSystem hosts, plus `SqliteHostTests` and `SqliteWorkflowDurableTests` for end-to-end SQLite restart durability.
+o `IServiceCollection` extension so they cannot be wired into a production host by accident:
 
 ```csharp
 var store = new InMemoryEntityStore();

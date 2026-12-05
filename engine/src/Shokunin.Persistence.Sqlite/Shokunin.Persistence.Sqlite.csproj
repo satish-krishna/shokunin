@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <Description>SQLite engine persistence adapter, in-process locking, and EF Core migrations for Shokunin workflows and statecharts.</Description>
+    <PackageTags>shokunin;persistence;sqlite;efcore;statecharts;workflows</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="WorkflowCore.Persistence.Sqlite" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
+    <PackageReference Include="Microsoft.Data.Sqlite" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Shokunin.Persistence.EntityFramework\Shokunin.Persistence.EntityFramework.csproj" />
+    <ProjectReference Include="..\Shokunin.Persistence.Abstractions\Shokunin.Persistence.Abstractions.csproj" />
+  </ItemGroup>
+
+</Project>

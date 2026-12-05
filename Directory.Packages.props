@@ -16,12 +16,16 @@
     <PackageVersion Include="WorkflowCore.Persistence.MongoDB" Version="3.22.0" />
     <PackageVersion Include="WorkflowCore.Persistence.EntityFramework" Version="3.22.0" />
     <PackageVersion Include="WorkflowCore.Persistence.PostgreSQL" Version="3.22.0" />
-    <!-- Pinned to the exact versions WorkflowCore.Persistence.PostgreSQL 3.22.0 and
-         WorkflowCore.Persistence.EntityFramework 3.22.0 already bring in transitively, so
-         Shokunin.Persistence.EntityFramework's own DbContext resolves to the SAME EF Core/Npgsql
-         graph the provider uses instead of pulling a newer, conflicting one. -->
+    <PackageVersion Include="WorkflowCore.Persistence.Sqlite" Version="3.22.0" />
+    <!-- Pinned to the exact versions WorkflowCore.Persistence.PostgreSQL 3.22.0,
+         WorkflowCore.Persistence.Sqlite 3.22.0, and WorkflowCore.Persistence.EntityFramework 3.22.0
+         already bring in transitively, so Shokunin.Persistence.EntityFramework's own DbContext
+         resolves to the SAME EF Core/Npgsql/Sqlite graph the provider uses instead of pulling a
+         newer, conflicting one. -->
     <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="9.0.22" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="9.0.22" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Sqlite" Version="9.0.22" />
+    <PackageVersion Include="Microsoft.Data.Sqlite" Version="9.0.22" />
     <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="9.0.4" />
     <PackageVersion Include="Npgsql" Version="9.0.5" />
     <PackageVersion Include="MongoDB.Driver" Version="3.9.0" />

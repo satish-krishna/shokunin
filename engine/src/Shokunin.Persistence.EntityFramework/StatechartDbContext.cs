@@ -31,16 +31,17 @@ public class StatechartDbContext(DbContextOptions<StatechartDbContext> options) 
         {
             b.ToTable("entities");
             b.HasKey(e => e.Id);
-            // COLLATE "C" is byte order, and it is a CORRECTNESS requirement rather than a
-            // performance one. Id is the keyset tiebreak. Postgres' default database collation is
-            // locale-aware (punctuation-insensitive, with its own case-folding rules) while Mongo
-            // sorts strings by binary byte order, so "A-b" and "Ab" order differently on the two
-            // providers. A cursor walk over an order the two providers disagree about skips or
-            // repeats rows on one of them. Declared as a COLUMN collation, not in ORDER BY: column
-            // collation makes the INDEX byte-ordered so the keyset walk still rides it, where
-            // collating only in ORDER BY produces an index the sort cannot use and a silent sort node.
-            b.Property(e => e.Id).HasMaxLength(200).UseCollation("C").IsRequired();
-            b.Property(e => e.ParentId).HasMaxLength(200).UseCollation("C");
+            // Byte-order collation ("C" on Postgres, "BINARY" on SQLite) is a CORRECTNESS
+            // requirement rather than a performance one. Id is the keyset tiebreak. Postgres'
+            // default database collation is locale-aware while Mongo and SQLite BINARY sort strings
+            // by binary byte order. Declared as a COLUMN collation, not in ORDER BY: column
+            // collation makes the INDEX byte-ordered so the keyset walk still rides it.
+            var byteOrderCollation = string.Equals(
+                Database.ProviderName, "Microsoft.EntityFrameworkCore.Sqlite", StringComparison.Ordinal)
+                ? "BINARY"
+                : "C";
+            b.Property(e => e.Id).HasMaxLength(200).UseCollation(byteOrderCollation).IsRequired();
+            b.Property(e => e.ParentId).HasMaxLength(200).UseCollation(byteOrderCollation);
             b.Property(e => e.EntityType).IsRequired();
             b.Property(e => e.DefinitionId).HasMaxLength(200).IsRequired();
             b.Property(e => e.DefinitionVersion).IsRequired();

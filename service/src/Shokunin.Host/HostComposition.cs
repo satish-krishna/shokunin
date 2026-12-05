@@ -10,6 +10,7 @@ using Shokunin.Hosting.AspNetCore;
 using Shokunin.Hosting.Persistence.FileSystem;
 using Shokunin.Hosting.Persistence.Mongo;
 using Shokunin.Hosting.Persistence.Postgres;
+using Shokunin.Hosting.Persistence.Sqlite;
 
 namespace Shokunin.Host;
 
@@ -19,14 +20,16 @@ public enum PersistenceProvider
     Postgres,
     Mongo,
     FileSystem,
+    Sqlite,
 }
 
 /// <summary>
 /// The ONE persistence provider a process composes, together with everything that provider needs in
 /// order to be wired (ADR-0021). <paramref name="ConnectionString"/> holds the database connection
-/// string for Postgres/Mongo or the root storage directory for FileSystem (containing <c>entities</c>,
-/// <c>definitions</c>, and <c>commands</c> folders). <paramref name="DatabaseName"/> is required by
-/// Mongo and unused by Postgres and FileSystem.
+/// string for Postgres/Mongo/SQLite (or database file path for SQLite) or the root storage directory
+/// for FileSystem (containing <c>entities</c>, <c>definitions</c>, and <c>commands</c> folders).
+/// <paramref name="DatabaseName"/> is required by Mongo and unused by Postgres, FileSystem, and
+/// SQLite.
 /// </summary>
 public sealed record PersistenceSelection(
     PersistenceProvider Provider, string ConnectionString, string? DatabaseName);
@@ -97,6 +100,10 @@ public static class HostComposition
 
             case PersistenceProvider.FileSystem:
                 shokunin.UseFileSystemPersistence(selection.ConnectionString);
+                return;
+
+            case PersistenceProvider.Sqlite:
+                shokunin.UseSqlitePersistence(selection.ConnectionString);
                 return;
 
             default:
