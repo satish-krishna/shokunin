@@ -1,0 +1,75 @@
+<form class="create-workflow-form" [formRoot]="wfForm">
+  <hlm-field-group>
+    <hlm-field>
+      <label hlmFieldLabel for="wf-def-id">{{ meta['id'].label }}</label>
+      <input
+        hlmInput
+        id="wf-def-id"
+        [formField]="wfForm.id"
+        [placeholder]="meta['id'].placeholder ?? ''"
+      />
+      @for (error of wfForm.id().errors(); track error) {
+        <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
+      }
+    </hlm-field>
+
+    <hlm-field>
+      <label hlmFieldLabel for="wf-display-name">{{ meta['displayName'].label }}</label>
+      <input
+        hlmInput
+        id="wf-display-name"
+        [formField]="wfForm.displayName"
+        [placeholder]="meta['displayName'].placeholder ?? ''"
+      />
+      @for (error of wfForm.displayName().errors(); track error) {
+        <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
+      }
+    </hlm-field>
+
+    <hlm-field>
+      <label hlmFieldLabel for="wf-description">{{ meta['description'].label }}</label>
+      <textarea
+        hlmTextarea
+        id="wf-description"
+        rows="3"
+        [formField]="wfForm.description"
+        [placeholder]="meta['description'].placeholder ?? ''"
+      ></textarea>
+      @for (error of wfForm.description().errors(); track error) {
+        <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
+      }
+    </hlm-field>
+
+    <hlm-field>
+      <label hlmFieldLabel for="wf-category">{{ meta['category'].label }}</label>
+      <input
+        hlmInput
+        id="wf-category"
+        [formField]="wfForm.category"
+        [placeholder]="meta['category'].placeholder ?? ''"
+      />
+      @for (error of wfForm.category().errors(); track error) {
+        <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
+      }
+    </hlm-field>
+
+    <hlm-field>
+      <label hlmFieldLabel for="wf-input-lang">{{ meta['inputLanguage'].label }}</label>
+      <hlm-select [formField]="wfForm.inputLanguage" [itemToString]="langToString">
+        <hlm-select-trigger buttonId="wf-input-lang" width="full">
+          <hlm-select-value placeholder="Select language" />
+        </hlm-select-trigger>
+        <hlm-select-content *hlmSelectPortal>
+          @for (opt of langOptions; track opt.value) {
+            <hlm-select-item [value]="opt.value">{{ opt.label }}</hlm-select-item>
+          }
+        </hlm-select-content>
+      </hlm-select>
+    </hlm-field>
+
+    <hlm-field orientation="horizontal">
+      <button hlmBtn type="submit">Create & Publish</button>
+      <button hlmBtn type="button" variant="outline" (click)="cancel.emit()">Cancel</button>
+    </hlm-field>
+  </hlm-field-group>
+</form>

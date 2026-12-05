@@ -1,0 +1,25 @@
+@reference "../../styles.css";
+
+.settings {
+  @apply flex max-w-3xl flex-col gap-6 p-6;
+}
+
+.settings__header {
+  @apply flex flex-col gap-1;
+}
+
+.settings__card-header {
+  @apply flex flex-wrap items-center justify-between gap-2;
+}
+
+.settings__content {
+  @apply flex flex-col gap-4;
+}
+
+.settings__field {
+  @apply flex flex-col gap-2;
+}
+
+.settings__discovery {
+  @apply flex flex-wrap items-center justify-between gap-2;
+}

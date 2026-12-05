@@ -1,0 +1,137 @@
+@reference "../../styles.css";
+
+.statecharts {
+  @apply grid gap-4 p-4 sm:p-6;
+}
+
+.statecharts__header {
+  @apply flex flex-wrap items-center justify-between gap-3;
+}
+
+.statecharts__title-group {
+  @apply flex flex-wrap items-center gap-2;
+}
+
+.statecharts__mode-bar {
+  @apply flex flex-wrap items-center gap-1;
+}
+
+.statecharts__actions {
+  @apply flex flex-wrap items-center gap-2;
+}
+
+.statecharts__dialog {
+  @apply sm:max-w-[440px];
+}
+
+.statecharts__workspace {
+  @apply grid grid-cols-1 gap-4 lg:grid-cols-[240px_1fr_320px];
+}
+
+.statecharts__workspace--wide {
+  @apply lg:grid-cols-[240px_1fr];
+}
+
+.statecharts__catalog-body {
+  @apply grid gap-3;
+}
+
+.statecharts__sr-only {
+  @apply sr-only;
+}
+
+.statecharts__toggle {
+  @apply flex items-center gap-2;
+}
+
+.statecharts__catalog-list {
+  @apply grid gap-1;
+}
+
+.statecharts__catalog-item {
+  @apply w-full justify-between;
+}
+
+.statecharts__stage {
+  @apply grid gap-3 min-w-0;
+}
+
+.statecharts__editors {
+  @apply grid grid-cols-1 gap-3 min-h-[26rem];
+}
+
+.statecharts__editors--split {
+  @apply xl:grid-cols-[1.35fr_1fr];
+}
+
+.statecharts__monaco {
+  @apply grid grid-rows-[auto_1fr] gap-2 min-w-0;
+}
+
+.statecharts__monaco-bar {
+  @apply flex flex-wrap items-center gap-2;
+}
+
+.statecharts__diag {
+  @apply grid gap-2;
+}
+
+.statecharts__diag-head {
+  @apply flex flex-wrap items-center gap-2;
+}
+
+.statecharts__count {
+  @apply ms-auto;
+}
+
+.statecharts__diag-list {
+  @apply grid gap-1 max-h-28 overflow-y-auto;
+}
+
+.statecharts__diag-row {
+  @apply flex flex-wrap items-center gap-2;
+}
+
+.statecharts__inspector-tabs {
+  @apply flex items-center gap-1;
+}
+
+.statecharts__inspector-body {
+  @apply grid gap-3;
+}
+
+.statecharts__inspector-head {
+  @apply flex flex-wrap items-center justify-between gap-2;
+}
+
+.statecharts__inspector-actions {
+  @apply flex items-center gap-1;
+}
+
+.statecharts__emitted {
+  @apply grid gap-2;
+}
+
+.statecharts__emitted-head {
+  @apply flex items-center justify-between gap-2;
+}
+
+.statecharts__chips {
+  @apply flex flex-wrap gap-1.5;
+}
+
+.statecharts__deadline-grid {
+  @apply grid grid-cols-2 gap-2;
+}
+
+.statecharts__transitions {
+  @apply grid gap-2;
+}
+
+.statecharts__tr-group {
+  @apply grid gap-2;
+}
+
+.statecharts__tr-row {
+  @apply grid grid-cols-1 gap-1.5 sm:grid-cols-[1fr_1fr_auto] items-center;
+}

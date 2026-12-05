@@ -1,0 +1,62 @@
+@reference "../styles.css";
+
+.app__brand {
+  @apply flex items-center gap-2;
+}
+
+.app__user {
+  @apply flex items-center gap-2;
+}
+
+.app__user-text {
+  @apply min-w-0 flex-1;
+}
+
+.app__user-email {
+  @apply truncate;
+}
+
+/* 63px plus the 1px separator below it makes the 64px topbar. */
+.app__topbar {
+  @apply flex h-15.75 items-center justify-between gap-4;
+}
+
+.app__topbar-start {
+  @apply ms-6 flex items-center gap-4;
+}
+
+.app__topbar-end {
+  @apply me-6 flex items-center gap-2;
+}
+
+.app__content {
+  @apply flex-1 overflow-y-auto;
+}
+
+.app__embedded {
+  @apply flex h-full min-h-screen flex-col;
+}
+
+.app__embedded-nav {
+  @apply flex min-h-12 flex-wrap items-center justify-between gap-2;
+}
+
+.app__embedded-links {
+  @apply ms-4 flex flex-wrap items-center gap-1;
+}
+
+.app__embedded-actions {
+  @apply me-4 flex items-center gap-2;
+}
+
+.app__toasts {
+  @apply fixed end-6 bottom-6 z-50 flex w-80 flex-col gap-2;
+}
+
+.app__toast-body {
+  @apply flex items-start justify-between gap-2;
+}
+
+.app__toast-text {
+  @apply flex min-w-0 flex-1 flex-col gap-1;
+}

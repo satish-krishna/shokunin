@@ -1,0 +1,34 @@
+<form class="connection-form" [formRoot]="connForm">
+  <hlm-field-group>
+    <hlm-field>
+      <label hlmFieldLabel for="conn-url">{{ meta['baseUrl'].label }}</label>
+      <input
+        hlmInput
+        id="conn-url"
+        [formField]="connForm.baseUrl"
+        [placeholder]="meta['baseUrl'].placeholder ?? ''"
+      />
+      @for (error of connForm.baseUrl().errors(); track error) {
+        <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
+      }
+    </hlm-field>
+
+    <hlm-field>
+      <label hlmFieldLabel for="conn-token">{{ meta['token'].label }}</label>
+      <input
+        hlmInput
+        id="conn-token"
+        type="password"
+        [formField]="connForm.token"
+        [placeholder]="meta['token'].placeholder ?? ''"
+      />
+    </hlm-field>
+
+    <hlm-field orientation="horizontal">
+      <button hlmBtn type="submit">Connect Live Host</button>
+      <button hlmBtn type="button" variant="outline" (click)="useDemo.emit()">
+        Use Interactive Demo Store
+      </button>
+    </hlm-field>
+  </hlm-field-group>
+</form>

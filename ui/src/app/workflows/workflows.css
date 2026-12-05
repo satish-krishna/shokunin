@@ -1,0 +1,109 @@
+@reference "../../styles.css";
+
+.workflows {
+  @apply grid gap-4 p-4 sm:p-6;
+}
+
+.workflows__header {
+  @apply flex flex-wrap items-center justify-between gap-3;
+}
+
+.workflows__title-group {
+  @apply flex flex-wrap items-center gap-2;
+}
+
+.workflows__mode-bar {
+  @apply flex flex-wrap items-center gap-1;
+}
+
+.workflows__actions {
+  @apply flex flex-wrap items-center gap-2;
+}
+
+.workflows__dialog {
+  @apply sm:max-w-[460px];
+}
+
+.workflows__workspace {
+  @apply grid grid-cols-1 gap-4 lg:grid-cols-[260px_1fr_320px];
+}
+
+.workflows__workspace--wide {
+  @apply lg:grid-cols-[260px_1fr];
+}
+
+.workflows__rail-tabs {
+  @apply flex items-center gap-1;
+}
+
+.workflows__rail-body {
+  @apply grid gap-3;
+}
+
+.workflows__sr-only {
+  @apply sr-only;
+}
+
+.workflows__palette-list {
+  @apply grid gap-1.5 max-h-[28rem] overflow-y-auto;
+}
+
+.workflows__palette-item {
+  @apply w-full justify-between;
+}
+
+.workflows__stage {
+  @apply grid gap-3 min-w-0;
+}
+
+.workflows__editors {
+  @apply grid grid-cols-1 gap-3 min-h-[26rem];
+}
+
+.workflows__editors--split {
+  @apply xl:grid-cols-[1.35fr_1fr];
+}
+
+.workflows__monaco {
+  @apply grid grid-rows-[auto_1fr] gap-2 min-w-0;
+}
+
+.workflows__monaco-bar {
+  @apply flex flex-wrap items-center gap-2;
+}
+
+.workflows__diag {
+  @apply grid gap-2;
+}
+
+.workflows__diag-head {
+  @apply flex flex-wrap items-center gap-2;
+}
+
+.workflows__count {
+  @apply ms-auto;
+}
+
+.workflows__diag-list {
+  @apply grid gap-1 max-h-28 overflow-y-auto;
+}
+
+.workflows__diag-row {
+  @apply flex flex-wrap items-center gap-2;
+}
+
+.workflows__inspector-body {
+  @apply grid gap-3;
+}
+
+.workflows__row-between {
+  @apply flex items-center justify-between gap-2;
+}
+
+.workflows__outcome-row {
+  @apply grid grid-cols-[auto_1fr] items-center gap-2;
+}
+
+.workflows__toggle {
+  @apply flex items-center gap-2;
+}

@@ -1,0 +1,5 @@
+@reference "../../../styles.css";
+
+.book-form {
+  @apply grid gap-6;
+}

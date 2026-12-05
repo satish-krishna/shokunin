@@ -1,0 +1,73 @@
+@reference "../../styles.css";
+
+.entities {
+  @apply grid gap-4 p-4 sm:p-6;
+}
+
+.entities__header {
+  @apply flex flex-wrap items-center justify-between gap-3;
+}
+
+.entities__title-group {
+  @apply flex flex-wrap items-center gap-2;
+}
+
+.entities__filters {
+  @apply flex flex-wrap items-center gap-2;
+}
+
+.entities__sr-only {
+  @apply sr-only;
+}
+
+.entities__search {
+  @apply w-full sm:w-56;
+}
+
+.entities__status-select {
+  @apply w-40;
+}
+
+.entities__dialog {
+  @apply sm:max-w-[460px];
+}
+
+.entities__workspace {
+  @apply grid grid-cols-1 gap-4 lg:grid-cols-[300px_1fr];
+}
+
+.entities__list {
+  @apply grid gap-1.5;
+}
+
+.entities__list-item {
+  @apply w-full justify-between;
+}
+
+.entities__detail {
+  @apply grid gap-4 min-w-0;
+}
+
+.entities__summary {
+  @apply flex flex-wrap items-center justify-between gap-3;
+}
+
+.entities__summary-meta {
+  @apply flex flex-wrap items-center gap-2;
+}
+
+.entities__flow-box {
+  @apply grid min-h-[18rem];
+}
+
+.entities__panels {
+  @apply grid grid-cols-1 gap-4 xl:grid-cols-2;
+}
+
+.entities__data-box {
+  @apply grid min-h-[18rem];
+}
+
+.entities__table-wrap {
+  @apply overflow-x-auto;
+}

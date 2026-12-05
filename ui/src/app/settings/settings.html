@@ -1,0 +1,96 @@
+<div class="settings">
+  <div class="settings__header">
+    <h1 hlmH1 variant="compact">Studio Settings</h1>
+    <p hlmMuted>Configure appearance, Dojo host embedding preview, and live Shokunin host connectivity.</p>
+  </div>
+
+  <!-- Appearance section -->
+  <hlm-card>
+    <hlm-card-header>
+      <h2 hlmCardTitle>Appearance</h2>
+    </hlm-card-header>
+    <div hlmCardContent class="settings__content">
+      <div class="settings__field">
+        <label hlmLabel for="theme-select">Theme</label>
+        <hlm-select
+          [value]="vm.theme()"
+          (valueChange)="$event && vm.setTheme($event)"
+          [itemToString]="themeToString"
+        >
+          <hlm-select-trigger buttonId="theme-select" width="full">
+            <hlm-select-value placeholder="Select a theme" />
+          </hlm-select-trigger>
+          <hlm-select-content *hlmSelectPortal>
+            @for (option of vm.themeOptions; track option.value) {
+              <hlm-select-item [value]="option.value">{{ option.label }}</hlm-select-item>
+            }
+          </hlm-select-content>
+        </hlm-select>
+      </div>
+      <label hlmLabel>
+        <hlm-switch
+          [checked]="vm.compactTables()"
+          (checkedChange)="vm.setCompactTables($event)"
+          data-testid="compact-tables"
+        />
+        Compact tables
+      </label>
+    </div>
+  </hlm-card>
+
+  <!-- Host integration section -->
+  <hlm-card>
+    <hlm-card-header>
+      <h2 hlmCardTitle>Host Integration (Standalone / Dojo Module)</h2>
+    </hlm-card-header>
+    <div hlmCardContent class="settings__content">
+      <div class="settings__field">
+        <label hlmLabel for="host-mode-select">Shell chrome mode</label>
+        <hlm-select
+          [value]="vm.hostMode()"
+          (valueChange)="$event && vm.setHostMode($event)"
+          [itemToString]="hostModeToString"
+        >
+          <hlm-select-trigger buttonId="host-mode-select" width="full">
+            <hlm-select-value placeholder="Select host mode" />
+          </hlm-select-trigger>
+          <hlm-select-content *hlmSelectPortal>
+            @for (option of vm.hostModeOptions; track option.value) {
+              <hlm-select-item [value]="option.value">{{ option.label }}</hlm-select-item>
+            }
+          </hlm-select-content>
+        </hlm-select>
+      </div>
+      <p hlmMuted>
+        When mounted inside Dojo via SHOKUNIN_STUDIO_ROUTES and provideShokuninStudio, Studio automatically runs in embedded mode and inherits the host shell and auth token.
+      </p>
+    </div>
+  </hlm-card>
+
+  <!-- Shokunin Host connection section -->
+  <hlm-card>
+    <hlm-card-header>
+      <div class="settings__card-header">
+        <h2 hlmCardTitle>Shokunin Host Connection</h2>
+        <span hlmBadge [variant]="vm.backendKind() === 'live' ? 'success' : 'secondary'">
+          {{ vm.backendLabel() }}
+        </span>
+      </div>
+    </hlm-card-header>
+    <div hlmCardContent class="settings__content">
+      <div class="settings__discovery">
+        <span hlmMuted>
+          Discovery catalog: {{ vm.discoveryStepCount() }} steps, {{ vm.discoveryWorkflowCount() }} workflows
+        </span>
+        <button hlmBtn type="button" variant="outline" size="sm" (click)="vm.refreshDiscovery()">
+          Refresh Discovery
+        </button>
+      </div>
+      <app-connection-form
+        [initialValue]="vm.connectionInitial()"
+        (connectLive)="vm.connectLive($event)"
+        (useDemo)="vm.useDemo()"
+      />
+    </div>
+  </hlm-card>
+</div>

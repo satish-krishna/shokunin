@@ -1,0 +1,247 @@
+@if (vm.hostMode() === 'standalone') {
+  <div hlmSidebarWrapper>
+    <!-- Standalone Studio sidebar rail -->
+    <nav aria-label="Shokunin Studio navigation">
+      <hlm-sidebar side="left">
+        <div hlmSidebarHeader>
+          <div class="app__brand">
+            <hlm-avatar variant="filled-square">
+              <span hlmAvatarFallback>SK</span>
+            </hlm-avatar>
+            <span hlmLarge>Shokunin</span>
+          </div>
+        </div>
+
+        <div hlmSidebarContent>
+          <div hlmSidebarGroup>
+            <ul hlmSidebarMenu>
+              <li hlmSidebarMenuItem>
+                <a
+                  hlmSidebarMenuButton
+                  routerLink="/statecharts"
+                  routerLinkActive
+                  #rlaStatecharts="routerLinkActive"
+                  [isActive]="rlaStatecharts.isActive"
+                  [attr.aria-current]="rlaStatecharts.isActive ? 'page' : null"
+                >
+                  <ng-icon hlmIcon name="lucideGitBranch" />
+                  <span>Statecharts</span>
+                </a>
+              </li>
+
+              <li hlmSidebarMenuItem>
+                <a
+                  hlmSidebarMenuButton
+                  routerLink="/workflows"
+                  routerLinkActive
+                  #rlaWorkflows="routerLinkActive"
+                  [isActive]="rlaWorkflows.isActive"
+                  [attr.aria-current]="rlaWorkflows.isActive ? 'page' : null"
+                >
+                  <ng-icon hlmIcon name="lucideWorkflow" />
+                  <span>Workflows</span>
+                </a>
+              </li>
+
+              <li hlmSidebarMenuItem>
+                <a
+                  hlmSidebarMenuButton
+                  routerLink="/entities"
+                  routerLinkActive
+                  #rlaEntities="routerLinkActive"
+                  [isActive]="rlaEntities.isActive"
+                  [attr.aria-current]="rlaEntities.isActive ? 'page' : null"
+                >
+                  <ng-icon hlmIcon name="lucideBoxes" />
+                  <span>Entities</span>
+                </a>
+              </li>
+
+              <li hlmSidebarMenuItem>
+                <a
+                  hlmSidebarMenuButton
+                  routerLink="/runs"
+                  routerLinkActive
+                  #rlaRuns="routerLinkActive"
+                  [isActive]="rlaRuns.isActive"
+                  [attr.aria-current]="rlaRuns.isActive ? 'page' : null"
+                >
+                  <ng-icon hlmIcon name="lucidePlay" />
+                  <span>Runs</span>
+                </a>
+              </li>
+
+              <li hlmSidebarMenuItem>
+                <a
+                  hlmSidebarMenuButton
+                  routerLink="/settings"
+                  routerLinkActive
+                  #rlaSettings="routerLinkActive"
+                  [isActive]="rlaSettings.isActive"
+                  [attr.aria-current]="rlaSettings.isActive ? 'page' : null"
+                >
+                  <ng-icon hlmIcon name="lucideSettings" />
+                  <span>Settings</span>
+                </a>
+              </li>
+            </ul>
+          </div>
+        </div>
+
+        <div hlmSidebarFooter>
+          <div class="app__user">
+            <hlm-avatar>
+              <span hlmAvatarFallback>ST</span>
+            </hlm-avatar>
+            <div class="app__user-text">
+              <p hlmSmall variant="relaxed">Shokunin Studio</p>
+              <p hlmSmall variant="xs" class="app__user-email">{{ vm.backendLabel() }}</p>
+            </div>
+          </div>
+        </div>
+      </hlm-sidebar>
+    </nav>
+
+    <!-- Main content area -->
+    <main hlmSidebarInset>
+      <header class="app__topbar">
+        <div class="app__topbar-start">
+          <button hlmSidebarTrigger aria-label="Toggle sidebar"></button>
+          <span hlmMuted>Shokunin Studio</span>
+        </div>
+
+        <div class="app__topbar-end">
+          <span hlmBadge [variant]="vm.backendKind() === 'live' ? 'success' : 'secondary'">
+            {{ vm.backendLabel() }}
+          </span>
+
+          <button
+            hlmBtn
+            size="icon"
+            variant="ghost"
+            (click)="vm.toggleHostMode()"
+            [title]="'Preview Dojo embedded mode'"
+            hlmTooltip
+            side="bottom"
+            aria-label="Preview Dojo embedded mode"
+          >
+            <ng-icon hlmIcon name="lucideLayers" />
+          </button>
+
+          <button
+            hlmBtn
+            size="icon"
+            variant="ghost"
+            (click)="vm.toggleTheme()"
+            [title]="vm.isDark() ? 'Light mode' : 'Dark mode'"
+            hlmTooltip
+            side="bottom"
+            [attr.aria-label]="vm.isDark() ? 'Light mode' : 'Dark mode'"
+          >
+            @if (vm.isDark()) {
+              <ng-icon hlmIcon name="lucideSun" />
+            } @else {
+              <ng-icon hlmIcon name="lucideMoon" />
+            }
+          </button>
+        </div>
+      </header>
+      <hlm-separator />
+
+      <div class="app__content">
+        <router-outlet />
+      </div>
+    </main>
+  </div>
+} @else {
+  <!-- Dojo Module Embedded layout (yields outer sidebar and topbar to Dojo host) -->
+  <div class="app__embedded">
+    <nav class="app__embedded-nav" aria-label="Shokunin module navigation">
+      <div class="app__embedded-links">
+        <a hlmBtn variant="ghost" size="sm" routerLink="/statecharts" routerLinkActive>
+          <ng-icon hlmIcon name="lucideGitBranch" />
+          Statecharts
+        </a>
+        <a hlmBtn variant="ghost" size="sm" routerLink="/workflows" routerLinkActive>
+          <ng-icon hlmIcon name="lucideWorkflow" />
+          Workflows
+        </a>
+        <a hlmBtn variant="ghost" size="sm" routerLink="/entities" routerLinkActive>
+          <ng-icon hlmIcon name="lucideBoxes" />
+          Entities
+        </a>
+        <a hlmBtn variant="ghost" size="sm" routerLink="/runs" routerLinkActive>
+          <ng-icon hlmIcon name="lucidePlay" />
+          Runs
+        </a>
+        <a hlmBtn variant="ghost" size="sm" routerLink="/settings" routerLinkActive>
+          <ng-icon hlmIcon name="lucideSettings" />
+          Settings
+        </a>
+      </div>
+
+      <div class="app__embedded-actions">
+        <span hlmBadge [variant]="vm.backendKind() === 'live' ? 'success' : 'secondary'">
+          {{ vm.backendLabel() }}
+        </span>
+        <button
+          hlmBtn
+          size="sm"
+          variant="outline"
+          type="button"
+          (click)="vm.toggleHostMode()"
+        >
+          <ng-icon hlmIcon name="lucideLayers" />
+          Standalone Shell
+        </button>
+      </div>
+    </nav>
+    <hlm-separator />
+
+    <div class="app__content">
+      <router-outlet />
+    </div>
+  </div>
+}
+
+<!-- Toast notifications -->
+@if (vm.toasts().length > 0) {
+  <div class="app__toasts" role="status" aria-live="polite">
+    @for (toast of vm.toasts(); track toast.id) {
+      <hlm-card>
+        <div hlmCardContent class="app__toast-body">
+          <div class="app__toast-text">
+            <span
+              hlmBadge
+              [variant]="
+                toast.level === 'error'
+                  ? 'destructive'
+                  : toast.level === 'warning'
+                    ? 'warning'
+                    : toast.level === 'success'
+                      ? 'success'
+                      : 'secondary'
+              "
+            >
+              {{ toast.level }}
+            </span>
+            <span hlmSmall>{{ toast.title }}</span>
+            @if (toast.detail) {
+              <span hlmMuted>{{ toast.detail }}</span>
+            }
+          </div>
+          <button
+            hlmBtn
+            type="button"
+            size="icon"
+            variant="ghost"
+            aria-label="Dismiss notification"
+            (click)="vm.dismissToast(toast.id)"
+          >
+            <ng-icon hlmIcon name="lucideX" />
+          </button>
+        </div>
+      </hlm-card>
+    }
+  </div>
+}
