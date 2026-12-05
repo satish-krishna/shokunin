@@ -63,7 +63,11 @@ export const dojoRoutes = [
 ];
 ```
 
-In `embedded` mode `SHOKUNIN_STUDIO_ROUTES` renders `StudioShell` (relative links for `statecharts`, `workflows`, `entities`, `runs`, `settings`, backend status badge, and full-height router outlet) while omitting the standalone sidebar/topbar chrome. If Dojo renders those links directly in its own sidebar, mount `SHOKUNIN_STUDIO_CHILD_ROUTES` instead.
+In `embedded` mode `SHOKUNIN_STUDIO_ROUTES` renders `StudioShell` (relative links for `statecharts`, `workflows`, `entities`, `runs`, `settings`, backend status badge, and full-height router outlet) while omitting the standalone sidebar/topbar chrome. If Dojo renders those links directly in its own sidebar, mount `SHOKUNIN_STUDIO_CHILD_ROUTES` instead, or import `SkStatechartFlow`, `SkWorkflowFlow`, `SkMonacoEditor`, and validators directly.
+
+Shokunin does not need to be hosted remotely: point `createShokuninClient` at an in-process ASP.NET Core mount (`baseUrl: '/shokunin'`), a desktop loopback sidecar (`http://127.0.0.1:<port>` + `LocalToken`), a remote JWT/OIDC host, or a custom `StudioBackend` adapter. Ensure the host container around `<router-outlet />` is a constrained full-height flex column (`min-height: 0; height: 100%; overflow: hidden`) so Studio fills the viewport with no outer scrollbars while Monaco scrolls internally.
+
+For the full topology matrix, reactive `Signal` host context contract, callbacks, theme token inheritance, and Monaco worker details, see [`docs/studio-integration.md`](../docs/studio-integration.md).
 
 ## Verification Commands
 

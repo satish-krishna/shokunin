@@ -22,6 +22,8 @@ Foundation proven across four spikes (see the workflow-lock-spike and workflow-b
 
 **Hosting Shokunin in external web and desktop apps: [`docs/hosting-shokunin.md`](docs/hosting-shokunin.md)** — choosing a persistence bundle and auth provider, embedding inside an existing ASP.NET Core app, running a desktop loopback sidecar or headless in-process host, and consuming `@satish-krishna/shokunin-client`.
 
+**Shokunin Studio UI & Dojo integration: [`docs/studio-integration.md`](docs/studio-integration.md)** — running Shokunin Studio (`ui/`) standalone or embedding `@satish-krishna/shokunin-studio` inside an Angular 22 host across in-process, loopback sidecar, and remote backend topologies.
+
 Tests do not need step 1 — the integration suite stands up its own ephemeral Testcontainers Postgres and Keycloak per run, via `Workflows__ConnectionString` and `Security__*` env vars that override `appsettings.Development.json`. Build/test with `dotnet test Shokunin.sln -maxcpucount:1` — the flag is required, not optional (see `CLAUDE.md`).
 
 Commits follow Conventional Commits and are linted by CI on every pull request. Enable the same check locally, once per clone, with `git config core.hooksPath .githooks` — it runs `commitlint` on the message you are writing and catches the common one, a body line over 100 characters.

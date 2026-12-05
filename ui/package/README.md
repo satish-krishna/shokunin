@@ -77,4 +77,10 @@ export const routes = [
 ];
 ```
 
-Shokunin's backend can run in-process inside Dojo's ASP.NET Core host (`Shokunin.Hosting.AspNetCore` with `ConfigureForEmbeddedApp(routePrefix: "shokunin")`), as a local loopback sidecar (`127.0.0.1`), or as a remote service.
+## Integration Patterns
+
+- **Backend topologies**: Shokunin does not need to be hosted remotely. Point `createShokuninClient` at an in-process ASP.NET Core host (`ConfigureForEmbeddedApp(routePrefix: "shokunin")` with `baseUrl: '/shokunin'`), a desktop loopback sidecar (`127.0.0.1` + `Shokunin.Auth.LocalToken`), a remote JWT/OIDC host, or pass a custom `StudioBackend` implementation (e.g. Tauri IPC).
+- **Route embedding**: Use `SHOKUNIN_STUDIO_ROUTES` for the built-in compact `StudioShell` sub-navigation and fallback toast stack, or `SHOKUNIN_STUDIO_CHILD_ROUTES` if your host renders the five Studio links directly in its own sidebar.
+- **Component embedding**: Import `SkStatechartFlow`, `SkWorkflowFlow`, `SkMonacoEditor`, `SkMonacoDiff`, `validateStatechart`, `validateWorkflow`, or `simulateStatechartEvent` directly to embed canvases or diagnostics inside custom host pages.
+- **Reactive host context**: `provideShokuninStudio` accepts static values or Angular `Signal`s for `mode`, `backend`, and `scopes`, plus `host` callbacks (`navigate`, `notify`, `onEntitySelected`, `onDefinitionPublished`, `onRunLaunched`).
+- **Full-height layout & Monaco workers**: Give the host `<router-outlet />` container `display: flex; flex-direction: column; flex: 1 1 0%; min-height: 0; height: 100%; overflow: hidden` so Studio fills available vertical height without outer scrollbars while Monaco scrolls internally. Bundled `fesm2022/editor.worker.js` and `fesm2022/json.worker.js` resolve automatically under Angular esbuild, and any pre-existing `globalThis.MonacoEnvironment` is preserved.

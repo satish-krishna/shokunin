@@ -150,3 +150,7 @@ Workflow definitions published through `POST /v1/definitions` (or `DefinitionPub
 ## TypeScript client (`@satish-krishna/shokunin-client`)
 
 See `clients/typescript/README.md` for installing `@satish-krishna/shokunin-client` from GitHub Packages npm and authenticating against either JWT/OIDC or `LocalToken` hosts with `createShokuninClient({ baseUrl, getAccessToken })`.
+
+## Authoring & operations UI (`@satish-krishna/shokunin-studio`)
+
+See `docs/studio-integration.md` for running Shokunin Studio standalone (`ui/`) or embedding `@satish-krishna/shokunin-studio` inside an Angular 22 host such as Dojo across in-process ASP.NET Core, local desktop sidecar, and remote Shokunin topologies.
