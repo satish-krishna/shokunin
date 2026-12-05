@@ -109,6 +109,11 @@ export interface ShokuninClient {
     signal?: AbortSignal,
   ): Promise<Schemas.SystemCollectionsGenericIReadOnlyListOfShokuninModulesEntitiesTransportTransitionResponse>;
 
+  getEntityChildrenSummary(
+    id: string,
+    signal?: AbortSignal,
+  ): Promise<Schemas.ShokuninModulesEntitiesTransportChildSummaryResponse>;
+
   submitCommand(
     entityId: string,
     body: Schemas.ShokuninModulesEntitiesTransportSubmitCommandRequest,
@@ -360,6 +365,22 @@ export function createShokuninClient(
         { id: string }
       >({
         url: "/v1/entities/{id}/transitions",
+        method: "get",
+        pathParams: { id },
+        signal,
+        clientConfig,
+      }),
+
+    getEntityChildrenSummary: (id, signal) =>
+      shokuninFetch<
+        Schemas.ShokuninModulesEntitiesTransportChildSummaryResponse,
+        ErrorWrapper<undefined>,
+        undefined,
+        {},
+        {},
+        { id: string }
+      >({
+        url: "/v1/entities/{id}/children/summary",
         method: "get",
         pathParams: { id },
         signal,

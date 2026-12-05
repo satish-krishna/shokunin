@@ -81,9 +81,24 @@ public sealed class ApplyTransitionStep : StepBodyAsync
         if (input.Payload is not null)
             JsonNodeMerge.MergeReplaceArrays(merged, input.Payload);
 
+        // Load a live child rollup only when a transition guard for this event actually inspects
+        // `children.*` (or on child.changed events), so statecharts that do not use hierarchies pay
+        // zero extra query cost.
+        ChildSummary? children = null;
+        if (TransitionResolver.RequiresChildSummary(state, input.Type)
+            || input.Type == ChildConventions.ChangedEvent)
+        {
+            var entityQuery = scope.ServiceProvider.GetService<IEntityQuery>();
+            if (entityQuery is not null)
+            {
+                children = await entityQuery.SummarizeChildren(entity.Id, ctx.CancellationToken)
+                    .ConfigureAwait(false);
+            }
+        }
+
         // Both calls take `merged` RAW (unwrapped) -- Resolve wraps it internally as {"data": merged}
         // for guard evaluation (ADR-0017); do not wrap it here too. Mirrors StatechartRuntime.Drain.
-        var transition = compiled.Resolver.Resolve(state, input.Type, merged);
+        var transition = compiled.Resolver.Resolve(state, input.Type, merged, children);
         if (transition is null)
         {
             if (input.Type == ActivityConventions.FailedEvent)

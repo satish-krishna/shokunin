@@ -12,10 +12,12 @@ describe('SettingsViewModel', () => {
     vm = TestBed.inject(SettingsViewModel);
   });
 
-  it('reads the current preferences and host mode', () => {
+  it('reads the current preferences, host mode, and bare-bones live backend default', () => {
     expect(vm.theme()).toBe('system');
     expect(vm.compactTables()).toBe(false);
     expect(vm.hostMode()).toBe('standalone');
+    expect(vm.backendKind()).toBe('live');
+    expect(vm.hasDemoBackend()).toBe(false);
   });
 
   it('writes the theme through to PreferencesService', () => {

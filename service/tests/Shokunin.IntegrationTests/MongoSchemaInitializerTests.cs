@@ -30,6 +30,9 @@ public class MongoSchemaInitializerTests : IClassFixture<MongoFixture>
 
         var indexes = await ListIndexNames(database, "transition_log");
         indexes.Should().Contain("ix_transition_log_entity_seq");
+
+        var entityIndexes = await ListIndexNames(database, "entities");
+        entityIndexes.Should().Contain("ix_entities_parent_rollup");
     }
 
     [Fact]

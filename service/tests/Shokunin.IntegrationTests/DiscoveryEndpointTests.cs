@@ -200,7 +200,11 @@ public sealed class DiscoveryEndpointTests
                 capabilities.Statechart.GuardLanguage.Should().Be("jmespath");
                 capabilities.Statechart.ReservedEventPrefix.Should().Be(ActivityConventions.ReservedEventPrefix);
                 capabilities.Statechart.SystemEvents.Select(e => e.Event)
-                    .Should().BeEquivalentTo([ActivityConventions.FailedEvent, ActivityConventions.SettledEvent]);
+                    .Should().BeEquivalentTo([
+                        ActivityConventions.FailedEvent,
+                        ActivityConventions.SettledEvent,
+                        ChildConventions.ChangedEvent,
+                    ]);
 
                 // 3. Publish a catalog workflow, then query scoped IWorkflowDiscovery.
                 using (var scope = host.Services.CreateScope())

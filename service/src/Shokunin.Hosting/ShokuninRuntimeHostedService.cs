@@ -28,6 +28,7 @@ internal sealed class ShokuninRuntimeHostedService(
     ActivityStartupRecovery activityStartupRecovery,
     DeadlineStartupRecovery deadlineStartupRecovery,
     DeferredCommandDrainer deferredCommandDrainer,
+    ParentNotificationCoordinator parentNotificationCoordinator,
     ActivitySweep activitySweep,
     IServiceScopeFactory scopeFactory,
     ShokuninDefinitionLoader workflowLoader,
@@ -79,6 +80,10 @@ internal sealed class ShokuninRuntimeHostedService(
         // settled; commands for entities whose activity is still running remain deferred until it
         // finishes.
         await deferredCommandDrainer.RecoverDeferredCommands(cancellationToken);
+
+        // Reconcile parent entities against live child rollups in case a child committed just
+        // before the previous host stopped and its upward child.changed notification was lost.
+        await parentNotificationCoordinator.ReconcileParentsAsync(cancellationToken);
 
         // Start returns a Task that only completes on cancellation, so it is deliberately not awaited.
         _ = activitySweep.Start(options.SweepInterval, _sweepCancellation.Token);

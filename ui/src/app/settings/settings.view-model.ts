@@ -16,6 +16,7 @@ export class SettingsViewModel {
 
   readonly backendLabel = computed(() => this.studio.backend().label);
   readonly backendKind = computed(() => this.studio.backend().mode);
+  readonly hasDemoBackend = computed(() => this.studio.hasDemoBackend());
   readonly discoveryStepCount = computed(() => this.studio.discoverySteps().length);
   readonly discoveryWorkflowCount = computed(() => this.studio.discoveryWorkflows().length);
 

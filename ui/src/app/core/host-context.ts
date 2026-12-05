@@ -7,7 +7,7 @@ import {
 } from '@angular/core';
 import { createShokuninClient } from '@satish-krishna/shokunin-client';
 import { type ShokuninScope } from './models';
-import { DemoStudioBackend, HttpStudioBackend, type StudioBackend } from './studio-backend';
+import { HttpStudioBackend, type StudioBackend } from './studio-backend';
 
 export type StudioNavItemId = 'entities' | 'runs' | 'statecharts' | 'workflows' | 'settings';
 
@@ -99,8 +99,10 @@ export interface ShokuninHostCallbacks {
 export interface ShokuninHostContext {
   /** 'standalone' renders the full sidebar + topbar shell; 'embedded' yields outer chrome to Dojo. */
   mode: Signal<'standalone' | 'embedded'>;
-  /** Active Shokunin backend (HttpStudioBackend over @satish-krishna/shokunin-client or DemoStudioBackend). */
+  /** Active Shokunin backend (HttpStudioBackend over @satish-krishna/shokunin-client or opt-in demo backend). */
   backend: Signal<StudioBackend>;
+  /** Optional factory for an in-memory demo backend (omitted in bare-bones library builds). */
+  demoBackendFactory?: (() => StudioBackend) | null;
   /** Route prefix owned by the host ('' in standalone, '/shokunin' in Dojo). */
   basePath: string;
   /** Effective token scopes for capability gating. */
@@ -120,14 +122,18 @@ export const ALL_SHOKUNIN_SCOPES: ReadonlySet<ShokuninScope> = new Set<ShokuninS
   'commands:read',
 ]);
 
-function createDefaultBackend(): StudioBackend {
+function createDefaultBackend(demoBackendFactory?: (() => StudioBackend) | null): StudioBackend {
   const runtime = readStudioRuntimeConfig();
   if (runtime && typeof runtime.apiBaseUrl === 'string') {
     const cleanUrl = runtime.apiBaseUrl.trim().replace(/\/+$/, '');
     const client = createShokuninClient({ baseUrl: cleanUrl });
     return new HttpStudioBackend(client, runtime.hostLabel || cleanUrl || 'Shokunin Host');
   }
-  return new DemoStudioBackend();
+  if (demoBackendFactory) {
+    return demoBackendFactory();
+  }
+  const client = createShokuninClient({ baseUrl: '' });
+  return new HttpStudioBackend(client, runtime?.hostLabel || 'Shokunin Host');
 }
 
 export const SHOKUNIN_HOST_CONTEXT = new InjectionToken<ShokuninHostContext>('SHOKUNIN_HOST_CONTEXT', {
@@ -137,6 +143,7 @@ export const SHOKUNIN_HOST_CONTEXT = new InjectionToken<ShokuninHostContext>('SH
     return {
       mode: signal<'standalone' | 'embedded'>(runtime?.mode ?? 'standalone'),
       backend: signal<StudioBackend>(createDefaultBackend()),
+      demoBackendFactory: null,
       basePath: runtime?.basePath ?? '',
       scopes: signal<ReadonlySet<ShokuninScope>>(ALL_SHOKUNIN_SCOPES),
       navigation: signal<readonly StudioNavGroup[]>(runtime?.navigation ?? DEFAULT_STUDIO_NAVIGATION),
@@ -147,6 +154,7 @@ export const SHOKUNIN_HOST_CONTEXT = new InjectionToken<ShokuninHostContext>('SH
 export interface ShokuninStudioConfig {
   mode?: 'standalone' | 'embedded' | Signal<'standalone' | 'embedded'>;
   backend?: StudioBackend | Signal<StudioBackend>;
+  demoBackendFactory?: (() => StudioBackend) | null;
   basePath?: string;
   scopes?: ReadonlySet<ShokuninScope> | Signal<ReadonlySet<ShokuninScope>>;
   navigation?: readonly StudioNavGroup[] | Signal<readonly StudioNavGroup[]>;
@@ -162,9 +170,11 @@ function asSignal<T>(value: T | Signal<T>): Signal<T> {
  */
 export function provideShokuninStudio(config: ShokuninStudioConfig = {}): EnvironmentProviders {
   const runtime = readStudioRuntimeConfig();
+  const demoFactory = config.demoBackendFactory ?? null;
   const ctx: ShokuninHostContext = {
     mode: asSignal(config.mode ?? runtime?.mode ?? 'standalone'),
-    backend: asSignal(config.backend ?? createDefaultBackend()),
+    backend: asSignal(config.backend ?? createDefaultBackend(demoFactory)),
+    demoBackendFactory: demoFactory,
     basePath: config.basePath ?? runtime?.basePath ?? '',
     scopes: asSignal(config.scopes ?? ALL_SHOKUNIN_SCOPES),
     navigation: asSignal(config.navigation ?? runtime?.navigation ?? DEFAULT_STUDIO_NAVIGATION),

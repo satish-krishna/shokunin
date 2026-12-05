@@ -21,11 +21,15 @@ export interface DefinitionOption {
 const project = (v: CreateEntityModel): CreateEntityModel => ({
   id: v.id,
   definitionId: v.definitionId,
+  parentId: v.parentId,
   dataJson: v.dataJson,
 });
 
 const sameValue = (a: CreateEntityModel, b: CreateEntityModel) =>
-  a.id === b.id && a.definitionId === b.definitionId && a.dataJson === b.dataJson;
+  a.id === b.id
+  && a.definitionId === b.definitionId
+  && a.parentId === b.parentId
+  && a.dataJson === b.dataJson;
 
 @Component({
   selector: 'app-create-entity-form',
@@ -43,10 +47,12 @@ const sameValue = (a: CreateEntityModel, b: CreateEntityModel) =>
 })
 export class CreateEntityForm {
   readonly definitions = input<readonly DefinitionOption[]>([]);
+  readonly parents = input<readonly DefinitionOption[]>([]);
   readonly initialValue = input<CreateEntityModel>({
     id: '',
     definitionId: '',
-    dataJson: '{\n  "title": "New item",\n  "riskTier": "medium",\n  "approvals": 1\n}',
+    parentId: '',
+    dataJson: '{\n  "title": "New item"\n}',
   });
   readonly createEntity = output<CreateEntityModel>();
   readonly cancel = output<void>();
@@ -69,4 +75,6 @@ export class CreateEntityForm {
   protected readonly meta = meta;
   protected readonly defToString = (value: string) =>
     this.definitions().find((d) => d.id === value)?.label ?? value;
+  protected readonly parentToString = (value: string) =>
+    this.parents().find((p) => p.id === value)?.label ?? (value || 'None (root entity)');
 }

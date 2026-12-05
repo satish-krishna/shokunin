@@ -173,6 +173,7 @@ public sealed class EfEntityStore(StatechartDbContext db, IUniqueViolationClassi
     private static EntityInstance ToInstance(EntityRow r) => new()
     {
         Id = r.Id,
+        ParentId = r.ParentId,
         EntityType = r.EntityType,
         DefinitionId = r.DefinitionId,
         DefinitionVersion = r.DefinitionVersion,
@@ -187,6 +188,7 @@ public sealed class EfEntityStore(StatechartDbContext db, IUniqueViolationClassi
     private static EntityRow ToRow(EntityInstance e) => new()
     {
         Id = e.Id,
+        ParentId = e.ParentId,
         EntityType = e.EntityType,
         DefinitionId = e.DefinitionId,
         DefinitionVersion = e.DefinitionVersion,

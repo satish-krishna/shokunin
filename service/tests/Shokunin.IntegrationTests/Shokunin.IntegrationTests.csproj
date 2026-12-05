@@ -46,5 +46,8 @@
     <None Include="..\..\..\tools\keycloak\shokunin-realm.json" Link="keycloak\shokunin-realm.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
+    <None Include="..\..\..\examples\hierarchy\*.statechart.json" Link="examples\hierarchy\%(Filename)%(Extension)">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
   </ItemGroup>
 </Project>

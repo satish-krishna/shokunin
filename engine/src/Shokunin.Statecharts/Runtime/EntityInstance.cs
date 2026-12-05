@@ -48,6 +48,10 @@ public sealed class EntityInstance
     /// makes that omission a compile error in ToInstance.</summary>
     public required DateTime CreatedUtc { get; init; }
 
+    /// <summary>Optional parent entity id forming a tree hierarchy. Set once at creation and never
+    /// rewritten so a transition cannot create cycles or silently reparent an entity.</summary>
+    public string? ParentId { get; init; }
+
     public required string State { get; set; }
     public EntityStatus Status { get; set; }
     public JsonObject Data { get; set; } = new();

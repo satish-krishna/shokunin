@@ -19,6 +19,12 @@ namespace Shokunin.Persistence.FileSystem;
 /// </remarks>
 public sealed class FileSystemEntityStore : IEntityStore
 {
+    private readonly object _indexLock = new();
+    private readonly Dictionary<string, EntityIndexEntry> _indexById = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, HashSet<string>> _childrenByParent = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _rootIds = new(StringComparer.Ordinal);
+    private bool _indexLoaded;
+
     public FileSystemEntityStore(string rootDirectory)
     {
         RootDirectory = FileSystemPathGuard.NormalizeRoot(rootDirectory);
@@ -49,13 +55,15 @@ public sealed class FileSystemEntityStore : IEntityStore
                 throw new ConcurrencyException($"Entity '{entity.Id}' already exists.");
             }
 
+            var record = EntityFileRecord.From(entity, entity.Seq);
             var envelope = new EntityFileEnvelope
             {
-                Entity = EntityFileRecord.From(entity, entity.Seq),
+                Entity = record,
                 Log = existing?.Log ?? [],
             };
 
             WriteEnvelope(path, envelope);
+            UpsertIndexEntry(record);
         }
     }
 
@@ -104,6 +112,115 @@ public sealed class FileSystemEntityStore : IEntityStore
     }
 
     /// <summary>
+    /// Invalidates the in-memory parent/children index so the next indexed read rebuilds it from
+    /// disk. Useful when external tools (such as Git checkout/pull) modify files beneath
+    /// <see cref="RootDirectory"/> while the process is running.
+    /// </summary>
+    public void RefreshIndex()
+    {
+        lock (_indexLock)
+        {
+            _indexById.Clear();
+            _childrenByParent.Clear();
+            _rootIds.Clear();
+            _indexLoaded = false;
+        }
+    }
+
+    /// <summary>
+    /// Computes a live <see cref="ChildSummary"/> for <paramref name="parentId"/> directly from
+    /// the in-memory secondary index with zero disk I/O after initial index load.
+    /// </summary>
+    internal ChildSummary SummarizeChildren(string parentId)
+    {
+        EnsureIndexLoaded();
+
+        lock (_indexLock)
+        {
+            if (!_childrenByParent.TryGetValue(parentId, out var childIds) || childIds.Count == 0)
+            {
+                return ChildSummary.Empty;
+            }
+
+            var counts = new Dictionary<(string EntityType, string State, EntityStatus Status), int>();
+            foreach (var childId in childIds)
+            {
+                if (!_indexById.TryGetValue(childId, out var entry))
+                {
+                    continue;
+                }
+
+                var key = (entry.EntityType, entry.State, entry.Status);
+                counts[key] = counts.GetValueOrDefault(key) + 1;
+            }
+
+            return ChildSummary.FromBuckets(counts.Select(kvp =>
+                new ChildSummaryBucket(kvp.Key.EntityType, kvp.Key.State, kvp.Key.Status, kvp.Value)));
+        }
+    }
+
+    /// <summary>
+    /// Returns all distinct parent entity ids currently indexed in memory, with zero disk I/O after
+    /// initial index load.
+    /// </summary>
+    internal IReadOnlyList<string> ListParentIds()
+    {
+        EnsureIndexLoaded();
+
+        lock (_indexLock)
+        {
+            return _childrenByParent
+                .Where(kvp => kvp.Value.Count > 0)
+                .Select(kvp => kvp.Key)
+                .ToList();
+        }
+    }
+
+    /// <summary>
+    /// Reads only the files belonging to direct children of <paramref name="parentId"/> using the
+    /// in-memory parent index, avoiding a full directory scan.
+    /// </summary>
+    internal IReadOnlyList<EntityInstance> SnapshotForParent(string parentId)
+    {
+        EnsureIndexLoaded();
+
+        string[] childIds;
+        lock (_indexLock)
+        {
+            if (!_childrenByParent.TryGetValue(parentId, out var set) || set.Count == 0)
+            {
+                return [];
+            }
+
+            childIds = set.ToArray();
+        }
+
+        return LoadMany(childIds);
+    }
+
+    /// <summary>
+    /// Reads only the files belonging to root entities (<c>ParentId == null</c>) using the
+    /// in-memory index, avoiding loading child entity files.
+    /// </summary>
+    internal IReadOnlyList<EntityInstance> SnapshotRoots()
+    {
+        EnsureIndexLoaded();
+
+        string[] rootIds;
+        lock (_indexLock)
+        {
+            if (_rootIds.Count == 0)
+            {
+                return [];
+            }
+
+            rootIds = _rootIds.ToArray();
+        }
+
+        return LoadMany(rootIds);
+    }
+
+    /// <summary>
     /// Reads a point-in-time snapshot of every persisted entity in <see cref="RootDirectory"/> for
     /// <see cref="FileSystemEntityQuery"/>. Ignores hidden temp files and log-only envelopes.
     /// </summary>
@@ -136,6 +253,107 @@ public sealed class FileSystemEntityStore : IEntityStore
         return items;
     }
 
+    private IReadOnlyList<EntityInstance> LoadMany(string[] ids)
+    {
+        var items = new List<EntityInstance>(ids.Length);
+        foreach (var id in ids)
+        {
+            var loaded = Load(id);
+            if (loaded is not null)
+            {
+                items.Add(loaded);
+            }
+        }
+
+        return items;
+    }
+
+    private void EnsureIndexLoaded()
+    {
+        lock (_indexLock)
+        {
+            if (_indexLoaded)
+            {
+                return;
+            }
+        }
+
+        var scanned = new List<EntityIndexEntry>();
+        if (Directory.Exists(RootDirectory))
+        {
+            foreach (var file in Directory.EnumerateFiles(RootDirectory, "*.json", SearchOption.TopDirectoryOnly))
+            {
+                var name = Path.GetFileName(file);
+                if (name.StartsWith('.'))
+                {
+                    continue;
+                }
+
+                lock (FileSystemPathGuard.GetPathLock(file))
+                {
+                    var envelope = ReadEnvelopeOrNull(file);
+                    if (envelope?.Entity is { } e)
+                    {
+                        scanned.Add(new EntityIndexEntry(e.Id, e.ParentId, e.EntityType, e.State, e.Status, e.Seq));
+                    }
+                }
+            }
+        }
+
+        lock (_indexLock)
+        {
+            if (_indexLoaded)
+            {
+                return;
+            }
+
+            foreach (var entry in scanned)
+            {
+                AddOrUpdateIndexLocked(entry);
+            }
+
+            _indexLoaded = true;
+        }
+    }
+
+    private void UpsertIndexEntry(EntityFileRecord record)
+    {
+        lock (_indexLock)
+        {
+            AddOrUpdateIndexLocked(new EntityIndexEntry(
+                record.Id,
+                record.ParentId,
+                record.EntityType,
+                record.State,
+                record.Status,
+                record.Seq));
+        }
+    }
+
+    private void AddOrUpdateIndexLocked(EntityIndexEntry entry)
+    {
+        if (_indexById.TryGetValue(entry.Id, out var existing) && existing.Seq > entry.Seq)
+        {
+            return;
+        }
+
+        _indexById[entry.Id] = entry;
+        if (entry.ParentId is null)
+        {
+            _rootIds.Add(entry.Id);
+        }
+        else
+        {
+            if (!_childrenByParent.TryGetValue(entry.ParentId, out var set))
+            {
+                set = new HashSet<string>(StringComparer.Ordinal);
+                _childrenByParent[entry.ParentId] = set;
+            }
+
+            set.Add(entry.Id);
+        }
+    }
+
     private void SaveCore(EntityInstance entity, TransitionRecord? record)
     {
         var path = FileSystemPathGuard.ResolveEntityFile(RootDirectory, entity.Id);
@@ -154,8 +372,8 @@ public sealed class FileSystemEntityStore : IEntityStore
                     $"Stale write to '{entity.Id}': expected seq {envelope.Entity.Seq}, got {entity.Seq}.");
             }
 
-            // Preserve creation-time immutable fields (DefinitionId, DefinitionVersion, CreatedUtc)
-            // and advance Seq on the persisted copy without mutating the caller's entity.
+            // Preserve creation-time immutable fields (DefinitionId, DefinitionVersion, CreatedUtc,
+            // ParentId) and advance Seq on the persisted copy without mutating the caller's entity.
             var updated = new EntityFileRecord
             {
                 Id = envelope.Entity.Id,
@@ -163,6 +381,7 @@ public sealed class FileSystemEntityStore : IEntityStore
                 DefinitionId = envelope.Entity.DefinitionId,
                 DefinitionVersion = envelope.Entity.DefinitionVersion,
                 CreatedUtc = envelope.Entity.CreatedUtc,
+                ParentId = envelope.Entity.ParentId,
                 State = entity.State,
                 Status = entity.Status,
                 Data = entity.Data.DeepClone().AsObject(),
@@ -177,8 +396,17 @@ public sealed class FileSystemEntityStore : IEntityStore
             }
 
             WriteEnvelope(path, envelope);
+            UpsertIndexEntry(updated);
         }
     }
+
+    private readonly record struct EntityIndexEntry(
+        string Id,
+        string? ParentId,
+        string EntityType,
+        string State,
+        EntityStatus Status,
+        long Seq);
 
     private static EntityFileEnvelope? ReadEnvelopeOrNull(string path)
     {

@@ -19,7 +19,9 @@ public sealed class InMemoryEntityQuery(InMemoryEntityStore store) : IEntityQuer
         var filtered = store.Snapshot().Where(e =>
             (q.EntityType is null || e.EntityType == q.EntityType) &&
             (q.State is null || e.State == q.State) &&
-            (q.Status is null || e.Status == q.Status));
+            (q.Status is null || e.Status == q.Status) &&
+            (q.ParentId is null || e.ParentId == q.ParentId) &&
+            (!q.RootOnly || e.ParentId is null));
 
         var ordered = Order(filtered, q).ToList();
 
@@ -34,6 +36,31 @@ public sealed class InMemoryEntityQuery(InMemoryEntityStore store) : IEntityQuer
             : null;
 
         return Task.FromResult(new EntityPage(items, next));
+    }
+
+    public Task<ChildSummary> SummarizeChildren(string parentId, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+
+        var buckets = store.Snapshot()
+            .Where(e => e.ParentId == parentId)
+            .GroupBy(e => (e.EntityType, e.State, e.Status))
+            .Select(g => new ChildSummaryBucket(g.Key.EntityType, g.Key.State, g.Key.Status, g.Count()));
+
+        return Task.FromResult(ChildSummary.FromBuckets(buckets));
+    }
+
+    public Task<IReadOnlyList<string>> ListParentIds(CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+
+        IReadOnlyList<string> parents = store.Snapshot()
+            .Where(e => e.ParentId is not null)
+            .Select(e => e.ParentId!)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+
+        return Task.FromResult(parents);
     }
 
     private static IEnumerable<EntityInstance> Order(IEnumerable<EntityInstance> source, EntityQuery q) =>

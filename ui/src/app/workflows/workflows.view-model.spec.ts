@@ -1,5 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
+import { DemoStudioBackend } from '../../demo/demo-studio-backend';
+import { provideShokuninStudio } from '../core/host-context';
 import { WorkflowsViewModel } from './workflows.view-model';
 
 describe('WorkflowsViewModel', () => {
@@ -7,7 +9,11 @@ describe('WorkflowsViewModel', () => {
 
   beforeEach(async () => {
     TestBed.configureTestingModule({
-      providers: [provideRouter([]), WorkflowsViewModel],
+      providers: [
+        provideRouter([]),
+        provideShokuninStudio({ backend: new DemoStudioBackend(), demoBackendFactory: () => new DemoStudioBackend() }),
+        WorkflowsViewModel,
+      ],
     });
     vm = TestBed.inject(WorkflowsViewModel);
     await vm.loadCatalog();

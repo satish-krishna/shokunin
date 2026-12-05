@@ -47,6 +47,7 @@
             </hlm-dialog-header>
             <app-create-entity-form
               [definitions]="vm.definitionOptions()"
+              [parents]="vm.parentOptions()"
               [initialValue]="vm.createSeed()"
               (createEntity)="vm.createEntity($event); createEntityDialog.close()"
               (cancel)="createEntityDialog.close()"
@@ -71,7 +72,7 @@
             class="entities__list-item"
             (click)="vm.selectEntity(ent.id)"
           >
-            <span>{{ ent.id }} · {{ ent.state }}</span>
+            <span class="entities__list-label">{{ ent.parentId ? '↳ ' : '' }}{{ ent.id }} · {{ ent.state }}</span>
             <span
               hlmBadge
               [variant]="ent.status === 'Completed' ? 'success' : ent.status === 'Failed' ? 'destructive' : ent.status === 'WaitingOnHuman' ? 'warning' : 'default'"
@@ -100,6 +101,11 @@
               </span>
               <span hlmBadge variant="outline">seq {{ ent.seq }}</span>
               <span hlmMuted>Pinned {{ ent.definitionId }}&#64;v{{ ent.definitionVersion }} · state {{ ent.state }}</span>
+              @if (ent.parentId; as parentId) {
+                <button hlmBtn size="sm" variant="outline" (click)="vm.selectEntity(parentId)">
+                  Parent: {{ parentId }}
+                </button>
+              }
             </div>
             @if (vm.activeRun(); as run) {
               <button hlmBtn size="sm" variant="secondary" (click)="vm.openActiveRun()">
@@ -109,6 +115,23 @@
             }
           </div>
         </hlm-card>
+
+        @if (vm.selectedChildSummary(); as summary) {
+          @if (summary.total > 0) {
+            <hlm-card>
+              <hlm-card-header>
+                <h2 hlmCardTitle>Direct Children ({{ summary.total }} total · {{ summary.active }} active)</h2>
+              </hlm-card-header>
+              <div hlmCardContent class="entities__children">
+                @for (child of vm.selectedChildren(); track child.id) {
+                  <button hlmBtn size="sm" variant="outline" (click)="vm.selectEntity(child.id)">
+                    {{ child.id }} · {{ child.state }} ({{ child.status }})
+                  </button>
+                }
+              </div>
+            </hlm-card>
+          }
+        }
 
         @if (vm.pinnedStatechart(); as sc) {
           <hlm-card>

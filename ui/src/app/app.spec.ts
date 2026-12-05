@@ -2,8 +2,8 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { provideIcons } from '@ng-icons/core';
 import { App } from './app';
-import { SHOKUNIN_STUDIO_ICONS } from './app.config';
 import { provideShokuninStudio } from './core/host-context';
+import { SHOKUNIN_STUDIO_ICONS } from './core/studio-icons';
 
 describe('App', () => {
   beforeEach(async () => {

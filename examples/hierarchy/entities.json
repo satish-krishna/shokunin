@@ -1,0 +1,50 @@
+[
+  {
+    "id": "app-core",
+    "definitionId": "application",
+    "data": {
+      "name": "Core Platform"
+    }
+  },
+  {
+    "id": "mod-auth",
+    "definitionId": "module",
+    "parentId": "app-core",
+    "data": {
+      "name": "Authentication"
+    }
+  },
+  {
+    "id": "mod-billing",
+    "definitionId": "module",
+    "parentId": "app-core",
+    "data": {
+      "name": "Billing"
+    }
+  },
+  {
+    "id": "feat-sso",
+    "definitionId": "feature",
+    "parentId": "mod-auth",
+    "data": {
+      "title": "SSO Login"
+    }
+  },
+  {
+    "id": "bug-token-leak",
+    "definitionId": "bug",
+    "parentId": "mod-auth",
+    "data": {
+      "title": "Refresh token leak on logout",
+      "severity": "high"
+    }
+  },
+  {
+    "id": "feat-invoices",
+    "definitionId": "feature",
+    "parentId": "mod-billing",
+    "data": {
+      "title": "PDF Invoice Export"
+    }
+  }
+]

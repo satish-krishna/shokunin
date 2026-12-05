@@ -26,9 +26,11 @@
 
     <hlm-field orientation="horizontal">
       <button hlmBtn type="submit">Connect Live Host</button>
-      <button hlmBtn type="button" variant="outline" (click)="useDemo.emit()">
-        Use Interactive Demo Store
-      </button>
+      @if (demoAvailable()) {
+        <button hlmBtn type="button" variant="outline" (click)="useDemo.emit()">
+          Use Interactive Demo Store
+        </button>
+      }
     </hlm-field>
   </hlm-field-group>
 </form>

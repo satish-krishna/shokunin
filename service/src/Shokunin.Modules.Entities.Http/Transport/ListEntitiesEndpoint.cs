@@ -57,7 +57,8 @@ internal sealed class ListEntitiesEndpoint(EntityLister lister)
             after = new EntityKey(createdUtc, parts[1]);
         }
 
-        var query = lister.BuildQuery(req.Type, req.State, req.Status, req.Sort, req.Order, after, req.Limit);
+        var query = lister.BuildQuery(
+            req.Type, req.State, req.Status, req.Sort, req.Order, after, req.Limit, req.ParentId, req.RootOnly);
         if (!query.IsSuccess)
         {
             await SendResultAsync(Result<ListEntitiesResponse>.Failure(query.Error!), r => r, ct);
@@ -98,12 +99,28 @@ internal sealed class ListEntitiesEndpoint(EntityLister lister)
     /// Identifies the filter set, sort field and direction a cursor was minted under. LIMIT and
     /// FIELDS are deliberately excluded: changing page size or projection mid-walk does not move
     /// the cursor's position in the order, whereas changing any filter (including JMESPath
-    /// <c>filter</c>) or sort does. When <c>filter</c> is absent the fingerprint format matches
-    /// the pre-existing five-segment shape so existing cursors remain valid.
+    /// <c>filter</c>, <c>parentId</c>, or <c>rootOnly</c>) or sort does. When optional filters are
+    /// absent the fingerprint format matches the pre-existing five-segment shape so existing cursors
+    /// remain valid.
     /// </summary>
     private static string Fingerprint(ListEntitiesRequest r)
     {
-        var baseFp = string.Join('|', r.Type ?? "", r.State ?? "", r.Status ?? "", r.Sort ?? "", r.Order ?? "");
-        return string.IsNullOrWhiteSpace(r.Filter) ? baseFp : $"{baseFp}|{r.Filter.Trim()}";
+        var fp = string.Join('|', r.Type ?? "", r.State ?? "", r.Status ?? "", r.Sort ?? "", r.Order ?? "");
+        if (!string.IsNullOrWhiteSpace(r.Filter))
+        {
+            fp = $"{fp}|{r.Filter.Trim()}";
+        }
+
+        if (!string.IsNullOrWhiteSpace(r.ParentId))
+        {
+            fp = $"{fp}|p:{r.ParentId}";
+        }
+
+        if (r.RootOnly == true)
+        {
+            fp = $"{fp}|root:1";
+        }
+
+        return fp;
     }
 }

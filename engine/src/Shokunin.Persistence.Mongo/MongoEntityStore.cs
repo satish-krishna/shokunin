@@ -65,7 +65,8 @@ public sealed class MongoEntityStore : IEntityStore
     {
         var expectedSeq = entity.Seq;
         var filter = SeqFence(entity.Id, expectedSeq);
-        var replacement = ToDocument(entity, expectedSeq + 1);
+        var storedParentId = LoadParentIdOrDefault(entity.Id, entity.ParentId);
+        var replacement = ToDocument(entity, expectedSeq + 1, storedParentId);
 
         var result = _entities.ReplaceOne(filter, replacement);
 
@@ -93,7 +94,8 @@ public sealed class MongoEntityStore : IEntityStore
     {
         var expectedSeq = entity.Seq;
         var filter = SeqFence(entity.Id, expectedSeq);
-        var replacement = ToDocument(entity, expectedSeq + 1);
+        var storedParentId = LoadParentIdOrDefault(entity.Id, entity.ParentId);
+        var replacement = ToDocument(entity, expectedSeq + 1, storedParentId);
 
         using var session = _entities.Database.Client.StartSession();
         session.StartTransaction();
@@ -134,14 +136,21 @@ public sealed class MongoEntityStore : IEntityStore
             Builders<EntityDocument>.Filter.Eq(e => e.EntityId, id),
             Builders<EntityDocument>.Filter.Eq(e => e.Seq, expectedSeq));
 
-    // Save/SaveWithLog both build their write via ToDocument(entity, seq) fed into a full-document
-    // ReplaceOne, never an explicit Builders<EntityDocument>.Update field set. Because ToDocument
-    // reads DefinitionId/DefinitionVersion off the loaded entity being replaced, the pin travels with
-    // every replace as-is -- there is no separate field-level update path that could omit or overwrite
-    // it, so no additional guard is needed here beyond Create's own initial write (ADR-0031, slice 2).
-    private static EntityDocument ToDocument(EntityInstance e, long seq) => new()
+    private string? LoadParentIdOrDefault(string id, string? fallback)
+    {
+        var existing = _entities
+            .Find(Builders<EntityDocument>.Filter.Eq(e => e.EntityId, id))
+            .Project(e => new { e.ParentId })
+            .FirstOrDefault();
+        return existing is null ? fallback : existing.ParentId;
+    }
+
+    private static EntityDocument ToDocument(EntityInstance e, long seq) => ToDocument(e, seq, e.ParentId);
+
+    private static EntityDocument ToDocument(EntityInstance e, long seq, string? parentId) => new()
     {
         EntityId = e.Id,
+        ParentId = parentId,
         EntityType = e.EntityType,
         DefinitionId = e.DefinitionId,
         DefinitionVersion = e.DefinitionVersion,
@@ -156,6 +165,7 @@ public sealed class MongoEntityStore : IEntityStore
     private static EntityInstance ToInstance(EntityDocument d) => new()
     {
         Id = d.EntityId,
+        ParentId = d.ParentId,
         EntityType = d.EntityType,
         DefinitionId = d.DefinitionId,
         DefinitionVersion = d.DefinitionVersion,

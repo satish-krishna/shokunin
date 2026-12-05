@@ -1,0 +1,26 @@
+[
+  {
+    "entityId": "feat-sso",
+    "commandId": "seed-feat-sso-build-start",
+    "event": "build.start",
+    "payload": {}
+  },
+  {
+    "entityId": "feat-invoices",
+    "commandId": "seed-feat-invoices-build-start",
+    "event": "build.start",
+    "payload": {}
+  },
+  {
+    "entityId": "feat-invoices",
+    "commandId": "seed-feat-invoices-build-passed",
+    "event": "build.passed",
+    "payload": {}
+  },
+  {
+    "entityId": "feat-invoices",
+    "commandId": "seed-feat-invoices-complete",
+    "event": "feature.complete",
+    "payload": {}
+  }
+]

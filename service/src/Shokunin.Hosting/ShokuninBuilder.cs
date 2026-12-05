@@ -202,6 +202,8 @@ public class ShokuninBuilder : IShokuninBuilder
         services.AddSingleton<ActivityStartupRecovery>();
         services.AddSingleton<DeadlineStartupRecovery>();
         services.AddSingleton<ActivitySweep>();
+        services.AddSingleton<ParentNotificationCoordinator>();
+        services.AddSingleton<IEntityTransitionObserver>(sp => sp.GetRequiredService<ParentNotificationCoordinator>());
     }
 
     private sealed class ScopedTextResolver(IServiceScopeFactory scopeFactory) : IDefinitionTextResolver

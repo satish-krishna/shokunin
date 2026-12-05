@@ -31,6 +31,23 @@
     </hlm-field>
 
     <hlm-field>
+      <label hlmFieldLabel for="ent-parent-id">{{ meta['parentId'].label }}</label>
+      <hlm-select [formField]="entityForm.parentId" [itemToString]="parentToString">
+        <hlm-select-trigger buttonId="ent-parent-id" width="full">
+          <hlm-select-value placeholder="None (root entity)" />
+        </hlm-select-trigger>
+        <hlm-select-content *hlmSelectPortal>
+          @for (opt of parents(); track opt.id) {
+            <hlm-select-item [value]="opt.id">{{ opt.label }}</hlm-select-item>
+          }
+        </hlm-select-content>
+      </hlm-select>
+      @for (error of entityForm.parentId().errors(); track error) {
+        <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
+      }
+    </hlm-field>
+
+    <hlm-field>
       <label hlmFieldLabel for="ent-data-json">{{ meta['dataJson'].label }}</label>
       <textarea
         hlmTextarea

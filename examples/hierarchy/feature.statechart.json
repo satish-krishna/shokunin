@@ -1,0 +1,44 @@
+{
+  "entityType": "feature",
+  "version": 1,
+  "metadata": {
+    "displayName": "Feature",
+    "description": "Tracks a feature under a module from backlog through build, verification, and completion.",
+    "category": "Hierarchy Example",
+    "tags": ["example", "hierarchy", "child"]
+  },
+  "dataSchema": {
+    "type": "object",
+    "properties": {
+      "title": { "type": "string" }
+    }
+  },
+  "initial": "backlog",
+  "states": {
+    "backlog": {
+      "on": {
+        "build.start": [{ "to": "building" }]
+      }
+    },
+    "building": {
+      "on": {
+        "build.passed": [{ "to": "verified" }],
+        "build.failed": [{ "to": "blocked" }]
+      }
+    },
+    "blocked": {
+      "on": {
+        "build.retry": [{ "to": "building" }]
+      }
+    },
+    "verified": {
+      "on": {
+        "feature.complete": [{ "to": "done" }],
+        "build.failed": [{ "to": "blocked" }]
+      }
+    },
+    "done": {
+      "terminal": true
+    }
+  }
+}

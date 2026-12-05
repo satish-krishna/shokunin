@@ -147,10 +147,20 @@ var workflows = await scope.ServiceProvider.GetRequiredService<IWorkflowDiscover
 
 Workflow definitions published through `POST /v1/definitions` (or `DefinitionPublisher.Publish`) with `kind: "workflow"` must include a `metadata` block (`displayName`, `description`, `category`, and optional `tags`, `emittedEvents`, `inputSchema`, `outputSchema`). They are automatically registered in WorkflowCore's `IWorkflowRegistry` immediately upon publish, loaded on host startup before `IWorkflowHost.Start()` and `ActivityStartupRecovery`, and surfaced through both HTTP discovery (`/v1/discovery/steps`, `/v1/discovery/steps/{logicalName}`, `/v1/discovery/workflows`, `/v1/discovery/workflows/{id}`, `/v1/discovery/capabilities`) and headless DI (`IStepDiscovery`, `IWorkflowDiscovery`, `ICapabilitiesDiscovery`). Ensure every `stepType` referenced by those workflows implements `IStepMetadata` and is registered on the host via `shokunin.AddStep<TStep>(logicalName)`.
 
+## Parent/child entity hierarchies & seeding an example model
+
+Every Shokunin host (`AddShokunin` / `AddShokuninWeb`) starts completely **bare bones** with zero pre-loaded domain models, and automatically wires `ParentNotificationCoordinator` as an `IEntityTransitionObserver` plus startup parent reconciliation (`ReconcileParentsAsync`) inside `ShokuninRuntimeHostedService`. Entities created with an optional `parentId` automatically propagate coalesced `child.changed` events up to their parent across all persistence bundles (PostgreSQL, MongoDB, and FileSystem).
+
+See [`docs/entity-hierarchies.md`](entity-hierarchies.md) for authoring parent/child statecharts and `children.*` rollup guards, or seed the turnkey **Application → Module → Feature / Bug** example pack into any running host with:
+
+```bash
+./examples/hierarchy/setup.sh http://127.0.0.1:5055
+```
+
 ## TypeScript client (`@satish-krishna/shokunin-client`)
 
 See `clients/typescript/README.md` for installing `@satish-krishna/shokunin-client` from GitHub Packages npm and authenticating against either JWT/OIDC or `LocalToken` hosts with `createShokuninClient({ baseUrl, getAccessToken })`.
 
 ## Authoring & operations UI (`@satish-krishna/shokunin-studio` & `Shokunin.Studio.AspNetCore`)
 
-Install the optional `Shokunin.Studio.AspNetCore` NuGet package and call `shokunin.AddShokuninStudio("/studio")` to serve the embedded Studio SPA directly from your ASP.NET Core Shokunin host with automatic same-origin API wiring, or embed `@satish-krishna/shokunin-studio` as an Angular 22 route module inside Dojo. See `docs/studio-integration.md` for all backend topologies, navigation customization, and embedding patterns.
+Install the optional `Shokunin.Studio.AspNetCore` NuGet package and call `shokunin.AddShokuninStudio("/studio")` to serve the embedded Studio SPA directly from your ASP.NET Core Shokunin host with automatic same-origin API wiring (live-only, demo mode disabled), or embed the bare-bones `@satish-krishna/shokunin-studio` Angular 22 route module inside Dojo. See `docs/studio-integration.md` for all backend topologies, navigation customization, and embedding patterns.

@@ -25,7 +25,15 @@ public sealed class EntityLister(IEntityQuery entities)
     private static readonly JmesPathBinder JmesPath = new();
 
     public Result<EntityQuery> BuildQuery(
-        string? type, string? state, string? status, string? sort, string? order, EntityKey? after, int? limit)
+        string? type,
+        string? state,
+        string? status,
+        string? sort,
+        string? order,
+        EntityKey? after,
+        int? limit,
+        string? parentId = null,
+        bool? rootOnly = null)
     {
         EntityStatus? parsedStatus = null;
         if (!string.IsNullOrWhiteSpace(status))
@@ -58,6 +66,11 @@ public sealed class EntityLister(IEntityQuery entities)
         if (parsedLimit < 1 || parsedLimit > MaxLimit)
             return Error.Validation($"limit must be between 1 and {MaxLimit}.");
 
+        var normalizedParentId = string.IsNullOrWhiteSpace(parentId) ? null : parentId;
+        var parsedRootOnly = rootOnly ?? false;
+        if (normalizedParentId is not null && parsedRootOnly)
+            return Error.Validation("parentId and rootOnly=true cannot be combined.");
+
         return new EntityQuery(
             string.IsNullOrWhiteSpace(type) ? null : type,
             string.IsNullOrWhiteSpace(state) ? null : state,
@@ -65,7 +78,9 @@ public sealed class EntityLister(IEntityQuery entities)
             parsedSort,
             parsedOrder,
             after,
-            parsedLimit);
+            parsedLimit,
+            normalizedParentId,
+            parsedRootOnly);
     }
 
     /// <summary>Validates an optional JMESPath filter expression evaluated against each entity's <c>data</c>.</summary>

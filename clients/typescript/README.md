@@ -29,12 +29,29 @@ const shokunin = createShokuninClient({
   getAccessToken: () => myLaunchToken,
 });
 
+// Discovery & definitions
+const capabilities = await shokunin.getDiscoveryCapabilities();
+const steps = await shokunin.listDiscoverySteps({ includeSchemas: true });
 const definitions = await shokunin.listDefinitions({ type: "statechart" });
-const entity = await shokunin.createEntity({
-  id: "order-1",
-  definitionId: "order-flow",
-  data: { amount: 100 },
+
+// Create root and child entities
+await shokunin.createEntity({
+  id: "app-core",
+  definitionId: "application",
+  data: { name: "Core Platform" },
 });
+
+await shokunin.createEntity({
+  id: "mod-auth",
+  definitionId: "module",
+  parentId: "app-core",
+  data: { name: "Authentication" },
+});
+
+// Query hierarchy and live child rollups
+const roots = await shokunin.listEntities({ rootOnly: true });
+const children = await shokunin.listEntities({ parentId: "app-core" });
+const summary = await shokunin.getEntityChildrenSummary("app-core");
 ```
 
 Or configure the default global client if calling the low-level generated functions from `shokuninComponents.ts`:
@@ -52,3 +69,10 @@ configureShokuninClient({
 
 const entities = await shokuninModulesEntitiesTransportListEntitiesEndpoint({});
 ```
+
+## Client Methods
+
+- **Definitions**: `listDefinitions`, `getLatestDefinition`, `getDefinitionVersion`, `publishDefinition`, `deprecateDefinition`
+- **Entities & Hierarchy**: `listEntities` (supports `type`, `state`, `status`, `parentId`, `rootOnly`, `filter`, `sort`, `order`, `cursor`, `limit`), `getEntity`, `createEntity` (supports optional `parentId`), `getEntityTransitions`, `getEntityChildrenSummary`
+- **Commands & Workflows**: `submitCommand`, `getCommand`, `getInstanceStatus`
+- **Discovery**: `getDiscoveryCapabilities`, `listDiscoverySteps`, `getDiscoveryStep`, `listDiscoveryWorkflows`, `getDiscoveryWorkflow`

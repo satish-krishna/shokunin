@@ -180,4 +180,69 @@ public class InMemoryEntityQueryTests
         // minute-1 entity is strictly after it. A positional implementation returns b, c, a here.
         page.Items.Select(e => e.Id).Should().Equal("a");
     }
+
+    [Fact]
+    public async Task ParentId_RootOnly_SummarizeChildren_and_ListParentIds_work_in_memory()
+    {
+        var store = new InMemoryEntityStore();
+        var query = new InMemoryEntityQuery(store);
+
+        store.Create(new EntityInstance
+        {
+            Id = "root-1",
+            EntityType = "container",
+            DefinitionId = "d",
+            DefinitionVersion = 1,
+            State = "idle",
+            Status = EntityStatus.WaitingOnHuman,
+            Data = new JsonObject(),
+            Seq = 0,
+            CreatedUtc = Base.AddMinutes(1),
+        });
+        store.Create(new EntityInstance
+        {
+            Id = "child-1",
+            ParentId = "root-1",
+            EntityType = "alpha",
+            DefinitionId = "d",
+            DefinitionVersion = 1,
+            State = "building",
+            Status = EntityStatus.InProgress,
+            Data = new JsonObject(),
+            Seq = 0,
+            CreatedUtc = Base.AddMinutes(2),
+        });
+        store.Create(new EntityInstance
+        {
+            Id = "child-2",
+            ParentId = "root-1",
+            EntityType = "beta",
+            DefinitionId = "d",
+            DefinitionVersion = 1,
+            State = "done",
+            Status = EntityStatus.Completed,
+            Data = new JsonObject(),
+            Seq = 0,
+            CreatedUtc = Base.AddMinutes(3),
+        });
+
+        var roots = await query.Query(
+            new EntityQuery(null, null, null, EntitySort.Id, SortOrder.Asc, null, 50, RootOnly: true),
+            CancellationToken.None);
+        roots.Items.Select(e => e.Id).Should().Equal("root-1");
+
+        var children = await query.Query(
+            new EntityQuery(null, null, null, EntitySort.Id, SortOrder.Asc, null, 50, ParentId: "root-1"),
+            CancellationToken.None);
+        children.Items.Select(e => e.Id).Should().Equal("child-1", "child-2");
+
+        var summary = await query.SummarizeChildren("root-1", CancellationToken.None);
+        summary.Total.Should().Be(2);
+        summary.Active.Should().Be(1);
+        summary.ByType["alpha"].ByState["building"].Should().Be(1);
+        summary.ByType["beta"].ByStatus["completed"].Should().Be(1);
+
+        var parents = await query.ListParentIds(CancellationToken.None);
+        parents.Should().Equal("root-1");
+    }
 }

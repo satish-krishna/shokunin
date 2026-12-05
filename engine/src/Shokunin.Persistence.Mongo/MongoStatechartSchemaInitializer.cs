@@ -50,5 +50,17 @@ public sealed class MongoStatechartSchemaInitializer(IMongoDatabase database) : 
                 Builders<EntityDocument>.IndexKeys.Descending(e => e.CreatedUtc).Ascending(e => e.EntityId),
                 new CreateIndexOptions { Name = "ix_entities_created_at_entity_id" }),
             cancellationToken: ct);
+
+        // Compound index matching EF's ix_entities_parent_rollup: accelerates direct-child queries
+        // and covers SummarizeChildren's $match + $group aggregation without fetching entity payloads.
+        await database.GetCollection<EntityDocument>("entities").Indexes.CreateOneAsync(
+            new CreateIndexModel<EntityDocument>(
+                Builders<EntityDocument>.IndexKeys
+                    .Ascending(e => e.ParentId)
+                    .Ascending(e => e.EntityType)
+                    .Ascending(e => e.State)
+                    .Ascending(e => e.Status),
+                new CreateIndexOptions { Name = "ix_entities_parent_rollup" }),
+            cancellationToken: ct);
     }
 }

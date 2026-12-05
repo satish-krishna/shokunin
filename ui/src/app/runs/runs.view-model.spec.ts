@@ -1,5 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
+import { DemoStudioBackend } from '../../demo/demo-studio-backend';
+import { provideShokuninStudio } from '../core/host-context';
 import { StudioService } from '../core/studio.service';
 import { RunsViewModel } from './runs.view-model';
 
@@ -8,7 +10,11 @@ describe('RunsViewModel', () => {
 
   beforeEach(async () => {
     TestBed.configureTestingModule({
-      providers: [provideRouter([]), RunsViewModel],
+      providers: [
+        provideRouter([]),
+        provideShokuninStudio({ backend: new DemoStudioBackend(), demoBackendFactory: () => new DemoStudioBackend() }),
+        RunsViewModel,
+      ],
     });
     const studio = TestBed.inject(StudioService);
     await studio.refreshDiscovery();
