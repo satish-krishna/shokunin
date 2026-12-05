@@ -3,15 +3,14 @@ using Shokunin.Host;
 var builder = WebApplication.CreateBuilder(args);
 
 // Read eagerly, synchronously, before Build() -- this matches the contract WebApplicationFactory
-// tests rely on via environment variables. See SkeletonAppFactory.
-var connectionString = builder.Configuration["Workflows:ConnectionString"]
-    ?? throw new InvalidOperationException("Workflows:ConnectionString is not configured.");
+// tests rely on via environment variables. Defaults to `<UserProfile>/.shokunin` when unset.
+var storePath = HostComposition.ResolveFileSystemStorePath(builder.Configuration);
 
 // The deployable's ONE selected provider, chosen here in code (ADR-0021). There is deliberately no
-// Workflows:Provider key: moving this deployment to Mongo or FileSystem is a reviewed one-line edit,
+// Workflows:Provider key: moving this deployment to Postgres or Mongo is a reviewed one-line edit,
 // not a runtime toggle.
 var selection = new PersistenceSelection(
-    PersistenceProvider.Postgres, connectionString, builder.Configuration["Workflows:DatabaseName"]);
+    PersistenceProvider.FileSystem, storePath, builder.Configuration["Workflows:DatabaseName"]);
 
 HostComposition.ConfigureServices(builder, selection);
 

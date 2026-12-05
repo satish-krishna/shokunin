@@ -1,9 +1,10 @@
 #!/usr/bin/env bun
 // Builds and starts Shokunin.Host and the Angular Studio UI concurrently for local development.
 //
-// Requires a running Postgres + Keycloak for the default Development host config (`docker compose up -d`).
-// Runs the built host DLL directly rather than `dotnet run` so terminating this script also stops
-// the host cleanly without leaving a grandchild process holding the port or build output lock.
+// Uses FileSystem persistence under `<UserProfile>/.shokunin` by default (override via
+// `Workflows__ConnectionString`). Runs the built host DLL directly rather than `dotnet run` so
+// terminating this script also stops the host cleanly without leaving a grandchild process holding
+// the port or build output lock.
 
 import { spawn, type ChildProcess } from "node:child_process";
 import { resolve } from "node:path";

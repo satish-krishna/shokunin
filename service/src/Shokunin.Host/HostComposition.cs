@@ -1,6 +1,8 @@
 using System;
+using System.IO;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.Extensions.Configuration;
 using Shokunin.Auth.Jwt;
 using Shokunin.Auth.LocalToken;
 using Shokunin.Hosting;
@@ -36,6 +38,33 @@ public sealed record PersistenceSelection(
 /// </summary>
 public static class HostComposition
 {
+    public const string DefaultFileSystemStoreDirectoryName = ".shokunin";
+
+    /// <summary>
+    /// Resolves the root storage directory for the FileSystem persistence provider: uses
+    /// <c>Workflows:ConnectionString</c> when configured, otherwise defaults to
+    /// <c>&lt;UserProfile&gt;/.shokunin</c>.
+    /// </summary>
+    public static string ResolveFileSystemStorePath(IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+
+        var configured = configuration["Workflows:ConnectionString"];
+        if (!string.IsNullOrWhiteSpace(configured))
+        {
+            return configured;
+        }
+
+        var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (string.IsNullOrWhiteSpace(userProfile))
+        {
+            throw new InvalidOperationException(
+                "Workflows:ConnectionString is not configured and the user profile directory could not be resolved.");
+        }
+
+        return Path.Combine(userProfile, DefaultFileSystemStoreDirectoryName);
+    }
+
     public static void ConfigureServices(WebApplicationBuilder builder, PersistenceSelection selection)
     {
         builder.AddShokuninWeb(shokunin =>

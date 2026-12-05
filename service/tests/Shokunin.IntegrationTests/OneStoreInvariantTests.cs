@@ -1,9 +1,17 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
 using System.Threading.Tasks;
 using FluentAssertions;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Shokunin.Host;
 using Shokunin.Modules.Definitions.Domain;
-using Shokunin.Modules.Definitions.Persistence.Postgres;
-using Shokunin.Persistence.EntityFramework;
+using Shokunin.Modules.Definitions.Persistence.FileSystem;
+using Shokunin.Modules.Entities.Domain;
+using Shokunin.Modules.Entities.Persistence.FileSystem;
+using Shokunin.Persistence.FileSystem;
 using Shokunin.Statecharts.Runtime;
 using Xunit;
 
@@ -12,40 +20,84 @@ namespace Shokunin.IntegrationTests;
 /// <summary>
 /// The structural proof for ADR-0021's one-store invariant: <c>Program.cs</c> selects exactly ONE
 /// persistence provider explicitly, in code, and this test asserts that the deployed default is
-/// Postgres -- the running, composed host resolves both shared-store ports (<see cref="IEntityStore"/>
-/// and <see cref="IDefinitionStore"/>) to the EF/Postgres implementations.
-/// Both providers' assemblies are now referenced by <c>Shokunin.Host</c> so that
-/// <c>HostComposition</c> can compose either, so the structural argument that used to back this
-/// test -- that the Mongo implementations were unreachable because the deployable did not
-/// reference them -- is gone. What it still catches is someone reintroducing auto-discovered
+/// FileSystem -- the running, composed host resolves all shared-store ports (<see cref="IEntityStore"/>,
+/// <see cref="IDefinitionStore"/>, and <see cref="ICommandStore"/>) to the FileSystem implementations,
+/// defaulting to <c>&lt;UserProfile&gt;/.shokunin</c> when <c>Workflows:ConnectionString</c> is unset.
+/// All providers' assemblies are referenced by <c>Shokunin.Host</c> so that <c>HostComposition</c>
+/// can compose any of them; what this test still catches is someone reintroducing auto-discovered
 /// provider persistence (an <c>IModule</c> picked up by <c>ModuleDiscovery</c>), which would wire
-/// two backends into one process the moment both providers' assemblies sat in one
-/// <c>DependencyContext</c> -- exactly the bug explicit composition-root selection exists to
-/// prevent.
+/// multiple backends into one process.
 /// </summary>
 public class OneStoreInvariantTests
 {
     [Fact]
-    public async Task The_deployed_default_composes_the_EF_Postgres_stores()
+    public async Task The_deployed_default_composes_the_FileSystem_stores()
     {
-        var factory = new SkeletonAppFactory();
-        await ((IAsyncLifetime)factory).InitializeAsync();
+        var tempStore = Path.Combine(Path.GetTempPath(), $"shokunin_default_host_{Guid.NewGuid():N}");
+        var previousConnectionString = Environment.GetEnvironmentVariable("Workflows__ConnectionString");
+        Environment.SetEnvironmentVariable("Workflows__ConnectionString", tempStore);
+
+        var factory = new WebApplicationFactory<Program>();
         try
         {
-            // CreateClient() triggers Program.Main's host build -- must happen before Services is
-            // used, per SkeletonAppFactory's own remarks on env-var timing.
             _ = factory.CreateClient();
 
             using var scope = factory.Services.CreateScope();
             var entityStore = scope.ServiceProvider.GetRequiredService<IEntityStore>();
             var definitionStore = scope.ServiceProvider.GetRequiredService<IDefinitionStore>();
+            var commandStore = scope.ServiceProvider.GetRequiredService<ICommandStore>();
 
-            entityStore.Should().BeOfType<EfEntityStore>();
-            definitionStore.Should().BeOfType<PgDefinitionStore>();
+            entityStore.Should().BeOfType<FileSystemEntityStore>();
+            definitionStore.Should().BeOfType<FileSystemDefinitionStore>();
+            commandStore.Should().BeOfType<FileSystemCommandStore>();
         }
         finally
         {
-            await ((IAsyncLifetime)factory).DisposeAsync();
+            try
+            {
+                await factory.DisposeAsync();
+            }
+            catch (AggregateException ex)
+            {
+                Console.Error.WriteLine(
+                    $"OneStoreInvariantTests teardown: ignored a known workflow-core Stop() race: {ex}");
+            }
+
+            Environment.SetEnvironmentVariable("Workflows__ConnectionString", previousConnectionString);
+
+            if (Directory.Exists(tempStore))
+            {
+                Directory.Delete(tempStore, recursive: true);
+            }
         }
+    }
+
+    [Fact]
+    public void The_default_FileSystem_store_path_is_dot_shokunin_under_user_profile()
+    {
+        var emptyConfig = new ConfigurationBuilder().Build();
+
+        var resolved = HostComposition.ResolveFileSystemStorePath(emptyConfig);
+
+        var expected = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+            ".shokunin");
+        resolved.Should().Be(expected);
+    }
+
+    [Fact]
+    public void Configured_Workflows_ConnectionString_overrides_the_default_FileSystem_store_path()
+    {
+        var customPath = Path.Combine(Path.GetTempPath(), "custom-shokunin-store");
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Workflows:ConnectionString"] = customPath,
+            })
+            .Build();
+
+        var resolved = HostComposition.ResolveFileSystemStorePath(config);
+
+        resolved.Should().Be(customPath);
     }
 }
