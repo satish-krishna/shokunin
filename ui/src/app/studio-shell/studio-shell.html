@@ -1,26 +1,17 @@
 <div class="studio-shell">
   <nav class="studio-shell__nav" aria-label="Shokunin Studio navigation">
     <div class="studio-shell__links">
-      <a hlmBtn variant="ghost" size="sm" routerLink="statecharts" routerLinkActive>
-        <ng-icon hlmIcon name="lucideGitBranch" />
-        <span>Statecharts</span>
-      </a>
-      <a hlmBtn variant="ghost" size="sm" routerLink="workflows" routerLinkActive>
-        <ng-icon hlmIcon name="lucideWorkflow" />
-        <span>Workflows</span>
-      </a>
-      <a hlmBtn variant="ghost" size="sm" routerLink="entities" routerLinkActive>
-        <ng-icon hlmIcon name="lucideBoxes" />
-        <span>Entities</span>
-      </a>
-      <a hlmBtn variant="ghost" size="sm" routerLink="runs" routerLinkActive>
-        <ng-icon hlmIcon name="lucidePlay" />
-        <span>Runs</span>
-      </a>
-      <a hlmBtn variant="ghost" size="sm" routerLink="settings" routerLinkActive>
-        <ng-icon hlmIcon name="lucideSettings" />
-        <span>Settings</span>
-      </a>
+      @for (group of vm.navGroups(); track group.id; let first = $first) {
+        @if (!first) {
+          <hlm-separator orientation="vertical" />
+        }
+        @for (item of group.items; track item.id) {
+          <a hlmBtn variant="ghost" size="sm" [routerLink]="item.route" routerLinkActive>
+            <ng-icon hlmIcon [name]="item.icon" />
+            <span>{{ item.label }}</span>
+          </a>
+        }
+      }
     </div>
 
     <div class="studio-shell__status">

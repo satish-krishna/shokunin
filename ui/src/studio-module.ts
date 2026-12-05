@@ -23,11 +23,20 @@ export { SHOKUNIN_STUDIO_CHILD_ROUTES, SHOKUNIN_STUDIO_ROUTES } from './app/app.
 export { SHOKUNIN_STUDIO_ICONS } from './app/app.config';
 export {
   ALL_SHOKUNIN_SCOPES,
+  DEFAULT_STUDIO_NAVIGATION,
   SHOKUNIN_HOST_CONTEXT,
+  STUDIO_NAV_CATALOG,
   provideShokuninStudio,
+  readStudioRuntimeConfig,
+  resolveStudioNavGroups,
+  type ResolvedStudioNavGroup,
   type ShokuninHostCallbacks,
   type ShokuninHostContext,
   type ShokuninStudioConfig,
+  type ShokuninStudioRuntimeConfig,
+  type StudioNavGroup,
+  type StudioNavItem,
+  type StudioNavItemId,
   type StudioToast,
 } from './app/core/host-context';
 export { StudioService } from './app/core/studio.service';

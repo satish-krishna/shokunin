@@ -42,6 +42,20 @@ jobs:
           echo "value=$ver" >> "$GITHUB_OUTPUT"
           echo "Publishing Shokunin NuGet packages and @satish-krishna/shokunin-client $ver"
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          registry-url: 'https://npm.pkg.github.com'
+          scope: '@satish-krishna'
+
+      - name: Build Shokunin Studio UI bundle (for Shokunin.Studio.AspNetCore NuGet)
+        working-directory: ui
+        run: |
+          set -euo pipefail
+          npm install -g npm@12.2.2
+          npm ci
+          npm run build
+
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
@@ -122,12 +136,6 @@ jobs:
             --api-key "$GITHUB_TOKEN" \
             --skip-duplicate
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          registry-url: 'https://npm.pkg.github.com'
-          scope: '@satish-krishna'
-
       - name: Build and publish @satish-krishna/shokunin-client
         working-directory: clients/typescript
         env:
@@ -150,8 +158,6 @@ jobs:
           PACKAGE_VERSION: ${{ steps.version.outputs.value }}
         run: |
           set -euo pipefail
-          npm install -g npm@12.2.2
-          npm ci
           node -e "
             const fs = require('node:fs');
             const p = 'package/package.json';

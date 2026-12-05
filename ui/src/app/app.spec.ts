@@ -18,16 +18,20 @@ describe('App', () => {
     expect(fixture.componentInstance).toBeTruthy();
   });
 
-  it('should render the standalone shell navigation', async () => {
+  it('should render grouped Runtime and Authoring navigation by default', async () => {
     const fixture = TestBed.createComponent(App);
     await fixture.whenStable();
     const compiled = fixture.nativeElement as HTMLElement;
-    expect(compiled.querySelector('nav')).toBeTruthy();
-    expect(compiled.textContent).toContain('Shokunin');
-    expect(compiled.textContent).toContain('Statecharts');
-    expect(compiled.textContent).toContain('Workflows');
-    expect(compiled.textContent).toContain('Entities');
-    expect(compiled.textContent).toContain('Runs');
+
+    const groupLabels = Array.from(
+      compiled.querySelectorAll('[data-slot="sidebar-group-label"]'),
+    ).map((el) => el.textContent?.trim());
+    expect(groupLabels).toEqual(['Runtime', 'Authoring']);
+
+    const navLinks = Array.from(compiled.querySelectorAll('nav a')).map((a) =>
+      a.textContent?.trim(),
+    );
+    expect(navLinks).toEqual(['Entities', 'Runs', 'Statecharts', 'Workflows', 'Settings']);
   });
 
   it('should render the compact module strip when embedded inside Dojo', async () => {

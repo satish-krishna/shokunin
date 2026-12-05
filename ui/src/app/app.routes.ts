@@ -5,7 +5,7 @@ import { Routes } from '@angular/router';
  * Used directly by the standalone app shell and exported for hosts that render their own navigation.
  */
 export const SHOKUNIN_STUDIO_CHILD_ROUTES: Routes = [
-  { path: '', pathMatch: 'full', redirectTo: 'statecharts' },
+  { path: '', pathMatch: 'full', redirectTo: 'entities' },
   {
     path: 'statecharts',
     loadComponent: () => import('./statecharts/statecharts').then((m) => m.Statecharts),

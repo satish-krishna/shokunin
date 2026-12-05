@@ -151,6 +151,6 @@ Workflow definitions published through `POST /v1/definitions` (or `DefinitionPub
 
 See `clients/typescript/README.md` for installing `@satish-krishna/shokunin-client` from GitHub Packages npm and authenticating against either JWT/OIDC or `LocalToken` hosts with `createShokuninClient({ baseUrl, getAccessToken })`.
 
-## Authoring & operations UI (`@satish-krishna/shokunin-studio`)
+## Authoring & operations UI (`@satish-krishna/shokunin-studio` & `Shokunin.Studio.AspNetCore`)
 
-See `docs/studio-integration.md` for running Shokunin Studio standalone (`ui/`) or embedding `@satish-krishna/shokunin-studio` inside an Angular 22 host such as Dojo across in-process ASP.NET Core, local desktop sidecar, and remote Shokunin topologies.
+Install the optional `Shokunin.Studio.AspNetCore` NuGet package and call `shokunin.AddShokuninStudio("/studio")` to serve the embedded Studio SPA directly from your ASP.NET Core Shokunin host with automatic same-origin API wiring, or embed `@satish-krishna/shokunin-studio` as an Angular 22 route module inside Dojo. See `docs/studio-integration.md` for all backend topologies, navigation customization, and embedding patterns.

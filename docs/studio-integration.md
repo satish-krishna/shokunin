@@ -89,13 +89,43 @@ Hosts that want to embed only a read-only statechart overlay, workflow canvas, o
 - Monaco components: `SkMonacoEditor`, `SkMonacoDiff`, `SkMonacoLoader`
 - Engine-parity domain helpers: `validateStatechart`, `validateWorkflow`, `buildStatechartJsonSchema`, `buildWorkflowJsonSchema`, `simulateStatechartEvent`, `evaluateJmesGuard`, `layoutStatechartGraph`, `layoutWorkflowGraph`
 
+## Hosting Studio Directly from an ASP.NET Core Shokunin Host (`Shokunin.Studio.AspNetCore`)
+
+If you want a Shokunin ASP.NET Core host (standalone web service, embedded web host, or desktop loopback sidecar) to serve the Studio UI directly without deploying a separate frontend container, install the optional **`Shokunin.Studio.AspNetCore`** NuGet package and call `AddShokuninStudio(basePath)`:
+
+```csharp
+using Shokunin.Auth.Jwt;
+using Shokunin.Hosting;
+using Shokunin.Hosting.AspNetCore;
+using Shokunin.Hosting.Persistence.Postgres;
+using Shokunin.Studio.AspNetCore;
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.AddShokuninWeb(shokunin =>
+{
+    shokunin
+        .UsePostgresPersistence(builder.Configuration["Workflows:ConnectionString"]!)
+        .UseJwtAuth(builder.Configuration.GetSection("Security"))
+        .AddShokuninStudio("/studio");
+});
+
+var app = builder.Build();
+await app.InitializeShokuninSchemaAsync();
+app.UseShokuninHost(); // automatically maps /studio alongside /v1/*
+app.Run();
+```
+
+`Shokunin.Studio.AspNetCore` embeds the production Angular bundle inside the NuGet assembly (compatible with `PublishSingleFile=true`), rewrites `<base href="/studio/">`, serves immutable cache headers on hashed JS/CSS/worker chunks, provides SPA fallback for deep links (`/studio/entities`, `/studio/workflows`), and injects `window.__SHOKUNIN_STUDIO_CONFIG__` so Studio automatically connects to the host's own API prefix (`WebOptions.RoutePrefix`). Static SPA assets under `basePath` load anonymously by default (`AllowAnonymousStaticAssets = true`) while all `/v1/*` API endpoints remain strictly authenticated.
+
 ## Host Context Contract (`provideShokuninStudio`)
 
-`provideShokuninStudio(config)` configures the `SHOKUNIN_HOST_CONTEXT` injection token. Both `backend`, `scopes`, and `mode` accept either a static value or an Angular `Signal<T>` so Dojo can switch environments, rotate sessions, or update user scopes reactively without remounting Studio:
+`provideShokuninStudio(config)` configures the `SHOKUNIN_HOST_CONTEXT` injection token. `backend`, `scopes`, `mode`, and `navigation` all accept either a static value or an Angular `Signal<T>` so Dojo can switch environments, rotate sessions, reorder navigation, or update user scopes reactively without remounting Studio:
 
 - `mode`: `'standalone' | 'embedded' | Signal<'standalone' | 'embedded'>` — controls whether the standalone shell chrome is rendered.
 - `backend`: `StudioBackend | Signal<StudioBackend>` — active data adapter (`HttpStudioBackend`, `DemoStudioBackend`, or a custom implementation). Changing the signal automatically re-runs `/v1/discovery/*` bootstrap and updates Monaco's JSON schemas.
-- `basePath`: `string` — route prefix owned by the host (for example `'/shokunin'`), used when cross-navigating between Statecharts, Workflows, Entities, and Runs.
+- `basePath`: `string` — route prefix owned by the host (for example `'/shokunin'`), used when cross-navigating between Entities, Runs, Statecharts, and Workflows.
+- `navigation`: `readonly StudioNavGroup[] | Signal<readonly StudioNavGroup[]>` — controls section grouping and item ordering in both the standalone sidebar and embedded `StudioShell`. Defaults to `DEFAULT_STUDIO_NAVIGATION` (**Runtime**: `entities`, `runs`; **Authoring**: `statecharts`, `workflows`; `settings`), and Dojo can supply any custom ordering (for example `[{ id: 'ops', items: ['entities', 'statecharts', 'workflows', 'runs'] }]`).
 - `scopes`: `ReadonlySet<ShokuninScope> | Signal<ReadonlySet<ShokuninScope>>` — capability-gates publish, entity write, and command submission controls (`definitions:read`, `definitions:publish`, `entities:read`, `entities:write`, `commands:submit`, `commands:read`).
 - `host`: optional `ShokuninHostCallbacks` (`navigate`, `notify`, `onEntitySelected`, `onDefinitionPublished`, `onRunLaunched`). When `host.notify` is provided, `StudioShell` suppresses its local toast stack so notifications flow through the host's native toast system.
 

@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <Description>Embedded Shokunin Studio Angular UI for ASP.NET Core hosts: serves the built Studio SPA under a configurable basePath with automatic same-origin API wiring (AddShokuninStudio / MapShokuninStudio).</Description>
+    <PackageTags>shokunin;studio;ui;hosting;aspnetcore;spa</PackageTags>
+    <ShokuninStudioDistDir>$(MSBuildThisFileDirectory)..\..\..\ui\dist\shokunin-studio\browser</ShokuninStudioDistDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="..\Shokunin.Hosting.AspNetCore\Shokunin.Hosting.AspNetCore.csproj" />
+  </ItemGroup>
+
+  <ItemGroup Condition="Exists('$(ShokuninStudioDistDir)\index.html')">
+    <EmbeddedResource Include="$(ShokuninStudioDistDir)\**\*.*"
+                      LogicalName="ShokuninStudio/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

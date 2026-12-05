@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+    <PackageReference Include="FluentAssertions" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Shokunin.Studio.AspNetCore\Shokunin.Studio.AspNetCore.csproj" />
+    <ProjectReference Include="..\..\src\Shokunin.Hosting.Persistence.FileSystem\Shokunin.Hosting.Persistence.FileSystem.csproj" />
+    <ProjectReference Include="..\..\src\Shokunin.Auth.LocalToken\Shokunin.Auth.LocalToken.csproj" />
+  </ItemGroup>
+</Project>
