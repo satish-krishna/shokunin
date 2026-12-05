@@ -142,3 +142,27 @@ jobs:
           else
             npm publish --access restricted
           fi
+
+      - name: Build and publish @satish-krishna/shokunin-studio
+        working-directory: ui
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PACKAGE_VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          set -euo pipefail
+          npm install -g npm@12.2.2
+          npm ci
+          node -e "
+            const fs = require('node:fs');
+            const p = 'package/package.json';
+            const pkg = JSON.parse(fs.readFileSync(p, 'utf8'));
+            pkg.version = process.env.PACKAGE_VERSION;
+            pkg.peerDependencies['@satish-krishna/shokunin-client'] = '^' + process.env.PACKAGE_VERSION;
+            fs.writeFileSync(p, JSON.stringify(pkg, null, 2) + '\n');
+          "
+          npm run build:lib
+          if npm view "@satish-krishna/shokunin-studio@${PACKAGE_VERSION}" version >/dev/null 2>&1; then
+            echo "@satish-krishna/shokunin-studio@${PACKAGE_VERSION} already published; skipping."
+          else
+            npm publish ./dist/shokunin-studio-pkg --access restricted
+          fi

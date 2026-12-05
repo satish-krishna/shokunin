@@ -1,0 +1,9 @@
+@reference "../../../styles.css";
+
+.loan-form {
+  @apply grid gap-6;
+}
+
+.loan-form__switch {
+  @apply flex items-center gap-2;
+}

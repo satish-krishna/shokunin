@@ -1,0 +1,5 @@
+@reference "../../../styles.css";
+
+.connection-form {
+  @apply grid gap-4;
+}

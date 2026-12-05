@@ -1,0 +1,47 @@
+<form class="create-statechart-form" [formRoot]="scForm">
+  <hlm-field-group>
+    <hlm-field>
+      <label hlmFieldLabel for="sc-def-id">{{ meta['id'].label }}</label>
+      <input
+        hlmInput
+        id="sc-def-id"
+        [formField]="scForm.id"
+        [placeholder]="meta['id'].placeholder ?? ''"
+      />
+      @for (error of scForm.id().errors(); track error) {
+        <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
+      }
+    </hlm-field>
+
+    <hlm-field>
+      <label hlmFieldLabel for="sc-entity-type">{{ meta['entityType'].label }}</label>
+      <input
+        hlmInput
+        id="sc-entity-type"
+        [formField]="scForm.entityType"
+        [placeholder]="meta['entityType'].placeholder ?? ''"
+      />
+      @for (error of scForm.entityType().errors(); track error) {
+        <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
+      }
+    </hlm-field>
+
+    <hlm-field>
+      <label hlmFieldLabel for="sc-display-name">{{ meta['displayName'].label }}</label>
+      <input
+        hlmInput
+        id="sc-display-name"
+        [formField]="scForm.displayName"
+        [placeholder]="meta['displayName'].placeholder ?? ''"
+      />
+      @for (error of scForm.displayName().errors(); track error) {
+        <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
+      }
+    </hlm-field>
+
+    <hlm-field orientation="horizontal">
+      <button hlmBtn type="submit">Create & Publish</button>
+      <button hlmBtn type="button" variant="outline" (click)="cancel.emit()">Cancel</button>
+    </hlm-field>
+  </hlm-field-group>
+</form>

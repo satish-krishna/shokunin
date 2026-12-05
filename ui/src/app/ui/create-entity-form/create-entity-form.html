@@ -1,0 +1,52 @@
+<form class="create-entity-form" [formRoot]="entityForm">
+  <hlm-field-group>
+    <hlm-field>
+      <label hlmFieldLabel for="ent-def-id">{{ meta['definitionId'].label }}</label>
+      <hlm-select [formField]="entityForm.definitionId" [itemToString]="defToString">
+        <hlm-select-trigger buttonId="ent-def-id" width="full">
+          <hlm-select-value placeholder="Select statechart definition" />
+        </hlm-select-trigger>
+        <hlm-select-content *hlmSelectPortal>
+          @for (opt of definitions(); track opt.id) {
+            <hlm-select-item [value]="opt.id">{{ opt.label }}</hlm-select-item>
+          }
+        </hlm-select-content>
+      </hlm-select>
+      @for (error of entityForm.definitionId().errors(); track error) {
+        <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
+      }
+    </hlm-field>
+
+    <hlm-field>
+      <label hlmFieldLabel for="ent-id">{{ meta['id'].label }}</label>
+      <input
+        hlmInput
+        id="ent-id"
+        [formField]="entityForm.id"
+        [placeholder]="meta['id'].placeholder ?? ''"
+      />
+      @for (error of entityForm.id().errors(); track error) {
+        <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
+      }
+    </hlm-field>
+
+    <hlm-field>
+      <label hlmFieldLabel for="ent-data-json">{{ meta['dataJson'].label }}</label>
+      <textarea
+        hlmTextarea
+        id="ent-data-json"
+        rows="4"
+        [formField]="entityForm.dataJson"
+        [placeholder]="meta['dataJson'].placeholder ?? ''"
+      ></textarea>
+      @for (error of entityForm.dataJson().errors(); track error) {
+        <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
+      }
+    </hlm-field>
+
+    <hlm-field orientation="horizontal">
+      <button hlmBtn type="submit">Create Entity (201)</button>
+      <button hlmBtn type="button" variant="outline" (click)="cancel.emit()">Cancel</button>
+    </hlm-field>
+  </hlm-field-group>
+</form>

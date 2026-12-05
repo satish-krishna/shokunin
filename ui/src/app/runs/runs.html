@@ -1,0 +1,239 @@
+<section class="runs">
+  <header class="runs__header">
+    <div class="runs__title-group">
+      <h1 hlmH1 variant="compact">Runs & Receipts</h1>
+      <div class="runs__tabs">
+        <button hlmBtn size="sm" [variant]="vm.activeTab() === 'workflows' ? 'default' : 'outline'" (click)="vm.activeTab.set('workflows')">
+          Workflow Runs ({{ vm.runs().length }})
+        </button>
+        <button hlmBtn size="sm" [variant]="vm.activeTab() === 'commands' ? 'default' : 'outline'" (click)="vm.activeTab.set('commands')">
+          Command Receipts ({{ vm.commands().length }})
+        </button>
+      </div>
+    </div>
+
+    <div class="runs__toolbar">
+      @if (vm.activeTab() === 'workflows') {
+        <label hlmLabel for="lookup-instance-id" class="runs__sr-only">Lookup workflow instance ID</label>
+        <input
+          hlmInput
+          id="lookup-instance-id"
+          placeholder="GET /v1/instances/{id}"
+          class="runs__lookup"
+          [value]="vm.lookupInstanceId()"
+          (input)="vm.lookupInstanceId.set(inputValue($event))"
+        />
+        <button hlmBtn size="sm" variant="outline" (click)="vm.lookupInstance()">Lookup</button>
+        <div class="runs__launch-select">
+          <hlm-select
+            [value]="vm.launchWorkflowId()"
+            (valueChange)="$event && vm.launchWorkflowId.set($event)"
+            [itemToString]="workflowToString"
+          >
+            <hlm-select-trigger width="full">
+              <hlm-select-value placeholder="Workflow to launch" />
+            </hlm-select-trigger>
+            <hlm-select-content *hlmSelectPortal>
+              @for (wf of vm.discoveryWorkflows(); track wf.id) {
+                <hlm-select-item [value]="wf.id">{{ wf.id }} — {{ wf.displayName }}</hlm-select-item>
+              }
+            </hlm-select-content>
+          </hlm-select>
+        </div>
+        <button hlmBtn size="sm" (click)="vm.launchWorkflowRun()">
+          <ng-icon hlmIcon name="lucidePlay" />
+          <span>Launch</span>
+        </button>
+      } @else {
+        <label hlmLabel for="lookup-command-id" class="runs__sr-only">Lookup command receipt ID</label>
+        <input
+          hlmInput
+          id="lookup-command-id"
+          placeholder="GET /v1/commands/{id}"
+          class="runs__lookup"
+          [value]="vm.lookupCommandId()"
+          (input)="vm.lookupCommandId.set(inputValue($event))"
+        />
+        <button hlmBtn size="sm" variant="outline" (click)="vm.lookupCommand()">Lookup</button>
+      }
+    </div>
+  </header>
+
+  @if (vm.activeTab() === 'workflows') {
+    <div class="runs__workspace">
+      <hlm-card>
+        <hlm-card-header>
+          <h2 hlmCardTitle>Workflow Instances</h2>
+        </hlm-card-header>
+        <div hlmCardContent class="runs__list">
+          @for (run of vm.runs(); track run.instanceId) {
+            <button
+              hlmBtn
+              [variant]="run.instanceId === vm.selectedRun()?.instanceId ? 'secondary' : 'ghost'"
+              class="runs__list-item"
+              (click)="vm.selectedRunId.set(run.instanceId)"
+            >
+              <span>{{ run.instanceId }}</span>
+              <span
+                hlmBadge
+                [variant]="run.status === 'Complete' ? 'success' : run.status === 'Terminated' ? 'destructive' : run.status === 'Suspended' ? 'warning' : 'default'"
+              >
+                {{ run.status }}
+              </span>
+            </button>
+          } @empty {
+            <p hlmMuted>No tracked workflow instances yet.</p>
+          }
+        </div>
+      </hlm-card>
+
+      @if (vm.selectedRun(); as run) {
+        <div class="runs__detail">
+          <hlm-card>
+            <div hlmCardContent class="runs__detail-head">
+              <div class="runs__meta">
+                <code hlmCode>{{ run.instanceId }}</code>
+                <span
+                  hlmBadge
+                  [variant]="run.status === 'Complete' ? 'success' : run.status === 'Terminated' ? 'destructive' : 'default'"
+                >
+                  {{ run.status }}
+                </span>
+                @if (run.workflowId) {
+                  <button hlmBtn size="sm" variant="link" (click)="vm.openWorkflow(run.workflowId)">
+                    {{ run.workflowId }}&#64;v{{ run.workflowVersion ?? 1 }}
+                  </button>
+                }
+                @if (run.parentEntityId) {
+                  <button hlmBtn size="sm" variant="outline" (click)="vm.openEntity(run.parentEntityId)">
+                    Entity: {{ run.parentEntityId }}
+                  </button>
+                }
+              </div>
+
+              @if (vm.isDemoMode() && run.status === 'Runnable') {
+                <div class="runs__sim-actions">
+                  <span hlmSmall>Simulate Activity Completion:</span>
+                  @for (ev of vm.selectedRunEmittedEvents(); track ev.event) {
+                    <button hlmBtn size="sm" (click)="vm.completeRun(ev.event, 'Complete')">
+                      Emit {{ ev.event }}
+                    </button>
+                  } @empty {
+                    <button hlmBtn size="sm" (click)="vm.completeRun(null, 'Complete')">Mark Complete</button>
+                  }
+                  <button hlmBtn size="sm" variant="destructive" (click)="vm.completeRun('activity.failed', 'Terminated')">
+                    Fault (activity.failed)
+                  </button>
+                </div>
+              }
+            </div>
+          </hlm-card>
+
+          @if (run.stepsTrace?.length) {
+            <hlm-card>
+              <hlm-card-header>
+                <h2 hlmCardTitle>Execution Pointer Trace</h2>
+              </hlm-card-header>
+              <div hlmCardContent class="runs__table-wrap">
+                <table hlmTable>
+                  <thead hlmTHead>
+                    <tr hlmTr>
+                      <th hlmTh>Step ID</th>
+                      <th hlmTh>Type</th>
+                      <th hlmTh>Status</th>
+                      <th hlmTh>Duration</th>
+                    </tr>
+                  </thead>
+                  <tbody hlmTBody>
+                    @for (st of run.stepsTrace; track st.stepId) {
+                      <tr hlmTr>
+                        <td hlmTd><code hlmCode>{{ st.stepId }}</code></td>
+                        <td hlmTd>{{ st.stepType }}</td>
+                        <td hlmTd><span hlmBadge variant="secondary">{{ st.status }}</span></td>
+                        <td hlmTd>{{ st.durationMs }} ms</td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            </hlm-card>
+          }
+
+          <hlm-card>
+            <hlm-card-header>
+              <h2 hlmCardTitle>Instance Data (JsonObject)</h2>
+            </hlm-card-header>
+            <div hlmCardContent class="runs__json-box">
+              <sk-monaco-editor
+                [value]="vm.selectedRunDataJson()"
+                [modelUri]="'inmemory://shokunin/run-' + run.instanceId + '.json'"
+                [isDark]="vm.isDark()"
+                [readOnly]="true"
+              />
+            </div>
+          </hlm-card>
+        </div>
+      }
+    </div>
+  } @else {
+    <div class="runs__workspace">
+      <hlm-card>
+        <hlm-card-header>
+          <h2 hlmCardTitle>Command Receipts</h2>
+        </hlm-card-header>
+        <div hlmCardContent class="runs__list">
+          @for (cmd of vm.commands(); track cmd.commandId) {
+            <button
+              hlmBtn
+              [variant]="cmd.commandId === vm.selectedCommand()?.commandId ? 'secondary' : 'ghost'"
+              class="runs__list-item"
+              (click)="vm.selectedCommandId.set(cmd.commandId)"
+            >
+              <span>{{ cmd.commandId }} · {{ cmd.event }}</span>
+              <span
+                hlmBadge
+                [variant]="cmd.status === 'applied' ? 'success' : cmd.status === 'error' ? 'destructive' : 'warning'"
+              >
+                {{ cmd.status }}
+              </span>
+            </button>
+          } @empty {
+            <p hlmMuted>No command receipts tracked yet.</p>
+          }
+        </div>
+      </hlm-card>
+
+      @if (vm.selectedCommand(); as cmd) {
+        <div class="runs__detail">
+          <hlm-card>
+            <div hlmCardContent class="runs__detail-head">
+              <div class="runs__meta">
+                <code hlmCode>{{ cmd.commandId }}</code>
+                <span hlmBadge variant="secondary">{{ cmd.status }}</span>
+                <button hlmBtn size="sm" variant="outline" (click)="vm.openEntity(cmd.entityId)">
+                  Entity: {{ cmd.entityId }}
+                </button>
+              </div>
+              @if (cmd.detail) {
+                <p hlmMuted>{{ cmd.detail }}</p>
+              }
+            </div>
+          </hlm-card>
+          <hlm-card>
+            <hlm-card-header>
+              <h2 hlmCardTitle>Receipt Payload (GET /v1/commands/{{ cmd.commandId }})</h2>
+            </hlm-card-header>
+            <div hlmCardContent class="runs__json-box">
+              <sk-monaco-editor
+                [value]="vm.selectedCommandJson()"
+                [modelUri]="'inmemory://shokunin/cmd-' + cmd.commandId + '.json'"
+                [isDark]="vm.isDark()"
+                [readOnly]="true"
+              />
+            </div>
+          </hlm-card>
+        </div>
+      }
+    </div>
+  }
+</section>

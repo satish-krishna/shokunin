@@ -1,0 +1,149 @@
+@reference "../../styles.css";
+
+.statecharts {
+  @apply grid h-full min-h-0 flex-1 grid-rows-[auto_1fr] gap-4 overflow-hidden p-4;
+}
+
+.statecharts__header {
+  @apply flex flex-wrap items-center justify-between gap-3;
+}
+
+.statecharts__title-group {
+  @apply flex flex-wrap items-center gap-2;
+}
+
+.statecharts__mode-bar {
+  @apply flex flex-wrap items-center gap-1;
+}
+
+.statecharts__actions {
+  @apply flex flex-wrap items-center gap-2;
+}
+
+.statecharts__dialog {
+  @apply sm:max-w-[440px];
+}
+
+.statecharts__workspace {
+  @apply grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-hidden lg:grid-cols-[240px_1fr_320px];
+}
+
+.statecharts__workspace--wide {
+  @apply lg:grid-cols-[240px_1fr];
+}
+
+.statecharts__catalog {
+  @apply h-full min-h-0;
+}
+
+.statecharts__catalog-body {
+  @apply flex min-h-0 flex-1 flex-col gap-2 overflow-hidden;
+}
+
+.statecharts__sr-only {
+  @apply sr-only;
+}
+
+.statecharts__toggle {
+  @apply flex items-center gap-2;
+}
+
+.statecharts__catalog-list {
+  @apply flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto;
+}
+
+.statecharts__catalog-item {
+  @apply w-full shrink-0 justify-between gap-2 overflow-hidden;
+}
+
+.statecharts__catalog-label {
+  @apply min-w-0 truncate;
+}
+
+.statecharts__stage {
+  @apply grid min-h-0 min-w-0 grid-rows-[1fr_auto] gap-3 overflow-hidden;
+}
+
+.statecharts__editors {
+  @apply grid min-h-0 min-w-0 grid-cols-1 gap-3 overflow-hidden;
+}
+
+.statecharts__editors--split {
+  @apply xl:grid-cols-[1.35fr_1fr];
+}
+
+.statecharts__monaco {
+  @apply grid min-h-0 min-w-0 grid-rows-[auto_1fr] gap-2 overflow-hidden;
+}
+
+.statecharts__monaco-bar {
+  @apply flex flex-wrap items-center gap-2;
+}
+
+.statecharts__diag {
+  @apply grid gap-2;
+}
+
+.statecharts__diag-head {
+  @apply flex flex-wrap items-center gap-2;
+}
+
+.statecharts__count {
+  @apply ms-auto;
+}
+
+.statecharts__diag-list {
+  @apply grid max-h-24 gap-1 overflow-y-auto;
+}
+
+.statecharts__diag-row {
+  @apply flex flex-wrap items-center gap-2;
+}
+
+.statecharts__inspector {
+  @apply h-full min-h-0;
+}
+
+.statecharts__inspector-tabs {
+  @apply flex items-center gap-1;
+}
+
+.statecharts__inspector-body {
+  @apply flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto;
+}
+
+.statecharts__inspector-head {
+  @apply flex flex-wrap items-center justify-between gap-2;
+}
+
+.statecharts__inspector-actions {
+  @apply flex items-center gap-1;
+}
+
+.statecharts__emitted {
+  @apply grid gap-2;
+}
+
+.statecharts__emitted-head {
+  @apply flex items-center justify-between gap-2;
+}
+
+.statecharts__chips {
+  @apply flex flex-wrap gap-1.5;
+}
+
+.statecharts__deadline-grid {
+  @apply grid grid-cols-2 gap-2;
+}
+
+.statecharts__transitions {
+  @apply grid gap-2;
+}
+
+.statecharts__tr-group {
+  @apply grid gap-2;
+}
+
+.statecharts__tr-row {
+  @apply grid grid-cols-1 items-center gap-1.5 sm:grid-cols-[1fr_1fr_auto];
+}

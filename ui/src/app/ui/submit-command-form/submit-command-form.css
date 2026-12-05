@@ -1,0 +1,21 @@
+@reference "../../../styles.css";
+
+.submit-command-form {
+  @apply grid gap-4;
+}
+
+.submit-command-form__suggestions {
+  @apply flex flex-wrap gap-2;
+}
+
+.submit-command-form__row {
+  @apply grid grid-cols-1 gap-3 sm:grid-cols-2;
+}
+
+.submit-command-form__actions {
+  @apply flex flex-wrap items-center gap-2;
+}
+
+.submit-command-form__submit {
+  @apply ms-auto;
+}

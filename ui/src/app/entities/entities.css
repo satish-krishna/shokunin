@@ -1,0 +1,73 @@
+@reference "../../styles.css";
+
+.entities {
+  @apply grid h-full min-h-0 flex-1 grid-rows-[auto_1fr] gap-4 overflow-hidden p-4;
+}
+
+.entities__header {
+  @apply flex flex-wrap items-center justify-between gap-3;
+}
+
+.entities__title-group {
+  @apply flex flex-wrap items-center gap-2;
+}
+
+.entities__filters {
+  @apply flex flex-wrap items-center gap-2;
+}
+
+.entities__sr-only {
+  @apply sr-only;
+}
+
+.entities__search {
+  @apply w-full sm:w-56;
+}
+
+.entities__status-select {
+  @apply w-40;
+}
+
+.entities__dialog {
+  @apply sm:max-w-[460px];
+}
+
+.entities__workspace {
+  @apply grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-hidden lg:grid-cols-[300px_1fr];
+}
+
+.entities__list {
+  @apply flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto;
+}
+
+.entities__list-item {
+  @apply w-full shrink-0 justify-between gap-2 overflow-hidden;
+}
+
+.entities__detail {
+  @apply flex min-h-0 min-w-0 flex-col gap-4 overflow-y-auto;
+}
+
+.entities__summary {
+  @apply flex flex-wrap items-center justify-between gap-3;
+}
+
+.entities__summary-meta {
+  @apply flex flex-wrap items-center gap-2;
+}
+
+.entities__flow-box {
+  @apply grid h-72 min-h-0;
+}
+
+.entities__panels {
+  @apply grid grid-cols-1 gap-4 xl:grid-cols-2;
+}
+
+.entities__data-box {
+  @apply grid h-72 min-h-0;
+}
+
+.entities__table-wrap {
+  @apply overflow-x-auto;
+}

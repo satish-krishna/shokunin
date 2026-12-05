@@ -1,0 +1,5 @@
+@reference "../../../styles.css";
+
+.member-form {
+  @apply grid gap-6;
+}

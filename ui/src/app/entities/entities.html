@@ -1,0 +1,203 @@
+<section class="entities">
+  <header class="entities__header">
+    <div class="entities__title-group">
+      <h1 hlmH1 variant="compact">Entities</h1>
+      <span hlmBadge variant="outline">{{ vm.entities().length }} loaded</span>
+    </div>
+
+    <div class="entities__filters">
+      <label hlmLabel for="entities-search" class="entities__sr-only">Filter entities</label>
+      <input
+        hlmInput
+        id="entities-search"
+        placeholder="Filter id, state, JMESPath..."
+        class="entities__search"
+        [value]="vm.searchFilter()"
+        (input)="vm.onSearchInput($event)"
+      />
+      <div class="entities__status-select">
+        <hlm-select
+          [value]="vm.statusFilter()"
+          (valueChange)="$event && vm.setStatusFilter($event)"
+          [itemToString]="statusToString"
+        >
+          <hlm-select-trigger width="full">
+            <hlm-select-value placeholder="All statuses" />
+          </hlm-select-trigger>
+          <hlm-select-content *hlmSelectPortal>
+            <hlm-select-item value="all">All statuses</hlm-select-item>
+            <hlm-select-item value="InProgress">InProgress</hlm-select-item>
+            <hlm-select-item value="WaitingOnHuman">WaitingOnHuman</hlm-select-item>
+            <hlm-select-item value="Completed">Completed</hlm-select-item>
+            <hlm-select-item value="Failed">Failed</hlm-select-item>
+          </hlm-select-content>
+        </hlm-select>
+      </div>
+
+      @if (vm.canWrite()) {
+        <hlm-dialog #createEntityDialog="hlmDialog">
+          <button hlmBtn hlmDialogTrigger size="sm">
+            <ng-icon hlmIcon name="lucidePlus" />
+            <span>Create Entity</span>
+          </button>
+          <hlm-dialog-content *hlmDialogPortal class="entities__dialog">
+            <hlm-dialog-header>
+              <h2 hlmDialogTitle>Create Entity</h2>
+              <p hlmDialogDescription>Pins the new entity to the latest active statechart version.</p>
+            </hlm-dialog-header>
+            <app-create-entity-form
+              [definitions]="vm.definitionOptions()"
+              [initialValue]="vm.createSeed()"
+              (createEntity)="vm.createEntity($event); createEntityDialog.close()"
+              (cancel)="createEntityDialog.close()"
+            />
+          </hlm-dialog-content>
+        </hlm-dialog>
+      }
+    </div>
+  </header>
+
+  <div class="entities__workspace">
+    <!-- Left Entity List -->
+    <hlm-card>
+      <hlm-card-header>
+        <h2 hlmCardTitle>Running Entities</h2>
+      </hlm-card-header>
+      <div hlmCardContent class="entities__list">
+        @for (ent of vm.entities(); track ent.id) {
+          <button
+            hlmBtn
+            [variant]="ent.id === vm.selectedEntity()?.id ? 'secondary' : 'ghost'"
+            class="entities__list-item"
+            (click)="vm.selectEntity(ent.id)"
+          >
+            <span>{{ ent.id }} · {{ ent.state }}</span>
+            <span
+              hlmBadge
+              [variant]="ent.status === 'Completed' ? 'success' : ent.status === 'Failed' ? 'destructive' : ent.status === 'WaitingOnHuman' ? 'warning' : 'default'"
+            >
+              {{ ent.status }}
+            </span>
+          </button>
+        } @empty {
+          <p hlmMuted>No entities match your filter.</p>
+        }
+      </div>
+    </hlm-card>
+
+    <!-- Right Detail Workbench -->
+    @if (vm.selectedEntity(); as ent) {
+      <div class="entities__detail">
+        <hlm-card>
+          <div hlmCardContent class="entities__summary">
+            <div class="entities__summary-meta">
+              <code hlmCode>{{ ent.id }}</code>
+              <span
+                hlmBadge
+                [variant]="ent.status === 'Completed' ? 'success' : ent.status === 'Failed' ? 'destructive' : ent.status === 'WaitingOnHuman' ? 'warning' : 'default'"
+              >
+                {{ ent.status }}
+              </span>
+              <span hlmBadge variant="outline">seq {{ ent.seq }}</span>
+              <span hlmMuted>Pinned {{ ent.definitionId }}&#64;v{{ ent.definitionVersion }} · state {{ ent.state }}</span>
+            </div>
+            @if (vm.activeRun(); as run) {
+              <button hlmBtn size="sm" variant="secondary" (click)="vm.openActiveRun()">
+                <ng-icon hlmIcon name="lucideActivity" />
+                <span>Activity Running: {{ run.workflowId }}</span>
+              </button>
+            }
+          </div>
+        </hlm-card>
+
+        @if (vm.pinnedStatechart(); as sc) {
+          <hlm-card>
+            <hlm-card-header>
+              <h2 hlmCardTitle>Pinned Statechart Overlay ({{ ent.definitionId }}&#64;v{{ ent.definitionVersion }})</h2>
+            </hlm-card-header>
+            <div hlmCardContent class="entities__flow-box">
+              <sk-statechart-flow
+                [definition]="sc"
+                [layout]="vm.pinnedLayout()"
+                [activeState]="ent.state"
+                [visitedStates]="vm.visitedStates()"
+                [visitedEdges]="vm.visitedEdges()"
+                [readonly]="true"
+              />
+            </div>
+          </hlm-card>
+        }
+
+        <div class="entities__panels">
+          @if (vm.canSubmitCommand()) {
+            <hlm-card>
+              <hlm-card-header>
+                <h2 hlmCardTitle>Dispatch Command</h2>
+              </hlm-card-header>
+              <div hlmCardContent>
+                <app-submit-command-form
+                  [suggestedEvents]="vm.suggestedEvents()"
+                  [initialValue]="vm.commandSeed()"
+                  [hasReplay]="!!vm.lastSubmittedCommand()"
+                  (mintNewKey)="vm.mintCommandKey()"
+                  (replayLast)="vm.replayLastCommand()"
+                  (submitCommand)="vm.submitCommand($event)"
+                />
+              </div>
+            </hlm-card>
+          }
+
+          <hlm-card>
+            <hlm-card-header>
+              <h2 hlmCardTitle>Entity Data (Read-Only Monaco)</h2>
+            </hlm-card-header>
+            <div hlmCardContent class="entities__data-box">
+              <sk-monaco-editor
+                [value]="vm.selectedEntityDataJson()"
+                [modelUri]="'inmemory://shokunin/entity-' + ent.id + '.json'"
+                [isDark]="vm.isDark()"
+                [readOnly]="true"
+              />
+            </div>
+          </hlm-card>
+        </div>
+
+        <hlm-card>
+          <hlm-card-header>
+            <h2 hlmCardTitle>Transition Audit Log ({{ vm.transitions().length }})</h2>
+          </hlm-card-header>
+          <div hlmCardContent class="entities__table-wrap">
+            <table hlmTable>
+              <thead hlmTHead>
+                <tr hlmTr>
+                  <th hlmTh>Seq</th>
+                  <th hlmTh>From → To</th>
+                  <th hlmTh>Event</th>
+                  <th hlmTh>Guard</th>
+                  <th hlmTh>Actor</th>
+                </tr>
+              </thead>
+              <tbody hlmTBody>
+                @for (t of vm.reversedTransitions(); track t.seq) {
+                  <tr hlmTr>
+                    <td hlmTd>{{ t.seq }}</td>
+                    <td hlmTd>{{ t.from }} → {{ t.to }}</td>
+                    <td hlmTd><code hlmCode>{{ t.event }}</code></td>
+                    <td hlmTd>{{ t.guard ?? '—' }}</td>
+                    <td hlmTd>{{ t.by ?? '—' }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </hlm-card>
+      </div>
+    } @else {
+      <hlm-card>
+        <div hlmCardContent>
+          <p hlmMuted>Select or create an entity to inspect its pinned statechart and dispatch commands.</p>
+        </div>
+      </hlm-card>
+    }
+  </div>
+</section>

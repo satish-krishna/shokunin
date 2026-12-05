@@ -1,0 +1,78 @@
+<div class="studio-shell">
+  <nav class="studio-shell__nav" aria-label="Shokunin Studio navigation">
+    <div class="studio-shell__links">
+      <a hlmBtn variant="ghost" size="sm" routerLink="statecharts" routerLinkActive>
+        <ng-icon hlmIcon name="lucideGitBranch" />
+        <span>Statecharts</span>
+      </a>
+      <a hlmBtn variant="ghost" size="sm" routerLink="workflows" routerLinkActive>
+        <ng-icon hlmIcon name="lucideWorkflow" />
+        <span>Workflows</span>
+      </a>
+      <a hlmBtn variant="ghost" size="sm" routerLink="entities" routerLinkActive>
+        <ng-icon hlmIcon name="lucideBoxes" />
+        <span>Entities</span>
+      </a>
+      <a hlmBtn variant="ghost" size="sm" routerLink="runs" routerLinkActive>
+        <ng-icon hlmIcon name="lucidePlay" />
+        <span>Runs</span>
+      </a>
+      <a hlmBtn variant="ghost" size="sm" routerLink="settings" routerLinkActive>
+        <ng-icon hlmIcon name="lucideSettings" />
+        <span>Settings</span>
+      </a>
+    </div>
+
+    <div class="studio-shell__status">
+      <span hlmBadge [variant]="vm.backendMode() === 'live' ? 'success' : 'secondary'">
+        {{ vm.backendLabel() }}
+      </span>
+    </div>
+  </nav>
+  <hlm-separator />
+
+  <div class="studio-shell__content">
+    <router-outlet />
+  </div>
+
+  @if (vm.showLocalToasts() && vm.toasts().length > 0) {
+    <div class="studio-shell__toasts" role="status" aria-live="polite">
+      @for (toast of vm.toasts(); track toast.id) {
+        <hlm-card>
+          <div hlmCardContent class="studio-shell__toast-body">
+            <div class="studio-shell__toast-text">
+              <span
+                hlmBadge
+                [variant]="
+                  toast.level === 'error'
+                    ? 'destructive'
+                    : toast.level === 'warning'
+                      ? 'warning'
+                      : toast.level === 'success'
+                        ? 'success'
+                        : 'secondary'
+                "
+              >
+                {{ toast.level }}
+              </span>
+              <span hlmSmall>{{ toast.title }}</span>
+              @if (toast.detail) {
+                <span hlmMuted>{{ toast.detail }}</span>
+              }
+            </div>
+            <button
+              hlmBtn
+              type="button"
+              size="icon"
+              variant="ghost"
+              aria-label="Dismiss notification"
+              (click)="vm.dismissToast(toast.id)"
+            >
+              <ng-icon hlmIcon name="lucideX" />
+            </button>
+          </div>
+        </hlm-card>
+      }
+    </div>
+  }
+</div>

@@ -1,0 +1,15 @@
+/* Host layout & fallback semantic tokens for @satish-krishna/shokunin-studio when embedded in Dojo. */
+app-studio-shell,
+app-statecharts,
+app-workflows,
+app-entities,
+app-runs,
+app-settings {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0%;
+  height: 100%;
+  min-height: 0;
+  width: 100%;
+  overflow: hidden;
+}

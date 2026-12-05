@@ -1,0 +1,121 @@
+@reference "../../styles.css";
+
+.workflows {
+  @apply grid h-full min-h-0 flex-1 grid-rows-[auto_1fr] gap-4 overflow-hidden p-4;
+}
+
+.workflows__header {
+  @apply flex flex-wrap items-center justify-between gap-3;
+}
+
+.workflows__title-group {
+  @apply flex flex-wrap items-center gap-2;
+}
+
+.workflows__mode-bar {
+  @apply flex flex-wrap items-center gap-1;
+}
+
+.workflows__actions {
+  @apply flex flex-wrap items-center gap-2;
+}
+
+.workflows__dialog {
+  @apply sm:max-w-[460px];
+}
+
+.workflows__workspace {
+  @apply grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-hidden lg:grid-cols-[260px_1fr_320px];
+}
+
+.workflows__workspace--wide {
+  @apply lg:grid-cols-[260px_1fr];
+}
+
+.workflows__rail {
+  @apply h-full min-h-0;
+}
+
+.workflows__rail-tabs {
+  @apply flex items-center gap-1;
+}
+
+.workflows__rail-body {
+  @apply flex min-h-0 flex-1 flex-col gap-2 overflow-hidden;
+}
+
+.workflows__sr-only {
+  @apply sr-only;
+}
+
+.workflows__palette-list {
+  @apply flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto;
+}
+
+.workflows__palette-item {
+  @apply w-full shrink-0 justify-between gap-2 overflow-hidden;
+}
+
+.workflows__palette-label {
+  @apply min-w-0 truncate;
+}
+
+.workflows__stage {
+  @apply grid min-h-0 min-w-0 grid-rows-[1fr_auto] gap-3 overflow-hidden;
+}
+
+.workflows__editors {
+  @apply grid min-h-0 min-w-0 grid-cols-1 gap-3 overflow-hidden;
+}
+
+.workflows__editors--split {
+  @apply xl:grid-cols-[1.35fr_1fr];
+}
+
+.workflows__monaco {
+  @apply grid min-h-0 min-w-0 grid-rows-[auto_1fr] gap-2 overflow-hidden;
+}
+
+.workflows__monaco-bar {
+  @apply flex flex-wrap items-center gap-2;
+}
+
+.workflows__diag {
+  @apply grid gap-2;
+}
+
+.workflows__diag-head {
+  @apply flex flex-wrap items-center gap-2;
+}
+
+.workflows__count {
+  @apply ms-auto;
+}
+
+.workflows__diag-list {
+  @apply grid max-h-24 gap-1 overflow-y-auto;
+}
+
+.workflows__diag-row {
+  @apply flex flex-wrap items-center gap-2;
+}
+
+.workflows__inspector {
+  @apply h-full min-h-0;
+}
+
+.workflows__inspector-body {
+  @apply flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto;
+}
+
+.workflows__row-between {
+  @apply flex items-center justify-between gap-2;
+}
+
+.workflows__outcome-row {
+  @apply grid grid-cols-[auto_1fr] items-center gap-2;
+}
+
+.workflows__toggle {
+  @apply flex items-center gap-2;
+}

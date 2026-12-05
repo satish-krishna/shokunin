@@ -1,0 +1,75 @@
+<form class="submit-command-form" [formRoot]="cmdForm">
+  @if (suggestedEvents().length > 0) {
+    <div class="submit-command-form__suggestions">
+      @for (ev of suggestedEvents(); track ev) {
+        <button
+          hlmBtn
+          type="button"
+          size="sm"
+          [variant]="model().event === ev ? 'default' : 'outline'"
+          (click)="pickEvent(ev)"
+        >
+          {{ ev }}
+        </button>
+      }
+    </div>
+  }
+
+  <hlm-field-group>
+    <div class="submit-command-form__row">
+      <hlm-field>
+        <label hlmFieldLabel for="cmd-id">{{ meta['commandId'].label }}</label>
+        <input
+          hlmInput
+          id="cmd-id"
+          [formField]="cmdForm.commandId"
+          [placeholder]="meta['commandId'].placeholder ?? ''"
+        />
+        @for (error of cmdForm.commandId().errors(); track error) {
+          <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
+        }
+      </hlm-field>
+
+      <hlm-field>
+        <label hlmFieldLabel for="cmd-event">{{ meta['event'].label }}</label>
+        <input
+          hlmInput
+          id="cmd-event"
+          [formField]="cmdForm.event"
+          [placeholder]="meta['event'].placeholder ?? ''"
+        />
+        @for (error of cmdForm.event().errors(); track error) {
+          <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
+        }
+      </hlm-field>
+    </div>
+
+    <hlm-field>
+      <label hlmFieldLabel for="cmd-payload">{{ meta['payloadJson'].label }}</label>
+      <textarea
+        hlmTextarea
+        id="cmd-payload"
+        rows="3"
+        [formField]="cmdForm.payloadJson"
+        [placeholder]="meta['payloadJson'].placeholder ?? ''"
+      ></textarea>
+      @for (error of cmdForm.payloadJson().errors(); track error) {
+        <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
+      }
+    </hlm-field>
+
+    <div class="submit-command-form__actions">
+      <button hlmBtn type="button" variant="outline" size="sm" (click)="mintNewKey.emit()">
+        New Key
+      </button>
+      @if (hasReplay()) {
+        <button hlmBtn type="button" variant="outline" size="sm" (click)="replayLast.emit()">
+          Replay Last ID
+        </button>
+      }
+      <button hlmBtn type="submit" size="sm" class="submit-command-form__submit">
+        Submit Command (202)
+      </button>
+    </div>
+  </hlm-field-group>
+</form>

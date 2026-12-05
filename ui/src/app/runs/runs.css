@@ -1,0 +1,69 @@
+@reference "../../styles.css";
+
+.runs {
+  @apply grid h-full min-h-0 flex-1 grid-rows-[auto_1fr] gap-4 overflow-hidden p-4;
+}
+
+.runs__header {
+  @apply flex flex-wrap items-center justify-between gap-3;
+}
+
+.runs__title-group {
+  @apply flex flex-wrap items-center gap-3;
+}
+
+.runs__tabs {
+  @apply flex items-center gap-1;
+}
+
+.runs__toolbar {
+  @apply flex flex-wrap items-center gap-2;
+}
+
+.runs__sr-only {
+  @apply sr-only;
+}
+
+.runs__lookup {
+  @apply w-full sm:w-52;
+}
+
+.runs__launch-select {
+  @apply w-52;
+}
+
+.runs__workspace {
+  @apply grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-hidden lg:grid-cols-[320px_1fr];
+}
+
+.runs__list {
+  @apply flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto;
+}
+
+.runs__list-item {
+  @apply w-full shrink-0 justify-between gap-2 overflow-hidden;
+}
+
+.runs__detail {
+  @apply flex min-h-0 min-w-0 flex-col gap-4 overflow-y-auto;
+}
+
+.runs__detail-head {
+  @apply grid gap-3;
+}
+
+.runs__meta {
+  @apply flex flex-wrap items-center gap-2;
+}
+
+.runs__sim-actions {
+  @apply flex flex-wrap items-center gap-2;
+}
+
+.runs__table-wrap {
+  @apply overflow-x-auto;
+}
+
+.runs__json-box {
+  @apply grid min-h-72 flex-1;
+}
