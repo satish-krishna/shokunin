@@ -1,6 +1,7 @@
 {
   "name": "shokunin-tooling",
   "private": true,
+  "license": "MIT",
   "description": "Bun tooling for the Shokunin repo: OpenAPI-to-TypeScript client codegen and commit linting.",
   "scripts": {
     "dump-spec": "bun run tools/codegen/dump-spec.ts",

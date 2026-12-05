@@ -1,6 +1,7 @@
 {
   "name": "@satish-krishna/shokunin-studio",
   "version": "0.1.0-local",
+  "license": "MIT",
   "description": "Angular 22 authoring and operations UI module for Shokunin (Statecharts, Workflows, Entities, Runs) built with @foblex/flow and monaco-editor.",
   "repository": {
     "type": "git",

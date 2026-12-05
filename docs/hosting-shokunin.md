@@ -1,6 +1,6 @@
 # Hosting Shokunin in External Web and Desktop Apps
 
-Shokunin publishes every engine library, service module, hosting composition package, persistence bundle, and authentication provider to this repository's private GitHub Packages NuGet feed (`https://nuget.pkg.github.com/satish-krishna/index.json`), alongside the typed TypeScript client `@satish-krishna/shokunin-client` on GitHub Packages npm (`https://npm.pkg.github.com`).
+Shokunin publishes every engine library, service module, hosting composition package, persistence bundle, and authentication provider to GitHub Packages NuGet (`https://nuget.pkg.github.com/satish-krishna/index.json`), alongside the typed TypeScript client `@satish-krishna/shokunin-client` on GitHub Packages npm (`https://npm.pkg.github.com`).
 
 ## Package selection matrix
 

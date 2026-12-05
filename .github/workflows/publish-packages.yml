@@ -148,7 +148,7 @@ jobs:
           if npm view "@satish-krishna/shokunin-client@${PACKAGE_VERSION}" version >/dev/null 2>&1; then
             echo "@satish-krishna/shokunin-client@${PACKAGE_VERSION} already published; skipping."
           else
-            npm publish --access restricted
+            npm publish --access public
           fi
 
       - name: Build and publish @satish-krishna/shokunin-studio
@@ -170,5 +170,5 @@ jobs:
           if npm view "@satish-krishna/shokunin-studio@${PACKAGE_VERSION}" version >/dev/null 2>&1; then
             echo "@satish-krishna/shokunin-studio@${PACKAGE_VERSION} already published; skipping."
           else
-            npm publish ./dist/shokunin-studio-pkg --access restricted
+            npm publish ./dist/shokunin-studio-pkg --access public
           fi
