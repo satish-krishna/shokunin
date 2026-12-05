@@ -36,6 +36,8 @@ public sealed class MongoEntityQuery(IMongoDatabase database) : IEntityQuery
         if (q.EntityType is not null) filter &= b.Eq(d => d.EntityType, q.EntityType);
         if (q.State is not null) filter &= b.Eq(d => d.State, q.State);
         if (q.Status is not null) filter &= b.Eq(d => d.Status, q.Status.Value);
+        if (q.ParentId is not null) filter &= b.Eq(d => d.ParentId, q.ParentId);
+        if (q.RootOnly) filter &= b.Eq(d => d.ParentId, null);
 
         if (q.After is not null) filter &= Keyset(b, q);
 
@@ -56,6 +58,25 @@ public sealed class MongoEntityQuery(IMongoDatabase database) : IEntityQuery
             : null;
 
         return new EntityPage(items, next);
+    }
+
+    public async Task<ChildSummary> SummarizeChildren(string parentId, CancellationToken ct)
+    {
+        var buckets = await _collection.Aggregate()
+            .Match(d => d.ParentId == parentId)
+            .Group(
+                d => new { d.EntityType, d.State, d.Status },
+                g => new ChildSummaryBucket(g.Key.EntityType, g.Key.State, g.Key.Status, g.Count()))
+            .ToListAsync(ct);
+
+        return ChildSummary.FromBuckets(buckets);
+    }
+
+    public async Task<IReadOnlyList<string>> ListParentIds(CancellationToken ct)
+    {
+        var filter = Builders<EntityDocument>.Filter.Ne(d => d.ParentId, null);
+        using var cursor = await _collection.DistinctAsync(d => d.ParentId!, filter, cancellationToken: ct);
+        return await cursor.ToListAsync(ct);
     }
 
     private static FilterDefinition<EntityDocument> Keyset(
@@ -102,6 +123,7 @@ public sealed class MongoEntityQuery(IMongoDatabase database) : IEntityQuery
     private static EntityInstance ToInstance(EntityDocument d) => new()
     {
         Id = d.EntityId,
+        ParentId = d.ParentId,
         EntityType = d.EntityType,
         DefinitionId = d.DefinitionId,
         DefinitionVersion = d.DefinitionVersion,

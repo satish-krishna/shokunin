@@ -1,6 +1,7 @@
 import { Injectable, computed, effect, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import {
+  type ChildSummaryModel,
   type CreateEntityModel,
   type DefinitionSummaryModel,
   type EntityRecordModel,
@@ -35,6 +36,7 @@ export class EntitiesViewModel {
   readonly searchFilter = signal('');
 
   readonly selectedEntity = signal<EntityRecordModel | null>(null);
+  readonly selectedChildSummary = signal<ChildSummaryModel | null>(null);
   readonly transitions = signal<EntityTransitionModel[]>([]);
   readonly pinnedStatechart = signal<StatechartDefinitionModel | null>(null);
   readonly pinnedLayout = signal<LayoutMap>({});
@@ -51,10 +53,22 @@ export class EntitiesViewModel {
     this.statechartDefs().map((d) => ({ id: d.id, label: `${d.id} (v${d.version})` })),
   );
 
+  readonly parentOptions = computed<DefinitionOption[]>(() => [
+    { id: '', label: 'None (root entity)' },
+    ...this.entities().map((e) => ({ id: e.id, label: `${e.id} (${e.entityType} · ${e.state})` })),
+  ]);
+
+  readonly selectedChildren = computed<EntityRecordModel[]>(() => {
+    const sel = this.selectedEntity();
+    if (!sel) return [];
+    return this.entities().filter((e) => e.parentId === sel.id);
+  });
+
   readonly createSeed = computed<CreateEntityModel>(() => ({
     id: mintKey('ent'),
     definitionId: this.statechartDefs()[0]?.id ?? '',
-    dataJson: '{\n  "title": "New entity",\n  "riskTier": "medium",\n  "approvals": 1\n}',
+    parentId: '',
+    dataJson: '{\n  "title": "New item"\n}',
   }));
 
   readonly visitedStates = computed(() => new Set(this.transitions().map((t) => t.to)));
@@ -67,7 +81,7 @@ export class EntitiesViewModel {
     const sc = this.pinnedStatechart();
     if (!ent || !sc) return [];
     const sDef = sc.states[ent.state];
-    return Object.keys(sDef?.on ?? {}).filter((ev) => !ev.startsWith('activity.'));
+    return Object.keys(sDef?.on ?? {}).filter((ev) => !ev.startsWith('activity.') && !ev.startsWith('child.'));
   });
 
   readonly selectedEntityDataJson = computed(() =>
@@ -116,7 +130,10 @@ export class EntitiesViewModel {
       const curId = this.selectedEntity()?.id;
       const targetId = (curId && list.some((e) => e.id === curId) ? curId : list[0]?.id) ?? null;
       if (targetId) await this.selectEntity(targetId);
-      else this.selectedEntity.set(null);
+      else {
+        this.selectedEntity.set(null);
+        this.selectedChildSummary.set(null);
+      }
     } catch (err) {
       this.studio.notify('error', 'Failed to load entities', err instanceof Error ? err.message : String(err));
     }
@@ -125,12 +142,14 @@ export class EntitiesViewModel {
   async selectEntity(id: string): Promise<void> {
     try {
       const backend = this.studio.backend();
-      const [ent, trans, runs] = await Promise.all([
+      const [ent, trans, runs, childSummary] = await Promise.all([
         backend.getEntity(id),
         backend.getEntityTransitions(id),
         backend.listTrackedRuns(),
+        backend.getEntityChildrenSummary(id).catch(() => null),
       ]);
       this.selectedEntity.set(ent);
+      this.selectedChildSummary.set(childSummary);
       this.transitions.set(trans);
       this.activeRun.set(runs.find((r) => r.parentEntityId === ent.id && r.status === 'Runnable') ?? null);
       this.studio.hostCallbacks?.onEntitySelected?.(ent.id, ent.entityType);
@@ -154,6 +173,7 @@ export class EntitiesViewModel {
       const created = await this.studio.backend().createEntity({
         id: model.id.trim(),
         definitionId: model.definitionId,
+        parentId: model.parentId?.trim() || null,
         data,
       });
       await this.loadAll();

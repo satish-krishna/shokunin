@@ -236,6 +236,33 @@ export type ShokuninModulesDiscoveryTransportWorkflowEmittedEventResponse = {
 export type ShokuninModulesDiscoveryTransportWorkflowEmittedEventResponseArray =
   ShokuninModulesDiscoveryTransportWorkflowEmittedEventResponse[];
 
+export type ShokuninModulesEntitiesTransportChildSummaryResponse = {
+  /**
+   * @format int32
+   */
+  total?: number;
+  /**
+   * @format int32
+   */
+  active?: number;
+  byState?: SystemCollectionsGenericDictionaryOfSystemStringAndSystemInt32;
+  byStatus?: SystemCollectionsGenericDictionaryOfSystemStringAndSystemInt32;
+  byType?: SystemCollectionsGenericDictionaryOfSystemStringAndShokuninModulesEntitiesTransportChildTypeSummaryResponse;
+};
+
+export type ShokuninModulesEntitiesTransportChildTypeSummaryResponse = {
+  /**
+   * @format int32
+   */
+  total?: number;
+  /**
+   * @format int32
+   */
+  active?: number;
+  byState?: SystemCollectionsGenericDictionaryOfSystemStringAndSystemInt32;
+  byStatus?: SystemCollectionsGenericDictionaryOfSystemStringAndSystemInt32;
+};
+
 /**
  * The command resource. It deliberately carries neither the fingerprint nor preDispatchSeq: both are
  * internal arbitration state, and exposing the fingerprint would invite clients to compute it
@@ -267,11 +294,16 @@ export type ShokuninModulesEntitiesTransportCreateEntityRequest = {
    * @format int32
    */
   version?: number | null;
+  /**
+   * Optional parent entity id forming a tree hierarchy. Immutable once created.
+   */
+  parentId?: string | null;
   data?: SystemTextJsonJsonElement;
 };
 
 export type ShokuninModulesEntitiesTransportEntityResponse = {
   id?: string;
+  parentId?: string | null;
   entityType?: string;
   definitionId?: string;
   /**
@@ -298,6 +330,7 @@ export type ShokuninModulesEntitiesTransportEntityResponse = {
  */
 export type ShokuninModulesEntitiesTransportEntitySummaryResponse = {
   id?: string;
+  parentId?: string | null;
   entityType?: string;
   definitionId?: string;
   /**
@@ -369,6 +402,15 @@ export type ShokuninModulesWorkflowsTransportInstanceStatusResponse = {
   instanceId?: string;
   status?: string;
   data?: (any | null) | SystemNullableOfSystemTextJsonJsonElement;
+};
+
+export type SystemCollectionsGenericDictionaryOfSystemStringAndShokuninModulesEntitiesTransportChildTypeSummaryResponse =
+  {
+    [key: string]: ShokuninModulesEntitiesTransportChildTypeSummaryResponse;
+  };
+
+export type SystemCollectionsGenericDictionaryOfSystemStringAndSystemInt32 = {
+  [key: string]: number;
 };
 
 export type SystemCollectionsGenericDictionaryOfSystemStringAndSystemObject =

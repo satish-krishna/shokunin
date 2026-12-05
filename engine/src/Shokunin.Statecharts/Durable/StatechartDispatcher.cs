@@ -55,8 +55,26 @@ public sealed class StatechartDispatcher : IStatechartDispatcher
         _host = host;
     }
 
-    public async Task<string> Create(string id, string definitionId, int definitionVersion, JsonObject data)
+    public async Task<string> Create(
+        string id,
+        string definitionId,
+        int definitionVersion,
+        JsonObject data,
+        string? parentId = null)
     {
+        if (parentId is not null)
+        {
+            if (string.IsNullOrWhiteSpace(parentId))
+            {
+                throw new ArgumentException("Parent entity id cannot be empty or whitespace.", nameof(parentId));
+            }
+
+            if (string.Equals(parentId, id, StringComparison.Ordinal))
+            {
+                throw new ArgumentException($"Entity '{id}' cannot be its own parent.", nameof(parentId));
+            }
+        }
+
         var compiled = await _catalog.Get(definitionId, definitionVersion, CancellationToken.None)
             .ConfigureAwait(false);
         compiled.Validator.Validate(data);
@@ -69,14 +87,15 @@ public sealed class StatechartDispatcher : IStatechartDispatcher
                    : EntityStatus.WaitingOnHuman;
 
         // The pin (ADR-0031): written once, here, and never rewritten -- EntityInstance's
-        // DefinitionId/DefinitionVersion are init-only so a transition cannot drift it to a later
-        // publish of the same definition id.
+        // DefinitionId/DefinitionVersion/ParentId are init-only so a transition cannot drift it to
+        // a later publish of the same definition id or silently reparent the entity.
         var entity = new EntityInstance
         {
             Id = id,
             EntityType = def.EntityType,
             DefinitionId = definitionId,
             DefinitionVersion = definitionVersion,
+            ParentId = parentId,
             State = def.Initial,
             Status = status,
             Data = data,
@@ -90,6 +109,11 @@ public sealed class StatechartDispatcher : IStatechartDispatcher
         using (var scope = _scopeFactory.CreateScope())
         {
             var store = scope.ServiceProvider.GetRequiredService<IEntityStore>();
+            if (parentId is not null && store.Load(parentId) is null)
+            {
+                throw new InvalidOperationException($"Parent entity '{parentId}' not found.");
+            }
+
             store.Create(entity);   // the SINGLE creating write
         }
 
@@ -103,6 +127,29 @@ public sealed class StatechartDispatcher : IStatechartDispatcher
                 state.Deadline.After,
                 state.Deadline.Emit,
                 _logger).ConfigureAwait(false);
+        }
+
+        // Notify observers strictly off-stack after the entity has been persisted so hierarchy
+        // coordinators can evaluate parent transitions without blocking Create or nesting locks.
+        if (_observers.Count > 0)
+        {
+            foreach (var observer in _observers)
+            {
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        await observer.OnEntityCreated(id).ConfigureAwait(false);
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogWarning(
+                            ex,
+                            "Entity transition observer {ObserverType} failed on create for entity {EntityId}.",
+                            observer.GetType().Name, id);
+                    }
+                });
+            }
         }
 
         // An initial state that declares an activity never reaches here: StatechartCatalog

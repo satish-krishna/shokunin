@@ -27,6 +27,7 @@ export class ConnectionForm {
     baseUrl: 'http://127.0.0.1:5055',
     token: '',
   });
+  readonly demoAvailable = input<boolean>(false);
   readonly connectLive = output<ConnectionModel>();
   readonly useDemo = output<void>();
 

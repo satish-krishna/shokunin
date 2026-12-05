@@ -26,6 +26,7 @@ internal sealed class EntityFileRecord
     public required string DefinitionId { get; set; }
     public required int DefinitionVersion { get; set; }
     public required DateTime CreatedUtc { get; set; }
+    public string? ParentId { get; set; }
     public required string State { get; set; }
     public required EntityStatus Status { get; set; }
     public required JsonObject Data { get; set; }
@@ -39,6 +40,7 @@ internal sealed class EntityFileRecord
         DefinitionId = entity.DefinitionId,
         DefinitionVersion = entity.DefinitionVersion,
         CreatedUtc = DateTime.SpecifyKind(entity.CreatedUtc, DateTimeKind.Utc),
+        ParentId = entity.ParentId,
         State = entity.State,
         Status = entity.Status,
         Data = entity.Data.DeepClone().AsObject(),
@@ -53,6 +55,7 @@ internal sealed class EntityFileRecord
         DefinitionId = DefinitionId,
         DefinitionVersion = DefinitionVersion,
         CreatedUtc = DateTime.SpecifyKind(CreatedUtc, DateTimeKind.Utc),
+        ParentId = ParentId,
         State = State,
         Status = Status,
         Data = Data.DeepClone().AsObject(),

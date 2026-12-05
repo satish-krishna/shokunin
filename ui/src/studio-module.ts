@@ -20,7 +20,7 @@
  * ```
  */
 export { SHOKUNIN_STUDIO_CHILD_ROUTES, SHOKUNIN_STUDIO_ROUTES } from './app/app.routes';
-export { SHOKUNIN_STUDIO_ICONS } from './app/app.config';
+export { SHOKUNIN_STUDIO_ICONS, provideShokuninStudioIcons } from './app/core/studio-icons';
 export {
   ALL_SHOKUNIN_SCOPES,
   DEFAULT_STUDIO_NAVIGATION,

@@ -723,6 +723,22 @@
             }
           },
           {
+            "name": "parentId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "rootOnly",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "nullable": true
+            }
+          },
+          {
             "name": "filter",
             "in": "query",
             "description": "Optional JMESPath predicate evaluated against each entity's data object.",
@@ -822,6 +838,47 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ShokuninModulesEntitiesTransportEntityResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        },
+        "security": [
+          {
+            "JWTBearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/entities/{id}/children/summary": {
+      "get": {
+        "tags": [
+          "V1"
+        ],
+        "operationId": "ShokuninModulesEntitiesTransportGetEntityChildrenSummaryEndpoint",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShokuninModulesEntitiesTransportChildSummaryResponse"
                 }
               }
             }
@@ -1500,6 +1557,47 @@
           "$ref": "#/components/schemas/ShokuninModulesDiscoveryTransportWorkflowEmittedEventResponse"
         }
       },
+      "ShokuninModulesEntitiesTransportChildSummaryResponse": {
+        "type": "object",
+        "properties": {
+          "total": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "active": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "byState": {
+            "$ref": "#/components/schemas/SystemCollectionsGenericDictionaryOfSystemStringAndSystemInt32"
+          },
+          "byStatus": {
+            "$ref": "#/components/schemas/SystemCollectionsGenericDictionaryOfSystemStringAndSystemInt32"
+          },
+          "byType": {
+            "$ref": "#/components/schemas/SystemCollectionsGenericDictionaryOfSystemStringAndShokuninModulesEntitiesTransportChildTypeSummaryResponse"
+          }
+        }
+      },
+      "ShokuninModulesEntitiesTransportChildTypeSummaryResponse": {
+        "type": "object",
+        "properties": {
+          "total": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "active": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "byState": {
+            "$ref": "#/components/schemas/SystemCollectionsGenericDictionaryOfSystemStringAndSystemInt32"
+          },
+          "byStatus": {
+            "$ref": "#/components/schemas/SystemCollectionsGenericDictionaryOfSystemStringAndSystemInt32"
+          }
+        }
+      },
       "ShokuninModulesEntitiesTransportCommandResponse": {
         "type": "object",
         "properties": {
@@ -1546,6 +1644,11 @@
             "format": "int32",
             "nullable": true
           },
+          "parentId": {
+            "type": "string",
+            "description": "Optional parent entity id forming a tree hierarchy. Immutable once created.",
+            "nullable": true
+          },
           "data": {
             "$ref": "#/components/schemas/SystemTextJsonJsonElement"
           }
@@ -1556,6 +1659,10 @@
         "properties": {
           "id": {
             "type": "string"
+          },
+          "parentId": {
+            "type": "string",
+            "nullable": true
           },
           "entityType": {
             "type": "string"
@@ -1602,6 +1709,10 @@
         "properties": {
           "id": {
             "type": "string"
+          },
+          "parentId": {
+            "type": "string",
+            "nullable": true
           },
           "entityType": {
             "type": "string"
@@ -1745,6 +1856,19 @@
               }
             ]
           }
+        }
+      },
+      "SystemCollectionsGenericDictionaryOfSystemStringAndShokuninModulesEntitiesTransportChildTypeSummaryResponse": {
+        "type": "object",
+        "additionalProperties": {
+          "$ref": "#/components/schemas/ShokuninModulesEntitiesTransportChildTypeSummaryResponse"
+        }
+      },
+      "SystemCollectionsGenericDictionaryOfSystemStringAndSystemInt32": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "integer",
+          "format": "int32"
         }
       },
       "SystemCollectionsGenericDictionaryOfSystemStringAndSystemObject": {

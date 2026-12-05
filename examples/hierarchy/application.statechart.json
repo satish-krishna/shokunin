@@ -1,0 +1,107 @@
+{
+  "entityType": "application",
+  "version": 1,
+  "metadata": {
+    "displayName": "Application",
+    "description": "Top-level application statechart that reacts to child module states and guards deployment on healthy modules.",
+    "category": "Hierarchy Example",
+    "tags": ["example", "hierarchy", "root"]
+  },
+  "dataSchema": {
+    "type": "object",
+    "properties": {
+      "name": { "type": "string" }
+    }
+  },
+  "initial": "idle",
+  "states": {
+    "idle": {
+      "on": {
+        "child.changed": [
+          {
+            "when": "children.byType.module.byState.degraded > `0` || children.byStatus.failed > `0`",
+            "to": "degraded"
+          },
+          {
+            "when": "children.byType.module.byState.building > `0`",
+            "to": "building"
+          },
+          {
+            "when": "children.byType.module.total > `0` && (children.byType.module.byState.ready > `0` || children.byType.module.byState.released > `0`) && (children.byType.module.byState.building || `0`) == `0` && (children.byType.module.byState.degraded || `0`) == `0`",
+            "to": "ready"
+          }
+        ]
+      }
+    },
+    "building": {
+      "on": {
+        "child.changed": [
+          {
+            "when": "children.byType.module.byState.degraded > `0` || children.byStatus.failed > `0`",
+            "to": "degraded"
+          },
+          {
+            "when": "(children.byType.module.byState.building || `0`) == `0` && (children.byType.module.byState.ready > `0` || children.byType.module.byState.released > `0`)",
+            "to": "ready"
+          },
+          {
+            "when": "(children.byType.module.byState.building || `0`) == `0`",
+            "to": "idle"
+          }
+        ]
+      }
+    },
+    "degraded": {
+      "on": {
+        "child.changed": [
+          {
+            "when": "(children.byType.module.byState.degraded || `0`) == `0` && children.byStatus.failed == `0` && children.byType.module.byState.building > `0`",
+            "to": "building"
+          },
+          {
+            "when": "(children.byType.module.byState.degraded || `0`) == `0` && children.byStatus.failed == `0` && (children.byType.module.byState.ready > `0` || children.byType.module.byState.released > `0`)",
+            "to": "ready"
+          },
+          {
+            "when": "(children.byType.module.byState.degraded || `0`) == `0` && children.byStatus.failed == `0`",
+            "to": "idle"
+          }
+        ]
+      }
+    },
+    "ready": {
+      "on": {
+        "child.changed": [
+          {
+            "when": "children.byType.module.byState.degraded > `0` || children.byStatus.failed > `0`",
+            "to": "degraded"
+          },
+          {
+            "when": "children.byType.module.byState.building > `0`",
+            "to": "building"
+          }
+        ],
+        "app.deploy": [
+          {
+            "when": "(children.byType.module.byState.degraded || `0`) == `0` && (children.byType.module.byState.building || `0`) == `0`",
+            "to": "deployed"
+          }
+        ]
+      }
+    },
+    "deployed": {
+      "on": {
+        "child.changed": [
+          {
+            "when": "children.byType.module.byState.degraded > `0` || children.byStatus.failed > `0`",
+            "to": "degraded"
+          },
+          {
+            "when": "children.byType.module.byState.building > `0`",
+            "to": "building"
+          }
+        ]
+      }
+    }
+  }
+}

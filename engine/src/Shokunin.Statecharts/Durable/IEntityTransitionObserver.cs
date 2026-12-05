@@ -12,4 +12,10 @@ namespace Shokunin.Statecharts.Durable;
 public interface IEntityTransitionObserver
 {
     Task OnEntityChanged(string entityId, DispatchOutcome outcome);
+
+    /// <summary>
+    /// Invoked off-stack after <see cref="StatechartDispatcher.Create"/> persists a new entity so
+    /// observers such as <see cref="ParentNotificationCoordinator"/> can react to new children.
+    /// </summary>
+    Task OnEntityCreated(string entityId) => Task.CompletedTask;
 }

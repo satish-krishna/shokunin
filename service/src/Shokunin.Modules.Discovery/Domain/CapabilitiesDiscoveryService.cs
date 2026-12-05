@@ -37,6 +37,9 @@ public sealed class CapabilitiesDiscoveryService : ICapabilitiesDiscovery
                     new SystemEventDescriptor(
                         ActivityConventions.SettledEvent,
                         "Emitted when a state activity workflow completes without an explicit event in its terminal data."),
+                    new SystemEventDescriptor(
+                        ChildConventions.ChangedEvent,
+                        "Emitted to a parent entity when a direct child is created or commits a state/status change."),
                 ])));
     }
 

@@ -35,7 +35,7 @@ public sealed class StatechartRuntime
         _logger = logger ?? NullLogger<StatechartRuntime>.Instance;
     }
 
-    public EntityInstance Create(string id, JsonObject initialData)
+    public EntityInstance Create(string id, JsonObject initialData, string? parentId = null)
     {
         _validator.Validate(initialData);
         var state = _def.States[_def.Initial];
@@ -56,6 +56,7 @@ public sealed class StatechartRuntime
         {
             Id = id, EntityType = _def.EntityType,
             DefinitionId = EntityInstance.UnpinnedDefinitionId(_def.EntityType), DefinitionVersion = 1,
+            ParentId = parentId,
             State = _def.Initial,
             Status = status, Data = initialData, Seq = 0,
             CreatedUtc = _clock().UtcDateTime

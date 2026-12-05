@@ -49,7 +49,7 @@ export class StatechartsViewModel {
 
   readonly simState = signal('open');
   readonly simOverlay = signal(false);
-  readonly simDataText = signal('{\n  "title": "Sample",\n  "riskTier": "medium",\n  "approvals": 2\n}');
+  readonly simDataText = signal('{}');
   readonly simLastDetail = signal('');
 
   readonly filteredCatalog = computed(() => {

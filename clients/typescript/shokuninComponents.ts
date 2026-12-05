@@ -414,6 +414,8 @@ export type ShokuninModulesEntitiesTransportListEntitiesEndpointQueryParams = {
   type?: string | null;
   state?: string | null;
   status?: string | null;
+  parentId?: string | null;
+  rootOnly?: boolean | null;
   /**
    * Optional JMESPath predicate evaluated against each entity's data object.
    */
@@ -474,6 +476,38 @@ export const shokuninModulesEntitiesTransportGetEntityEndpoint = (
     {},
     ShokuninModulesEntitiesTransportGetEntityEndpointPathParams
   >({ url: "/v1/entities/{id}", method: "get", ...variables, signal });
+
+export type ShokuninModulesEntitiesTransportGetEntityChildrenSummaryEndpointPathParams =
+  {
+    id: string;
+  };
+
+export type ShokuninModulesEntitiesTransportGetEntityChildrenSummaryEndpointError =
+  Fetcher.ErrorWrapper<undefined>;
+
+export type ShokuninModulesEntitiesTransportGetEntityChildrenSummaryEndpointVariables =
+  {
+    pathParams: ShokuninModulesEntitiesTransportGetEntityChildrenSummaryEndpointPathParams;
+  };
+
+export const shokuninModulesEntitiesTransportGetEntityChildrenSummaryEndpoint =
+  (
+    variables: ShokuninModulesEntitiesTransportGetEntityChildrenSummaryEndpointVariables,
+    signal?: AbortSignal,
+  ) =>
+    shokuninFetch<
+      Schemas.ShokuninModulesEntitiesTransportChildSummaryResponse,
+      ShokuninModulesEntitiesTransportGetEntityChildrenSummaryEndpointError,
+      undefined,
+      {},
+      {},
+      ShokuninModulesEntitiesTransportGetEntityChildrenSummaryEndpointPathParams
+    >({
+      url: "/v1/entities/{id}/children/summary",
+      method: "get",
+      ...variables,
+      signal,
+    });
 
 export type ShokuninModulesEntitiesTransportSubmitCommandEndpointPathParams = {
   /**
@@ -581,6 +615,7 @@ export const operationsByTag = {
     shokuninModulesEntitiesTransportCreateEntityEndpoint,
     shokuninModulesEntitiesTransportListEntitiesEndpoint,
     shokuninModulesEntitiesTransportGetEntityEndpoint,
+    shokuninModulesEntitiesTransportGetEntityChildrenSummaryEndpoint,
     shokuninModulesEntitiesTransportSubmitCommandEndpoint,
     shokuninModulesEntitiesTransportGetEntityTransitionsEndpoint,
     shokuninModulesWorkflowsTransportGetInstanceStatusEndpoint,

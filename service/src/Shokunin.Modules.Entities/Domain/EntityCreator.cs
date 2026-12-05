@@ -10,7 +10,12 @@ using Shokunin.Statecharts.Runtime;
 
 namespace Shokunin.Modules.Entities.Domain;
 
-public sealed record CreateEntityCommand(string? Id, string DefinitionId, int? Version, JsonObject Data);
+public sealed record CreateEntityCommand(
+    string? Id,
+    string DefinitionId,
+    int? Version,
+    JsonObject Data,
+    string? ParentId = null);
 
 /// <summary>Resolves the pinned definition, guards the id, and creates the entity through the durable
 /// dispatcher. Every expected failure is a modeled Error, never an exception reaching transport.</summary>
@@ -24,6 +29,25 @@ public sealed class EntityCreator(
     {
         var id = EntityId.Validate(command.Id);
         if (!id.IsSuccess) return id.Error!;
+
+        string? validatedParentId = null;
+        if (command.ParentId is not null)
+        {
+            var parentId = EntityId.Validate(command.ParentId);
+            if (!parentId.IsSuccess) return parentId.Error!;
+
+            if (string.Equals(parentId.Value, id.Value, StringComparison.Ordinal))
+            {
+                return Error.Validation($"Entity '{id.Value}' cannot be its own parent.");
+            }
+
+            if (entities.Load(parentId.Value!) is null)
+            {
+                return Error.NotFound($"Parent entity '{parentId.Value}' was not found.");
+            }
+
+            validatedParentId = parentId.Value;
+        }
 
         var entry = await catalog.Read(command.DefinitionId, command.Version, ct);
         if (entry is null)
@@ -45,7 +69,7 @@ public sealed class EntityCreator(
             // entity that can never transition. The catalog caches, so the dispatcher's own resolve
             // below costs nothing.
             await statecharts.Get(entry.Id, entry.Version, ct);
-            await dispatcher.Create(id.Value!, entry.Id, entry.Version, command.Data);
+            await dispatcher.Create(id.Value!, entry.Id, entry.Version, command.Data, validatedParentId);
         }
         catch (StatechartLoadException ex)
         {

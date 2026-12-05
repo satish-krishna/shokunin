@@ -91,7 +91,7 @@ export const createEntitySchema = z.object({
   id: resourceIdRule.meta({
     label: 'Entity ID',
     control: 'text',
-    placeholder: 'e.g. feat-1045',
+    placeholder: 'e.g. entity-1042',
   } satisfies FormFieldMeta),
   definitionId: z
     .string()
@@ -100,6 +100,15 @@ export const createEntitySchema = z.object({
       label: 'Statechart definition',
       control: 'select',
       placeholder: 'Select statechart',
+    } satisfies FormFieldMeta),
+  parentId: z
+    .string()
+    .max(200, 'Parent ID must be at most 200 characters (Rule C12).')
+    .refine((v) => !v.includes('/'), 'Parent ID may not contain "/" (Rule C12).')
+    .meta({
+      label: 'Parent entity (optional)',
+      control: 'select',
+      placeholder: 'None (root entity)',
     } satisfies FormFieldMeta),
   dataJson: jsonObjectString.meta({
     label: 'Initial data (JSON object)',
@@ -119,10 +128,11 @@ export const submitCommandSchema = z.object({
     .string()
     .min(1, 'Event name is required.')
     .refine((v) => !v.startsWith('activity.'), 'Events starting with "activity." are reserved (Rule C30).')
+    .refine((v) => !v.startsWith('child.'), 'Events starting with "child." are reserved for hierarchy propagation.')
     .meta({
       label: 'Event type',
       control: 'text',
-      placeholder: 'e.g. qa.approved',
+      placeholder: 'e.g. build.start',
     } satisfies FormFieldMeta),
   payloadJson: jsonObjectString.meta({
     label: 'Event payload (JSON object)',

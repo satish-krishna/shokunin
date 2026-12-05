@@ -22,7 +22,7 @@ internal sealed class CreateEntityEndpoint(EntityCreator creator)
     public override async Task HandleAsync(CreateEntityRequest req, CancellationToken ct)
     {
         var command = new CreateEntityCommand(
-            req.Id, req.DefinitionId, req.Version, JsonObject.Create(req.Data)!);
+            req.Id, req.DefinitionId, req.Version, JsonObject.Create(req.Data)!, req.ParentId);
 
         await SendResultAsync(
             await creator.Create(command, ct),

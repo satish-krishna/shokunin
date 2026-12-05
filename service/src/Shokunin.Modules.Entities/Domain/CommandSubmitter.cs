@@ -53,11 +53,14 @@ public sealed class CommandSubmitter(
 
         // A caller able to post activity.succeeded could complete an activity that never ran; one able
         // to post activity.failed could forge the terminal failure mark ApplyTransitionStep writes.
-        // The activity spine keeps its in-process door, which is the only caller with any business
-        // using these types.
+        // Similarly, child.* events are reserved for hierarchy propagation from child state changes.
         if (command.EventType.StartsWith(ActivityConventions.ReservedEventPrefix, StringComparison.Ordinal))
             return Error.Validation(
                 $"Event types starting with '{ActivityConventions.ReservedEventPrefix}' are reserved for the activity runtime.");
+
+        if (command.EventType.StartsWith(ChildConventions.ReservedEventPrefix, StringComparison.Ordinal))
+            return Error.Validation(
+                $"Event types starting with '{ChildConventions.ReservedEventPrefix}' are reserved for the hierarchy runtime.");
 
         var fingerprint = CommandFingerprint.Of(entityId.Value!, command.EventType, command.Payload);
 

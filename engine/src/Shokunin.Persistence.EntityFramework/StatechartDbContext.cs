@@ -40,6 +40,7 @@ public class StatechartDbContext(DbContextOptions<StatechartDbContext> options) 
             // collation makes the INDEX byte-ordered so the keyset walk still rides it, where
             // collating only in ORDER BY produces an index the sort cannot use and a silent sort node.
             b.Property(e => e.Id).HasMaxLength(200).UseCollation("C").IsRequired();
+            b.Property(e => e.ParentId).HasMaxLength(200).UseCollation("C");
             b.Property(e => e.EntityType).IsRequired();
             b.Property(e => e.DefinitionId).HasMaxLength(200).IsRequired();
             b.Property(e => e.DefinitionVersion).IsRequired();
@@ -59,6 +60,11 @@ public class StatechartDbContext(DbContextOptions<StatechartDbContext> options) 
             b.HasIndex(e => new { e.CreatedUtc, e.Id })
                 .IsDescending(true, false)
                 .HasDatabaseName("ix_entities_created_utc_id");
+
+            // Serves both direct-child lookups (WHERE ParentId = @id) and index-only child rollups
+            // (GROUP BY EntityType, State, Status WHERE ParentId = @id) without touching heap pages.
+            b.HasIndex(e => new { e.ParentId, e.EntityType, e.State, e.Status })
+                .HasDatabaseName("ix_entities_parent_rollup");
         });
 
         modelBuilder.Entity<TransitionLogRow>(b =>
@@ -85,6 +91,7 @@ public class StatechartDbContext(DbContextOptions<StatechartDbContext> options) 
 public class EntityRow
 {
     public string Id { get; set; } = string.Empty;
+    public string? ParentId { get; set; }
     public string EntityType { get; set; } = string.Empty;
     public string DefinitionId { get; set; } = string.Empty;
     public int DefinitionVersion { get; set; }

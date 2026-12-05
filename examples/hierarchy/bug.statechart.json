@@ -1,0 +1,34 @@
+{
+  "entityType": "bug",
+  "version": 1,
+  "metadata": {
+    "displayName": "Bug",
+    "description": "Tracks a bug under a module from open through fixing to closed.",
+    "category": "Hierarchy Example",
+    "tags": ["example", "hierarchy", "child"]
+  },
+  "dataSchema": {
+    "type": "object",
+    "properties": {
+      "title": { "type": "string" },
+      "severity": { "type": "string" }
+    }
+  },
+  "initial": "open",
+  "states": {
+    "open": {
+      "on": {
+        "fix.start": [{ "to": "fixing" }]
+      }
+    },
+    "fixing": {
+      "on": {
+        "fix.verified": [{ "to": "closed" }],
+        "fix.reopen": [{ "to": "open" }]
+      }
+    },
+    "closed": {
+      "terminal": true
+    }
+  }
+}

@@ -1,3 +1,5 @@
+using System;
+using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Shokunin.Statecharts.Definition;
@@ -12,7 +14,15 @@ namespace Shokunin.Statecharts.Runtime;
 /// </summary>
 public sealed class TransitionResolver(IPathBinder binder)
 {
-    public TransitionDefinition? Resolve(StateDefinition state, string eventType, JsonObject data)
+    public static bool RequiresChildSummary(StateDefinition state, string eventType) =>
+        state.On.TryGetValue(eventType, out var transitions)
+        && transitions.Any(t => t.When is not null && t.When.Contains("children", StringComparison.Ordinal));
+
+    public TransitionDefinition? Resolve(
+        StateDefinition state,
+        string eventType,
+        JsonObject data,
+        ChildSummary? children = null)
     {
         if (!state.On.TryGetValue(eventType, out var transitions)) return null;
 
@@ -21,7 +31,13 @@ public sealed class TransitionResolver(IPathBinder binder)
         // it has no "data" property. Wrap a deep clone so `data.riskLevel` resolves cleanly without
         // mutating `data`'s parent pointer. This wrap is a cross-seam convention fixed by ADR-0017:
         // DataSchemaValidator validates the same entity data deliberately UNwrapped.
+        // When a live child rollup is supplied, attach it under the sibling `children` root so
+        // parent guards can inspect child counts without polluting `entity.Data`.
         var context = new JsonObject { ["data"] = data.DeepClone() };
+        if (children is not null)
+        {
+            context["children"] = children.ToJsonObject();
+        }
 
         foreach (var t in transitions)
             if (t.When is null || IsTruthy(binder.Select(context, t.When)))

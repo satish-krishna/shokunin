@@ -1,6 +1,26 @@
 # Shokunin Studio UI Integration Guide
 
-Shokunin Studio (`@satish-krishna/shokunin-studio`) is an Angular 22 authoring and operations UI built on `satish-krishna/angular-jig` with `@foblex/flow` visual graph builders and `monaco-editor` Raw/Split/Diff mode. It ships both as a standalone web application (`ui/`) and as a publishable Angular Package Format (APF) library (`@satish-krishna/shokunin-studio`) for embedding inside Dojo or any Angular 22 host.
+Shokunin Studio (`@satish-krishna/shokunin-studio`) is an Angular 22 authoring and operations UI built on `satish-krishna/angular-jig` with `@foblex/flow` visual graph builders and `monaco-editor` Raw/Split/Diff mode. It ships both as a standalone web application (`ui/`) and as a bare-bones Angular Package Format (APF) library (`@satish-krishna/shokunin-studio`) for embedding inside Dojo or any Angular 22 host.
+
+![Shokunin Studio Entity Inspector showing the Application -> Module -> Feature/Bug hierarchy](images/studio-entities-hierarchy.png)
+
+## Bare-Bones Library Guarantee
+
+The published `@satish-krishna/shokunin-studio` library ships **100% bare bones** — it defaults to `HttpStudioBackend`, contains zero seeded domain models, excludes `DemoStudioBackend` from the APF bundle (enforced mechanically by `ui/package/build-lib.mjs`), and hides the demo store toggle in Settings unless a host explicitly supplies `demoBackendFactory`.
+
+The standalone interactive demo backend (`ui/src/demo/demo-studio-backend.ts`) is wired only in standalone `ui/src/app/app.config.ts` when running `ng serve` locally without an injected `window.__SHOKUNIN_STUDIO_CONFIG__.apiBaseUrl`. When served by `Shokunin.Studio.AspNetCore`, Studio connects directly to the host's live API with demo mode disabled.
+
+## Screens & Capabilities
+
+- **Entity Inspector (`/entities`)**: Lists root and child entities (`↳` child indicator), supports creating entities with an optional `parentId`, displays clickable `Parent: <id>` navigation and a live `Direct Children` rollup card (`GET /v1/entities/{id}/children/summary`), renders a read-only pinned-version `@foblex/flow` statechart overlay, dispatches idempotent commands (blocking reserved `activity.*` and `child.*` events), and shows the chronological transition audit log.
+- **Statechart Studio (`/statecharts`)**: Visual `@foblex/flow` graph builder + bidirectional Monaco Raw/Split/Diff editor, Discovery JSON Schema autocomplete, engine-parity validation (`C16`, `C17` with `children.*` and `data.*` support, `C22`, `C32`), and a JMESPath guard simulator supporting parenthesized `children.*` coalescing expressions.
+- **Workflow Studio (`/workflows`)**: Visual `@foblex/flow` DAG and container builder (`foreach`, `if`, `while`, `parallel`, `recur`, `schedule` plus multi-outcome routing ports), Discovery step palette, and `C1`–`C13` diagnostics.
+- **Runs & Receipts (`/runs`)**: Workflow instance and command receipt lookup (`GET /v1/instances/{id}`, `GET /v1/commands/{id}`), execution pointer trace, and Monaco JSON inspection.
+- **Studio Settings (`/settings`)**: Theme selector, compact table preference, host mode preview, and live Shokunin host connection configuration.
+
+![Shokunin Studio Statechart Builder showing the application statechart and child.changed guards](images/studio-statechart-builder.png)
+
+![Shokunin Studio Workflow Builder showing run-ci-pipeline with outcome ports and nested containers](images/studio-workflow-builder.png)
 
 ## Backend Hosting Topologies
 
@@ -11,7 +31,7 @@ Shokunin does **not** need to be hosted as a separate remote service to use the 
 | In-process web host (e.g. Dojo ASP.NET Core) | `Shokunin.Hosting.AspNetCore` with `ConfigureForEmbeddedApp(routePrefix: "shokunin")` and `UseCustomAuth<TCurrentUser>()` | `baseUrl: '/shokunin'`, host auth token or same-origin cookie | Single deployable web app with shared auth and zero CORS setup |
 | Desktop loopback sidecar (Tauri / Electron) | `Shokunin.Hosting.AspNetCore` + `Shokunin.Hosting.Persistence.FileSystem` + `Shokunin.Auth.LocalToken` on `127.0.0.1:<port>` | `baseUrl: 'http://127.0.0.1:<port>'`, per-launch loopback token | Local-first desktop apps with zero external database dependencies |
 | Separate remote Shokunin service | Standalone `Shokunin.Hosting.AspNetCore` + `Postgres`/`Mongo` + `Shokunin.Auth.Jwt` | `baseUrl: 'https://shokunin.internal'`, OIDC bearer token | Shared multi-team orchestration cluster or when the host uses EF Core 10 in-process with Postgres |
-| Interactive Demo / Offline Studio | None (in-memory `DemoStudioBackend`) | Default when `backend` is omitted from `provideShokuninStudio` | Local UI prototyping, demos, and design reviews without a running backend |
+| Standalone local UI development (`ui/`) | None (opt-in `ui/src/demo/demo-studio-backend.ts`) | Wired only in standalone `app.config.ts` when no `apiBaseUrl` is injected | Local UI prototyping and visual walkthroughs without a running backend |
 | Custom transport adapter | Any backend or IPC bridge (e.g. Tauri `invoke`) | Implement the `StudioBackend` interface and pass it to `provideShokuninStudio({ backend })` | Non-HTTP transports or custom host middleware |
 
 Note on EF Core versions when embedding in-process: `Shokunin.Hosting.Persistence.Postgres` pins EF Core 9 for WorkflowCore compatibility. If a `.NET 10` host already uses EF Core 10 in the same process, pair embedded Shokunin with `Shokunin.Hosting.Persistence.Mongo` or `.FileSystem`, or run Shokunin as a separate process.
@@ -22,16 +42,15 @@ Note on EF Core versions when embedding in-process: `Shokunin.Hosting.Persistenc
 
 ### Pattern 1: Self-Contained Route Subtree (`SHOKUNIN_STUDIO_ROUTES`)
 
-Mount `SHOKUNIN_STUDIO_ROUTES` under any route prefix in the host router. This wraps the five Studio screens in `StudioShell`, which renders a compact relative sub-navigation strip (`statecharts`, `workflows`, `entities`, `runs`, `settings`), displays the active backend status badge, omits the standalone sidebar/topbar chrome, and delegates toast notifications to `host.notify` when supplied.
+Mount `SHOKUNIN_STUDIO_ROUTES` under any route prefix in the host router. This wraps the five Studio screens in `StudioShell`, which renders a compact relative sub-navigation strip (`entities`, `runs`, `statecharts`, `workflows`, `settings`), displays the active backend status badge, omits the standalone sidebar/topbar chrome, and delegates toast notifications to `host.notify` when supplied.
 
 ```ts
-import { provideIcons } from '@ng-icons/core';
 import { createShokuninClient } from '@satish-krishna/shokunin-client';
 import {
   HttpStudioBackend,
-  SHOKUNIN_STUDIO_ICONS,
   SHOKUNIN_STUDIO_ROUTES,
   provideShokuninStudio,
+  provideShokuninStudioIcons,
 } from '@satish-krishna/shokunin-studio';
 
 export const dojoRoutes = [
@@ -57,7 +76,7 @@ export const dojoRoutes = [
           onRunLaunched: (workflowId, instanceId) => telemetry.trackRun(workflowId, instanceId),
         },
       }),
-      provideIcons(SHOKUNIN_STUDIO_ICONS),
+      provideShokuninStudioIcons(),
     ],
     loadChildren: () =>
       import('@satish-krishna/shokunin-studio').then((m) => m.SHOKUNIN_STUDIO_ROUTES),
@@ -67,14 +86,14 @@ export const dojoRoutes = [
 
 ### Pattern 2: Host-Owned Sidebar Navigation (`SHOKUNIN_STUDIO_CHILD_ROUTES`)
 
-If Dojo renders the five navigation entries (`Statecharts`, `Workflows`, `Entities`, `Runs`, `Settings`) directly inside Dojo's own sidebar, mount `SHOKUNIN_STUDIO_CHILD_ROUTES` instead of `SHOKUNIN_STUDIO_ROUTES`. This omits `StudioShell`'s sub-navigation bar so each screen renders directly inside Dojo's content pane, while still using `provideShokuninStudio(...)` for backend, scopes, and cross-screen navigation.
+If Dojo renders the five navigation entries (`Entities`, `Runs`, `Statecharts`, `Workflows`, `Settings`) directly inside Dojo's own sidebar, mount `SHOKUNIN_STUDIO_CHILD_ROUTES` instead of `SHOKUNIN_STUDIO_ROUTES`. This omits `StudioShell`'s sub-navigation bar so each screen renders directly inside Dojo's content pane, while still using `provideShokuninStudio(...)` for backend, scopes, and cross-screen navigation.
 
 ```ts
 {
   path: 'shokunin',
   providers: [
     provideShokuninStudio({ mode: 'embedded', basePath: '/shokunin', backend, scopes, host }),
-    provideIcons(SHOKUNIN_STUDIO_ICONS),
+    provideShokuninStudioIcons(),
   ],
   loadChildren: () =>
     import('@satish-krishna/shokunin-studio').then((m) => m.SHOKUNIN_STUDIO_CHILD_ROUTES),
@@ -116,14 +135,15 @@ app.UseShokuninHost(); // automatically maps /studio alongside /v1/*
 app.Run();
 ```
 
-`Shokunin.Studio.AspNetCore` embeds the production Angular bundle inside the NuGet assembly (compatible with `PublishSingleFile=true`), rewrites `<base href="/studio/">`, serves immutable cache headers on hashed JS/CSS/worker chunks, provides SPA fallback for deep links (`/studio/entities`, `/studio/workflows`), and injects `window.__SHOKUNIN_STUDIO_CONFIG__` so Studio automatically connects to the host's own API prefix (`WebOptions.RoutePrefix`). Static SPA assets under `basePath` load anonymously by default (`AllowAnonymousStaticAssets = true`) while all `/v1/*` API endpoints remain strictly authenticated.
+`Shokunin.Studio.AspNetCore` embeds the production Angular bundle inside the NuGet assembly (compatible with `PublishSingleFile=true`), rewrites `<base href="/studio/">`, serves immutable cache headers on hashed JS/CSS/worker chunks, provides SPA fallback for deep links (`/studio/entities`, `/studio/workflows`), and injects `window.__SHOKUNIN_STUDIO_CONFIG__` so Studio connects directly to the host's live API prefix (`WebOptions.RoutePrefix`) with demo mode disabled. Static SPA assets under `basePath` load anonymously by default (`AllowAnonymousStaticAssets = true`) while all `/v1/*` API endpoints remain strictly authenticated.
 
 ## Host Context Contract (`provideShokuninStudio`)
 
 `provideShokuninStudio(config)` configures the `SHOKUNIN_HOST_CONTEXT` injection token. `backend`, `scopes`, `mode`, and `navigation` all accept either a static value or an Angular `Signal<T>` so Dojo can switch environments, rotate sessions, reorder navigation, or update user scopes reactively without remounting Studio:
 
 - `mode`: `'standalone' | 'embedded' | Signal<'standalone' | 'embedded'>` — controls whether the standalone shell chrome is rendered.
-- `backend`: `StudioBackend | Signal<StudioBackend>` — active data adapter (`HttpStudioBackend`, `DemoStudioBackend`, or a custom implementation). Changing the signal automatically re-runs `/v1/discovery/*` bootstrap and updates Monaco's JSON schemas.
+- `backend`: `StudioBackend | Signal<StudioBackend>` — active data adapter (`HttpStudioBackend` by default, or a custom implementation). Changing the signal automatically re-runs `/v1/discovery/*` bootstrap and updates Monaco's JSON schemas.
+- `demoBackendFactory`: optional `(() => StudioBackend) | null` — defaults to `null` (bare bones). Supply a factory only if your host explicitly wants an opt-in in-memory demo store in Settings.
 - `basePath`: `string` — route prefix owned by the host (for example `'/shokunin'`), used when cross-navigating between Entities, Runs, Statecharts, and Workflows.
 - `navigation`: `readonly StudioNavGroup[] | Signal<readonly StudioNavGroup[]>` — controls section grouping and item ordering in both the standalone sidebar and embedded `StudioShell`. Defaults to `DEFAULT_STUDIO_NAVIGATION` (**Runtime**: `entities`, `runs`; **Authoring**: `statecharts`, `workflows`; `settings`), and Dojo can supply any custom ordering (for example `[{ id: 'ops', items: ['entities', 'statecharts', 'workflows', 'runs'] }]`).
 - `scopes`: `ReadonlySet<ShokuninScope> | Signal<ReadonlySet<ShokuninScope>>` — capability-gates publish, entity write, and command submission controls (`definitions:read`, `definitions:publish`, `entities:read`, `entities:write`, `commands:submit`, `commands:read`).
@@ -172,4 +192,4 @@ If the host uses Tailwind CSS v4 (such as Dojo / `angular-jig`), add one `@sourc
 ## Packaging & Publishing
 
 - **CI publishing**: Pushing a SemVer tag `vX.Y.Z` (or running `.github/workflows/publish-packages.yml` manually) builds and publishes all Shokunin NuGet packages, `@satish-krishna/shokunin-client`, and `@satish-krishna/shokunin-studio` together at the same version.
-- **Local package testing**: Run `npm run build:lib` from `ui/` to build `ui/dist/shokunin-studio-pkg`, then pack or link it locally into a host repo via `npm pack ./dist/shokunin-studio-pkg`.
+- **Local package testing**: Run `npm run build:lib` from `ui/` to build and verify `ui/dist/shokunin-studio-pkg` (including the automated check confirming zero demo code leaked into the APF bundle), then pack or link it locally into a host repo via `npm pack ./dist/shokunin-studio-pkg`.

@@ -14,7 +14,7 @@ import {
   buildStatechartJsonSchema,
   buildWorkflowJsonSchema,
 } from './schemas';
-import { DemoStudioBackend, HttpStudioBackend, type StudioBackend } from './studio-backend';
+import { HttpStudioBackend, type StudioBackend } from './studio-backend';
 
 @Injectable({ providedIn: 'root' })
 export class StudioService {
@@ -25,6 +25,7 @@ export class StudioService {
   private readonly overrideMode = signal<'standalone' | 'embedded' | null>(null);
 
   readonly backend = computed<StudioBackend>(() => this.overrideBackend() ?? this.hostCtx.backend());
+  readonly hasDemoBackend = computed(() => typeof this.hostCtx.demoBackendFactory === 'function');
   readonly hostMode = computed<'standalone' | 'embedded'>(() => this.overrideMode() ?? this.hostCtx.mode());
   readonly navigation = this.hostCtx.navigation;
   readonly basePath = this.hostCtx.basePath;
@@ -41,6 +42,7 @@ export class StudioService {
       systemEvents: [
         { event: 'activity.failed', description: 'Emitted when a state activity workflow faults.' },
         { event: 'activity.settled', description: 'Emitted when a state activity finishes without an explicit event.' },
+        { event: 'child.changed', description: 'Emitted to a parent entity when a direct child is created or commits a state/status change.' },
       ],
     },
   });
@@ -69,8 +71,12 @@ export class StudioService {
   }
 
   connectDemo(): void {
-    this.overrideBackend.set(new DemoStudioBackend());
-    this.notify('info', 'Connected to Interactive Demo Store', 'Using built-in in-memory Shokunin simulator.');
+    const factory = this.hostCtx.demoBackendFactory;
+    if (!factory) {
+      return;
+    }
+    this.overrideBackend.set(factory());
+    this.notify('info', 'Connected to Interactive Demo Store', 'Using opt-in in-memory Shokunin simulator.');
   }
 
   connectLive(baseUrl: string, token: string): void {

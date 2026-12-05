@@ -19,10 +19,17 @@ public sealed class FileSystemEntityQuery(FileSystemEntityStore store) : IEntity
     {
         ct.ThrowIfCancellationRequested();
 
-        var filtered = store.Snapshot().Where(e =>
+        IReadOnlyList<EntityInstance> candidates =
+            q.ParentId is not null ? store.SnapshotForParent(q.ParentId)
+            : q.RootOnly ? store.SnapshotRoots()
+            : store.Snapshot();
+
+        var filtered = candidates.Where(e =>
             (q.EntityType is null || e.EntityType == q.EntityType) &&
             (q.State is null || e.State == q.State) &&
-            (q.Status is null || e.Status == q.Status));
+            (q.Status is null || e.Status == q.Status) &&
+            (q.ParentId is null || e.ParentId == q.ParentId) &&
+            (!q.RootOnly || e.ParentId is null));
 
         var ordered = Order(filtered, q);
         var page = After(ordered, q).Take(q.Limit + 1).ToList();
@@ -34,6 +41,18 @@ public sealed class FileSystemEntityQuery(FileSystemEntityStore store) : IEntity
             : null;
 
         return Task.FromResult(new EntityPage(items, next));
+    }
+
+    public Task<ChildSummary> SummarizeChildren(string parentId, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        return Task.FromResult(store.SummarizeChildren(parentId));
+    }
+
+    public Task<IReadOnlyList<string>> ListParentIds(CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        return Task.FromResult(store.ListParentIds());
     }
 
     private static IEnumerable<EntityInstance> Order(IEnumerable<EntityInstance> source, EntityQuery q) =>

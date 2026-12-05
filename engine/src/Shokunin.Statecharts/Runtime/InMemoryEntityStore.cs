@@ -39,7 +39,7 @@ public sealed class InMemoryEntityStore : IEntityStore
             throw new ConcurrencyException($"Entity '{entity.Id}' does not exist.");
         if (stored.Seq != entity.Seq)
             throw new ConcurrencyException($"Stale write to '{entity.Id}': expected seq {stored.Seq}, got {entity.Seq}.");
-        var toStore = Clone(entity);   // Clone already deep-copies Data (models a real store)
+        var toStore = Clone(entity, stored.ParentId);   // Clone already deep-copies Data (models a real store)
         toStore.Seq = entity.Seq + 1;
         _entities[entity.Id] = toStore;
     }
@@ -54,7 +54,7 @@ public sealed class InMemoryEntityStore : IEntityStore
             throw new ConcurrencyException($"Stale write to '{entity.Id}': expected seq {stored.Seq}, got {entity.Seq}.");
         // Both mutations happen here, in one synchronous, single-threaded dictionary/list op --
         // trivially atomic (no interleaving is possible between them).
-        var toStore = Clone(entity);
+        var toStore = Clone(entity, stored.ParentId);
         toStore.Seq = entity.Seq + 1;
         _entities[entity.Id] = toStore;
         _log.Add(record);
@@ -67,10 +67,13 @@ public sealed class InMemoryEntityStore : IEntityStore
         _log.Where(r => r.EntityId == id).OrderBy(r => r.Seq).ToList();
 
     // Clone so callers cannot mutate stored state without going through Save (models a real store).
-    private static EntityInstance Clone(EntityInstance e) => new()
+    private static EntityInstance Clone(EntityInstance e) => Clone(e, e.ParentId);
+
+    private static EntityInstance Clone(EntityInstance e, string? preservedParentId) => new()
     {
         Id = e.Id, EntityType = e.EntityType,
         DefinitionId = e.DefinitionId, DefinitionVersion = e.DefinitionVersion,
+        ParentId = preservedParentId,
         State = e.State, Status = e.Status,
         Data = e.Data.DeepClone().AsObject(), Seq = e.Seq, ClosedAt = e.ClosedAt,
         CreatedUtc = e.CreatedUtc

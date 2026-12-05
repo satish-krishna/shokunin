@@ -1,0 +1,107 @@
+{
+  "entityType": "module",
+  "version": 1,
+  "metadata": {
+    "displayName": "Module",
+    "description": "Perpetual module container that reacts to child feature and bug state changes and trickles its own status up to its parent application.",
+    "category": "Hierarchy Example",
+    "tags": ["example", "hierarchy", "parent", "child"]
+  },
+  "dataSchema": {
+    "type": "object",
+    "properties": {
+      "name": { "type": "string" }
+    }
+  },
+  "initial": "idle",
+  "states": {
+    "idle": {
+      "on": {
+        "child.changed": [
+          {
+            "when": "children.byType.bug.active > `0` || children.byType.feature.byState.blocked > `0` || children.byStatus.failed > `0`",
+            "to": "degraded"
+          },
+          {
+            "when": "children.byType.feature.byState.building > `0` || children.byType.feature.byState.verified > `0`",
+            "to": "building"
+          },
+          {
+            "when": "children.total > `0` && children.active == `0`",
+            "to": "ready"
+          }
+        ]
+      }
+    },
+    "building": {
+      "on": {
+        "child.changed": [
+          {
+            "when": "children.byType.bug.active > `0` || children.byType.feature.byState.blocked > `0` || children.byStatus.failed > `0`",
+            "to": "degraded"
+          },
+          {
+            "when": "children.total > `0` && children.active == `0`",
+            "to": "ready"
+          },
+          {
+            "when": "(children.byType.feature.byState.building || `0`) == `0` && (children.byType.feature.byState.verified || `0`) == `0`",
+            "to": "idle"
+          }
+        ]
+      }
+    },
+    "degraded": {
+      "on": {
+        "child.changed": [
+          {
+            "when": "(children.byType.bug.active || `0`) == `0` && (children.byType.feature.byState.blocked || `0`) == `0` && children.byStatus.failed == `0` && (children.byType.feature.byState.building > `0` || children.byType.feature.byState.verified > `0`)",
+            "to": "building"
+          },
+          {
+            "when": "(children.byType.bug.active || `0`) == `0` && (children.byType.feature.byState.blocked || `0`) == `0` && children.byStatus.failed == `0` && children.total > `0` && children.active == `0`",
+            "to": "ready"
+          },
+          {
+            "when": "(children.byType.bug.active || `0`) == `0` && (children.byType.feature.byState.blocked || `0`) == `0` && children.byStatus.failed == `0`",
+            "to": "idle"
+          }
+        ]
+      }
+    },
+    "ready": {
+      "on": {
+        "child.changed": [
+          {
+            "when": "children.byType.bug.active > `0` || children.byType.feature.byState.blocked > `0` || children.byStatus.failed > `0`",
+            "to": "degraded"
+          },
+          {
+            "when": "children.byType.feature.byState.building > `0` || children.byType.feature.byState.verified > `0`",
+            "to": "building"
+          }
+        ],
+        "module.release": [
+          {
+            "when": "(children.byType.bug.active || `0`) == `0` && (children.byType.feature.byState.blocked || `0`) == `0`",
+            "to": "released"
+          }
+        ]
+      }
+    },
+    "released": {
+      "on": {
+        "child.changed": [
+          {
+            "when": "children.byType.bug.active > `0` || children.byType.feature.byState.blocked > `0` || children.byStatus.failed > `0`",
+            "to": "degraded"
+          },
+          {
+            "when": "children.byType.feature.byState.building > `0` || children.byType.feature.byState.verified > `0`",
+            "to": "building"
+          }
+        ]
+      }
+    }
+  }
+}

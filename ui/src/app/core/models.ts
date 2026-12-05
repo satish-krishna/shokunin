@@ -228,8 +228,24 @@ export interface EntityTransitionModel {
   at: string;
 }
 
+export interface ChildTypeSummaryModel {
+  total: number;
+  active: number;
+  byState: Record<string, number>;
+  byStatus: Record<string, number>;
+}
+
+export interface ChildSummaryModel {
+  total: number;
+  active: number;
+  byState: Record<string, number>;
+  byStatus: Record<string, number>;
+  byType: Record<string, ChildTypeSummaryModel>;
+}
+
 export interface EntityRecordModel {
   id: string;
+  parentId?: string | null;
   entityType: string;
   definitionId: string;
   definitionVersion: number;

@@ -86,14 +86,24 @@ function verifyPackageOutput() {
 
   const bundleFiles = walkFiles(OUT_DIR).filter((f) => f.endsWith('.mjs') || f.endsWith('.d.ts'));
   const leaked = [];
+  const demoLeaks = [];
+  const forbiddenDemoTokens = ['DemoStudioBackend', 'app-core', 'mod-auth', 'mod-billing', 'feat-sso', 'bug-token-leak'];
   for (const file of bundleFiles) {
     const text = readFileSync(file, 'utf8');
     if (text.includes('@spartan-ng/helm/') || text.includes('@shokunin/ui/')) {
       leaked.push(relative(OUT_DIR, file));
     }
+    for (const token of forbiddenDemoTokens) {
+      if (text.includes(token)) {
+        demoLeaks.push(`${relative(OUT_DIR, file)} (${token})`);
+      }
+    }
   }
   if (leaked.length > 0) {
     throw new Error(`Unresolved local alias leaked into packaged output: ${leaked.join(', ')}`);
+  }
+  if (demoLeaks.length > 0) {
+    throw new Error(`Demo backend or domain seed leaked into packaged library: ${demoLeaks.join(', ')}`);
   }
 }
 
@@ -104,6 +114,8 @@ function main() {
 
   try {
     cpSync(join(UI_ROOT, 'src'), join(STAGE_DIR, 'src'), { recursive: true });
+    rmSync(join(STAGE_DIR, 'src', 'demo'), { recursive: true, force: true });
+    rmSync(join(STAGE_DIR, 'src', 'app', 'app.config.ts'), { force: true });
     cpSync(join(UI_ROOT, 'libs'), join(STAGE_DIR, 'libs'), { recursive: true });
     cpSync(join(UI_ROOT, 'package'), join(STAGE_DIR, 'package'), { recursive: true });
     cpSync(join(UI_ROOT, 'studio-package-entry.ts'), join(STAGE_DIR, 'studio-package-entry.ts'));

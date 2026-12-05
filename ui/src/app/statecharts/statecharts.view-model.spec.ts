@@ -1,5 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
+import { DemoStudioBackend } from '../../demo/demo-studio-backend';
+import { provideShokuninStudio } from '../core/host-context';
 import { StatechartsViewModel } from './statecharts.view-model';
 
 describe('StatechartsViewModel', () => {
@@ -7,7 +9,11 @@ describe('StatechartsViewModel', () => {
 
   beforeEach(async () => {
     TestBed.configureTestingModule({
-      providers: [provideRouter([]), StatechartsViewModel],
+      providers: [
+        provideRouter([]),
+        provideShokuninStudio({ backend: new DemoStudioBackend(), demoBackendFactory: () => new DemoStudioBackend() }),
+        StatechartsViewModel,
+      ],
     });
     vm = TestBed.inject(StatechartsViewModel);
     await vm.loadCatalog();

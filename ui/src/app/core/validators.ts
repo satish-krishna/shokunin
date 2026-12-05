@@ -172,18 +172,22 @@ export function validateStatechart(
         }
 
         if (tr.when && schemaProps) {
-          // Strip quoted string literals and backtick literals before checking simple field refs
+          // Strip quoted string literals, backtick literals, and top-level `children.*` rollup paths
+          // before checking entity data field references (mirrors engine GuardPathScanner).
           const stripped = tr.when
             .replace(/'[^']*'/g, ' ')
             .replace(/"[^"]*"/g, ' ')
-            .replace(/`[^`]*`/g, ' ');
-          const identifiers = stripped.match(/\b[a-zA-Z_][a-zA-Z0-9_]*\b/g) ?? [];
-          for (const ident of identifiers) {
-            if (!GUARD_KEYWORDS.has(ident) && !schemaProps.has(ident)) {
+            .replace(/`[^`]*`/g, ' ')
+            .replace(/\bchildren(?:\.[a-zA-Z_][a-zA-Z0-9_]*)*\b/g, ' ');
+          const paths = stripped.match(/\b[a-zA-Z_][a-zA-Z0-9_]*(?:\.[a-zA-Z_][a-zA-Z0-9_]*)*\b/g) ?? [];
+          for (const rawPath of paths) {
+            const parts = rawPath.split('.');
+            const field = parts[0] === 'data' && parts.length > 1 ? parts[1] : parts[0];
+            if (!GUARD_KEYWORDS.has(field) && field !== 'data' && !schemaProps.has(field)) {
               push(
                 'error',
                 'C17',
-                `Guard "${tr.when}" on "${stateName}.${eventName}" references undeclared schema field "${ident}".`,
+                `Guard "${tr.when}" on "${stateName}.${eventName}" references undeclared schema field "${field}".`,
                 ['states', stateName, 'on', eventName, idx, 'when'],
               );
             }

@@ -251,4 +251,90 @@ public abstract class EntityStoreContractTests
         // has nothing to do with the behavior under test.
         s.Load("e1")!.CreatedUtc.Should().BeCloseTo(created, TimeSpan.FromSeconds(1));
     }
+
+    [Fact]
+    public void Create_then_load_round_trips_parent_id()
+    {
+        var s = NewStore();
+        s.Create(new EntityInstance
+        {
+            Id = "root-1",
+            EntityType = "container",
+            DefinitionId = "test-def",
+            DefinitionVersion = 1,
+            State = "open",
+            Data = new JsonObject(),
+            Seq = 0,
+            CreatedUtc = DateTime.UtcNow
+        });
+        s.Create(new EntityInstance
+        {
+            Id = "child-1",
+            ParentId = "root-1",
+            EntityType = "item",
+            DefinitionId = "test-def",
+            DefinitionVersion = 1,
+            State = "open",
+            Data = new JsonObject(),
+            Seq = 0,
+            CreatedUtc = DateTime.UtcNow
+        });
+
+        s.Load("root-1")!.ParentId.Should().BeNull();
+        s.Load("child-1")!.ParentId.Should().Be("root-1");
+    }
+
+    [Fact]
+    public void Save_and_SaveWithLog_preserve_immutable_parent_id()
+    {
+        var s = NewStore();
+        var created = new DateTime(2026, 3, 4, 5, 6, 7, DateTimeKind.Utc);
+        s.Create(new EntityInstance
+        {
+            Id = "child-immut",
+            ParentId = "parent-orig",
+            EntityType = "item",
+            DefinitionId = "test-def",
+            DefinitionVersion = 1,
+            State = "a",
+            Data = new JsonObject(),
+            Seq = 0,
+            CreatedUtc = created
+        });
+
+        // Attempt to mutate ParentId via a freshly constructed EntityInstance on Save
+        s.Save(new EntityInstance
+        {
+            Id = "child-immut",
+            ParentId = "parent-hijack",
+            EntityType = "item",
+            DefinitionId = "test-def",
+            DefinitionVersion = 1,
+            State = "b",
+            Data = new JsonObject(),
+            Seq = 0,
+            CreatedUtc = created
+        });
+        s.Load("child-immut")!.ParentId.Should().Be("parent-orig");
+
+        // Attempt to clear ParentId on SaveWithLog
+        s.SaveWithLog(
+            new EntityInstance
+            {
+                Id = "child-immut",
+                ParentId = null,
+                EntityType = "item",
+                DefinitionId = "test-def",
+                DefinitionVersion = 1,
+                State = "c",
+                Data = new JsonObject(),
+                Seq = 1,
+                CreatedUtc = created
+            },
+            new TransitionRecord(PseudoKey.New(), "child-immut", 1, "b", "go", null, "c", null, DateTimeOffset.UnixEpoch));
+
+        var final = s.Load("child-immut")!;
+        final.State.Should().Be("c");
+        final.ParentId.Should().Be("parent-orig");
+    }
 }

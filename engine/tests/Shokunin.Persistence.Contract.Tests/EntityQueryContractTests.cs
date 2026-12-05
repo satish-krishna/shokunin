@@ -196,4 +196,117 @@ public abstract class EntityQueryContractTests
         // cursor sitting at minute 2.
         page.Items.Select(e => e.Id).Should().Equal("a");
     }
+
+    [Fact]
+    public async Task ParentId_and_RootOnly_filter_direct_children_and_roots()
+    {
+        var (store, q) = NewPair();
+        SeedWithParent(store,
+            ("root-a", null, "root", "idle", EntityStatus.WaitingOnHuman, 1),
+            ("root-b", null, "root", "idle", EntityStatus.WaitingOnHuman, 2),
+            ("child-a1", "root-a", "node", "active", EntityStatus.InProgress, 3),
+            ("child-a2", "root-a", "node", "done", EntityStatus.Completed, 4),
+            ("grandchild-1", "child-a1", "leaf", "active", EntityStatus.WaitingOnHuman, 5),
+            ("child-b1", "root-b", "node", "active", EntityStatus.WaitingOnHuman, 6));
+
+        var roots = await q.Query(
+            new EntityQuery(null, null, null, EntitySort.Id, SortOrder.Asc, null, 50, RootOnly: true),
+            CancellationToken.None);
+        roots.Items.Select(e => e.Id).Should().Equal("root-a", "root-b");
+
+        var directChildrenOfA = await q.Query(
+            new EntityQuery(null, null, null, EntitySort.Id, SortOrder.Asc, null, 50, ParentId: "root-a"),
+            CancellationToken.None);
+        directChildrenOfA.Items.Select(e => e.Id).Should().Equal("child-a1", "child-a2");
+        directChildrenOfA.Items.Should().OnlyContain(e => e.ParentId == "root-a");
+
+        var composed = await q.Query(
+            new EntityQuery("node", "done", EntityStatus.Completed, EntitySort.Id, SortOrder.Asc, null, 50, ParentId: "root-a"),
+            CancellationToken.None);
+        composed.Items.Select(e => e.Id).Should().Equal("child-a2");
+    }
+
+    [Fact]
+    public async Task SummarizeChildren_aggregates_direct_children_and_reflects_transitions()
+    {
+        var (store, q) = NewPair();
+        SeedWithParent(store,
+            ("p1", null, "container", "idle", EntityStatus.WaitingOnHuman, 1),
+            ("c1", "p1", "alpha", "building", EntityStatus.InProgress, 2),
+            ("c2", "p1", "alpha", "done", EntityStatus.Completed, 3),
+            ("c3", "p1", "beta", "open", EntityStatus.WaitingOnHuman, 4),
+            ("gc1", "c1", "gamma", "open", EntityStatus.WaitingOnHuman, 5));
+
+        var empty = await q.SummarizeChildren("no-children", CancellationToken.None);
+        empty.Total.Should().Be(0);
+        empty.Active.Should().Be(0);
+        empty.ByStatus["inProgress"].Should().Be(0);
+        empty.ByStatus["failed"].Should().Be(0);
+
+        var summary = await q.SummarizeChildren("p1", CancellationToken.None);
+        summary.Total.Should().Be(3); // direct children only -- gc1 is excluded
+        summary.Active.Should().Be(2); // c1 (InProgress) + c3 (WaitingOnHuman)
+        summary.ByState["building"].Should().Be(1);
+        summary.ByState["done"].Should().Be(1);
+        summary.ByState["open"].Should().Be(1);
+        summary.ByStatus["inProgress"].Should().Be(1);
+        summary.ByStatus["waitingOnHuman"].Should().Be(1);
+        summary.ByStatus["completed"].Should().Be(1);
+        summary.ByStatus["failed"].Should().Be(0);
+        summary.ByType["alpha"].Total.Should().Be(2);
+        summary.ByType["alpha"].Active.Should().Be(1);
+        summary.ByType["beta"].Total.Should().Be(1);
+        summary.ByType["beta"].Active.Should().Be(1);
+
+        // Transition c1 to Completed and verify the rollup updates immediately.
+        var c1 = store.Load("c1")!;
+        c1.State = "done";
+        c1.Status = EntityStatus.Completed;
+        store.SaveWithLog(
+            c1,
+            new TransitionRecord(PseudoKey.New(), "c1", 0, "building", "finish", null, "done", null, DateTimeOffset.UnixEpoch));
+
+        var after = await q.SummarizeChildren("p1", CancellationToken.None);
+        after.Total.Should().Be(3);
+        after.Active.Should().Be(1);
+        after.ByState["done"].Should().Be(2);
+        after.ByState.ContainsKey("building").Should().BeFalse();
+        after.ByType["alpha"].Active.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task ListParentIds_returns_distinct_non_null_parents()
+    {
+        var (store, q) = NewPair();
+        SeedWithParent(store,
+            ("root-1", null, "container", "idle", EntityStatus.WaitingOnHuman, 1),
+            ("c1", "root-1", "node", "open", EntityStatus.WaitingOnHuman, 2),
+            ("c2", "root-1", "node", "open", EntityStatus.WaitingOnHuman, 3),
+            ("gc1", "c1", "leaf", "open", EntityStatus.WaitingOnHuman, 4));
+
+        var parents = await q.ListParentIds(CancellationToken.None);
+        parents.Should().BeEquivalentTo(new[] { "root-1", "c1" });
+    }
+
+    private static void SeedWithParent(
+        IEntityStore store,
+        params (string Id, string? ParentId, string Type, string State, EntityStatus Status, int MinutesOld)[] rows)
+    {
+        foreach (var r in rows)
+        {
+            store.Create(new EntityInstance
+            {
+                Id = r.Id,
+                ParentId = r.ParentId,
+                EntityType = r.Type,
+                DefinitionId = "d",
+                DefinitionVersion = 1,
+                State = r.State,
+                Status = r.Status,
+                Data = new JsonObject(),
+                Seq = 0,
+                CreatedUtc = Base.AddMinutes(r.MinutesOld)
+            });
+        }
+    }
 }

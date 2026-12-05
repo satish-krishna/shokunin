@@ -34,6 +34,9 @@ public sealed class EntityDocument
     [BsonElement("entityId")]
     public string EntityId { get; set; } = string.Empty;
 
+    [BsonElement("parentId")]
+    public string? ParentId { get; set; }
+
     [BsonElement("entityType")]
     public string EntityType { get; set; } = string.Empty;
 

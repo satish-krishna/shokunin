@@ -17,12 +17,16 @@ public sealed class CreateEntityRequest
     /// readable even when deprecated.</summary>
     public int? Version { get; set; }
 
+    /// <summary>Optional parent entity id forming a tree hierarchy. Immutable once created.</summary>
+    public string? ParentId { get; set; }
+
     public JsonElement Data { get; set; }
 }
 
 public sealed class EntityResponse
 {
     public string Id { get; set; } = "";
+    public string? ParentId { get; set; }
     public string EntityType { get; set; } = "";
     public string DefinitionId { get; set; } = "";
     public int DefinitionVersion { get; set; }
@@ -35,6 +39,7 @@ public sealed class EntityResponse
     public static EntityResponse From(EntityInstance e) => new()
     {
         Id = e.Id,
+        ParentId = e.ParentId,
         EntityType = e.EntityType,
         DefinitionId = e.DefinitionId,
         DefinitionVersion = e.DefinitionVersion,
@@ -62,6 +67,7 @@ public sealed class GetEntityRequest
 public sealed class EntitySummaryResponse
 {
     public string Id { get; set; } = "";
+    public string? ParentId { get; set; }
     public string EntityType { get; set; } = "";
     public string DefinitionId { get; set; } = "";
     public int DefinitionVersion { get; set; }
@@ -81,6 +87,7 @@ public sealed class EntitySummaryResponse
     public static EntitySummaryResponse From(EntityInstance e, IReadOnlyList<string>? fields = null) => new()
     {
         Id = e.Id,
+        ParentId = e.ParentId,
         EntityType = e.EntityType,
         DefinitionId = e.DefinitionId,
         DefinitionVersion = e.DefinitionVersion,
@@ -98,6 +105,8 @@ public sealed class ListEntitiesRequest
     public string? Type { get; set; }
     public string? State { get; set; }
     public string? Status { get; set; }
+    public string? ParentId { get; set; }
+    public bool? RootOnly { get; set; }
 
     /// <summary>Optional JMESPath predicate evaluated against each entity's <c>data</c> object.</summary>
     public string? Filter { get; set; }
@@ -115,6 +124,49 @@ public sealed class ListEntitiesResponse
 {
     public EntitySummaryResponse[] Items { get; set; } = [];
     public string? NextCursor { get; set; }
+}
+
+public sealed class ChildTypeSummaryResponse
+{
+    public int Total { get; set; }
+    public int Active { get; set; }
+    public Dictionary<string, int> ByState { get; set; } = new();
+    public Dictionary<string, int> ByStatus { get; set; } = new();
+
+    public static ChildTypeSummaryResponse From(ChildTypeSummary summary) => new()
+    {
+        Total = summary.Total,
+        Active = summary.Active,
+        ByState = new Dictionary<string, int>(summary.ByState),
+        ByStatus = new Dictionary<string, int>(summary.ByStatus),
+    };
+}
+
+public sealed class ChildSummaryResponse
+{
+    public int Total { get; set; }
+    public int Active { get; set; }
+    public Dictionary<string, int> ByState { get; set; } = new();
+    public Dictionary<string, int> ByStatus { get; set; } = new();
+    public Dictionary<string, ChildTypeSummaryResponse> ByType { get; set; } = new();
+
+    public static ChildSummaryResponse From(ChildSummary summary)
+    {
+        var byType = new Dictionary<string, ChildTypeSummaryResponse>(summary.ByType.Count);
+        foreach (var (type, entry) in summary.ByType)
+        {
+            byType[type] = ChildTypeSummaryResponse.From(entry);
+        }
+
+        return new ChildSummaryResponse
+        {
+            Total = summary.Total,
+            Active = summary.Active,
+            ByState = new Dictionary<string, int>(summary.ByState),
+            ByStatus = new Dictionary<string, int>(summary.ByStatus),
+            ByType = byType,
+        };
+    }
 }
 
 public sealed class TransitionResponse

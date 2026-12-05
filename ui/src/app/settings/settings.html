@@ -88,6 +88,7 @@
       </div>
       <app-connection-form
         [initialValue]="vm.connectionInitial()"
+        [demoAvailable]="vm.hasDemoBackend()"
         (connectLive)="vm.connectLive($event)"
         (useDemo)="vm.useDemo()"
       />

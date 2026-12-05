@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -28,6 +29,8 @@ public sealed class EfEntityQuery(StatechartDbContext db) : IEntityQuery
         if (q.EntityType is not null) rows = rows.Where(r => r.EntityType == q.EntityType);
         if (q.State is not null) rows = rows.Where(r => r.State == q.State);
         if (q.Status is not null) rows = rows.Where(r => r.Status == q.Status);
+        if (q.ParentId is not null) rows = rows.Where(r => r.ParentId == q.ParentId);
+        if (q.RootOnly) rows = rows.Where(r => r.ParentId == null);
 
         rows = ApplyKeyset(rows, q);
         rows = ApplyOrder(rows, q);
@@ -44,6 +47,24 @@ public sealed class EfEntityQuery(StatechartDbContext db) : IEntityQuery
 
         return new EntityPage(items, next);
     }
+
+    public async Task<ChildSummary> SummarizeChildren(string parentId, CancellationToken ct)
+    {
+        var buckets = await db.Entities.AsNoTracking()
+            .Where(r => r.ParentId == parentId)
+            .GroupBy(r => new { r.EntityType, r.State, r.Status })
+            .Select(g => new ChildSummaryBucket(g.Key.EntityType, g.Key.State, g.Key.Status, g.Count()))
+            .ToListAsync(ct);
+
+        return ChildSummary.FromBuckets(buckets);
+    }
+
+    public async Task<IReadOnlyList<string>> ListParentIds(CancellationToken ct) =>
+        await db.Entities.AsNoTracking()
+            .Where(r => r.ParentId != null)
+            .Select(r => r.ParentId!)
+            .Distinct()
+            .ToListAsync(ct);
 
     private static IQueryable<EntityRow> ApplyKeyset(IQueryable<EntityRow> rows, EntityQuery q)
     {
@@ -75,6 +96,7 @@ public sealed class EfEntityQuery(StatechartDbContext db) : IEntityQuery
     private static EntityInstance ToInstance(EntityRow r) => new()
     {
         Id = r.Id,
+        ParentId = r.ParentId,
         EntityType = r.EntityType,
         DefinitionId = r.DefinitionId,
         DefinitionVersion = r.DefinitionVersion,

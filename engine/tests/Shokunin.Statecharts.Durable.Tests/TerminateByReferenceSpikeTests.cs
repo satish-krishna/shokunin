@@ -70,7 +70,7 @@ public class TerminateByReferenceSpikeTests : IClassFixture<PostgresFixture>
     // This double exists purely to satisfy DI construction of that step type.
     private sealed class NoopDispatcher : IStatechartDispatcher
     {
-        public Task<string> Create(string id, string definitionId, int definitionVersion, JsonObject data) =>
+        public Task<string> Create(string id, string definitionId, int definitionVersion, JsonObject data, string? parentId = null) =>
             Task.FromResult(id);
         public Task<DispatchOutcome> Dispatch(string entityId, StateEvent evt) =>
             Task.FromResult(DispatchOutcome.Transitioned);

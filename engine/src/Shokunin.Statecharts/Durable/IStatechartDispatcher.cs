@@ -18,9 +18,10 @@ public interface IStatechartDispatcher
     /// Seeds a new entity at the resolved definition's initial state and returns its id. The entity is
     /// PINNED to <paramref name="definitionId"/> and <paramref name="definitionVersion"/> for its whole
     /// life: every later transition resolves that exact version, never a later publish against the same
-    /// id (ADR-0031).
+    /// id (ADR-0031). When <paramref name="parentId"/> is supplied, it must refer to an existing entity
+    /// and is persisted immutably for the entity's lifetime.
     /// </summary>
-    Task<string> Create(string id, string definitionId, int definitionVersion, JsonObject data);
+    Task<string> Create(string id, string definitionId, int definitionVersion, JsonObject data, string? parentId = null);
 
     /// <summary>
     /// Applies one event to <paramref name="entityId"/> by starting a single

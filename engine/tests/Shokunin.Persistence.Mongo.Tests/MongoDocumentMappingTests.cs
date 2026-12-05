@@ -47,6 +47,7 @@ public sealed class MongoDocumentMappingTests
         var doc = new EntityDocument
         {
             EntityId = "e-1",
+            ParentId = "parent-1",
             EntityType = "feature",
             DefinitionId = "feature-def",
             DefinitionVersion = 2,
@@ -63,6 +64,7 @@ public sealed class MongoDocumentMappingTests
         bson.Names.Should().BeEquivalentTo(new[]
         {
             "entityId",
+            "parentId",
             "entityType",
             "definitionId",
             "definitionVersion",
