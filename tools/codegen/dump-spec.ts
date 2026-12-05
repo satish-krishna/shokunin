@@ -8,8 +8,9 @@
 // giving Program.cs an --export-openapi early exit, which would add a second boot path through the
 // most order-sensitive file in the repository.
 
-import { mkdir, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 
 const PORT = 5199;
 const SPEC_URL = `http://localhost:${PORT}/openapi/v1.json`;
@@ -29,6 +30,8 @@ async function dumpSpec(): Promise<unknown> {
   );
   if (build.exitCode !== 0) throw new Error("the host failed to build");
 
+  const tempStore = await mkdtemp(join(tmpdir(), "shokunin-codegen-"));
+
   // Run the built dll rather than `dotnet run`: `dotnet run` launches the app as a child process
   // that survives proc.kill(), leaving a zombie holding a lock on the build output.
   const dll = `${process.cwd()}/${HOST_DLL}`;
@@ -38,6 +41,7 @@ async function dumpSpec(): Promise<unknown> {
       ...process.env,
       ASPNETCORE_URLS: `http://localhost:${PORT}`,
       ASPNETCORE_ENVIRONMENT: "Development",
+      Workflows__ConnectionString: tempStore,
     },
     stdout: "ignore",
     stderr: "inherit",
@@ -53,12 +57,11 @@ async function dumpSpec(): Promise<unknown> {
       }
       await Bun.sleep(1000);
     }
-    throw new Error(
-      "the host did not serve the OpenAPI spec within 60s -- is Postgres running? (docker compose up -d)",
-    );
+    throw new Error("the host did not serve the OpenAPI spec within 60s");
   } finally {
     proc.kill();
     await proc.exited;
+    await rm(tempStore, { recursive: true, force: true });
   }
 }
 
