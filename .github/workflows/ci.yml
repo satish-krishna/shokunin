@@ -208,7 +208,9 @@ jobs:
       - name: Install UI dependencies
         if: needs.changes.outputs.code == 'true'
         working-directory: ui
-        run: npm ci
+        run: |
+          npm install -g npm@12.2.2
+          npm ci
       - name: Lint, wiring, drift counter, and WCAG AA contrast gates
         if: needs.changes.outputs.code == 'true'
         working-directory: ui
