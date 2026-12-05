@@ -22,9 +22,11 @@ npm start
 
 By default Studio boots against the in-memory **Interactive Demo Store** so every screen works immediately without a running backend. Open **Settings** to connect to a live Shokunin host URL and optional bearer token.
 
-## Embedding as a Dojo Module
+## Embedding as a Dojo Module (`@satish-krishna/shokunin-studio`)
 
-Import the route tree, providers, and icon bundle from `src/studio-module.ts` inside your Dojo host router configuration:
+Build the Angular Package Format (APF) library locally with `npm run build:lib` (outputs to `ui/dist/shokunin-studio-pkg`), or install `@satish-krishna/shokunin-studio` from GitHub Packages (published automatically alongside the NuGet packages and `@satish-krishna/shokunin-client` by `.github/workflows/publish-packages.yml`).
+
+Add the Flow, Monaco, and Studio styles to Dojo's `angular.json` (`styles`), add `@source "../node_modules/@satish-krishna/shokunin-studio";` to Dojo's `src/styles.css`, and mount `SHOKUNIN_STUDIO_ROUTES`:
 
 ```ts
 import { provideIcons } from '@ng-icons/core';
@@ -34,7 +36,7 @@ import {
   SHOKUNIN_STUDIO_ICONS,
   SHOKUNIN_STUDIO_ROUTES,
   provideShokuninStudio,
-} from './shokunin-studio';
+} from '@satish-krishna/shokunin-studio';
 
 export const dojoRoutes = [
   {
@@ -44,8 +46,8 @@ export const dojoRoutes = [
         mode: 'embedded',
         basePath: '/shokunin',
         backend: new HttpStudioBackend(
-          createShokuninClient({ baseUrl: 'https://shokunin.internal', getAccessToken: () => auth.token() }),
-          'https://shokunin.internal',
+          createShokuninClient({ baseUrl: '/shokunin', getAccessToken: () => auth.token() }),
+          'Dojo Shokunin',
         ),
         scopes: auth.shokuninScopesSignal,
         host: {
@@ -55,12 +57,13 @@ export const dojoRoutes = [
       }),
       provideIcons(SHOKUNIN_STUDIO_ICONS),
     ],
-    loadChildren: () => Promise.resolve(SHOKUNIN_STUDIO_ROUTES),
+    loadChildren: () =>
+      import('@satish-krishna/shokunin-studio').then((m) => m.SHOKUNIN_STUDIO_ROUTES),
   },
 ];
 ```
 
-In `embedded` mode Studio omits the outer sidebar and topbar chrome, inherits Dojo's auth token, scopes, and dark-mode CSS tokens, and emits cross-module callbacks (`onEntitySelected`, `onDefinitionPublished`, `onRunLaunched`).
+In `embedded` mode `SHOKUNIN_STUDIO_ROUTES` renders `StudioShell` (relative links for `statecharts`, `workflows`, `entities`, `runs`, `settings`, backend status badge, and full-height router outlet) while omitting the standalone sidebar/topbar chrome. If Dojo renders those links directly in its own sidebar, mount `SHOKUNIN_STUDIO_CHILD_ROUTES` instead.
 
 ## Verification Commands
 
@@ -70,6 +73,7 @@ npm run check:wiring   # Verify every public ViewModel and component member is w
 npm run count          # Confirm 0 angular-jig primitive/icon/style violations
 npm run check:contrast # Verify WCAG AA contrast ratios for all theme token pairs
 npm test               # Run Vitest unit & wiring tests
-npm run build          # Build @satish-krishna/shokunin-client + production Angular bundle
+npm run build          # Build @satish-krishna/shokunin-client + standalone Angular app
+npm run build:lib      # Build @satish-krishna/shokunin-studio Angular Package Format library
 npm run check:boot     # Playwright boot check across all 5 routes (requires Chromium)
 ```

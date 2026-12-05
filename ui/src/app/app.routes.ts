@@ -1,11 +1,10 @@
 import { Routes } from '@angular/router';
 
 /**
- * Lazy-loaded routes for Shokunin Studio.
- * Mountable directly as the standalone root routes or as a child route tree inside Dojo:
- * `{ path: 'shokunin', loadChildren: () => import('@shokunin/studio').then((m) => m.SHOKUNIN_STUDIO_ROUTES) }`
+ * Leaf routes for the five Shokunin Studio screens without an enclosing shell.
+ * Used directly by the standalone app shell and exported for hosts that render their own navigation.
  */
-export const SHOKUNIN_STUDIO_ROUTES: Routes = [
+export const SHOKUNIN_STUDIO_CHILD_ROUTES: Routes = [
   { path: '', pathMatch: 'full', redirectTo: 'statecharts' },
   {
     path: 'statecharts',
@@ -29,4 +28,16 @@ export const SHOKUNIN_STUDIO_ROUTES: Routes = [
   },
 ];
 
-export const routes: Routes = SHOKUNIN_STUDIO_ROUTES;
+/**
+ * Self-contained route tree for embedding Shokunin Studio inside Dojo or another Angular host.
+ * Wraps the five Studio screens in `StudioShell` (relative sub-navigation, backend badge, and toasts).
+ */
+export const SHOKUNIN_STUDIO_ROUTES: Routes = [
+  {
+    path: '',
+    loadComponent: () => import('./studio-shell/studio-shell').then((m) => m.StudioShell),
+    children: SHOKUNIN_STUDIO_CHILD_ROUTES,
+  },
+];
+
+export const routes: Routes = SHOKUNIN_STUDIO_CHILD_ROUTES;

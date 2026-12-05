@@ -192,3 +192,40 @@ jobs:
       - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile
       - run: bunx commitlint --from ${{ github.event.pull_request.base.sha }} --to ${{ github.sha }}
+
+  ui-verify:
+    needs: changes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        if: needs.changes.outputs.code == 'true'
+      - uses: actions/setup-node@v4
+        if: needs.changes.outputs.code == 'true'
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: ui/package-lock.json
+      - name: Install UI dependencies
+        if: needs.changes.outputs.code == 'true'
+        working-directory: ui
+        run: npm ci
+      - name: Lint, wiring, drift counter, and WCAG AA contrast gates
+        if: needs.changes.outputs.code == 'true'
+        working-directory: ui
+        run: |
+          npm run lint
+          npm run check:wiring
+          npm run count
+          npm run check:contrast
+      - name: Run UI unit tests
+        if: needs.changes.outputs.code == 'true'
+        working-directory: ui
+        run: |
+          npm run build:client
+          npm test
+      - name: Build standalone app and @satish-krishna/shokunin-studio APF package
+        if: needs.changes.outputs.code == 'true'
+        working-directory: ui
+        run: |
+          npm run build
+          npm run build:lib

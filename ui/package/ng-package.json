@@ -1,0 +1,18 @@
+{
+  "$schema": "../node_modules/ng-packagr/ng-package.schema.json",
+  "dest": "../../dist/shokunin-studio-pkg",
+  "lib": {
+    "entryFile": "../studio-package-entry.ts"
+  },
+  "assets": [
+    "./styles.css",
+    "./README.md"
+  ],
+  "allowedNonPeerDependencies": [
+    "@dagrejs/dagre",
+    "class-variance-authority",
+    "clsx",
+    "jsonc-parser",
+    "tailwind-merge"
+  ]
+}

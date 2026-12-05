@@ -3,6 +3,7 @@
 # Compiled output
 /dist
 /tmp
+/.tmp-pkg-build
 /out-tsc
 /bazel-out
 

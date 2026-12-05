@@ -41,11 +41,11 @@ export class SkMonacoLoader {
       g.MonacoEnvironment = {
         getWorker: (_moduleId: string, label: string) => {
           if (label === 'json') {
-            return new Worker(new URL('./json.worker', import.meta.url), {
+            return new Worker(new URL('./json.worker.js', import.meta.url), {
               type: 'module',
             });
           }
-          return new Worker(new URL('./editor.worker', import.meta.url), {
+          return new Worker(new URL('./editor.worker.js', import.meta.url), {
             type: 'module',
           });
         },
