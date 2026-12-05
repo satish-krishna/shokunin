@@ -2,10 +2,16 @@
   "name": "shokunin-tooling",
   "private": true,
   "license": "MIT",
-  "description": "Bun tooling for the Shokunin repo: OpenAPI-to-TypeScript client codegen and commit linting.",
+  "description": "Bun tooling for the Shokunin repo: OpenAPI-to-TypeScript client codegen, commit linting, and dev/build scripts.",
   "scripts": {
     "dump-spec": "bun run tools/codegen/dump-spec.ts",
-    "codegen": "bun run dump-spec && bunx openapi-codegen gen shokunin"
+    "codegen": "bun run dump-spec && bunx openapi-codegen gen shokunin",
+    "build:host": "dotnet build service/src/Shokunin.Host -maxcpucount:1",
+    "build:ui": "npm --prefix ui run build",
+    "build": "bun run build:host && bun run build:ui",
+    "start:host": "bun run build:host && dotnet run --no-build --project service/src/Shokunin.Host -e ASPNETCORE_ENVIRONMENT=Development",
+    "start:ui": "npm --prefix ui run build:client && npm --prefix ui start",
+    "start": "bun run tools/dev/start.ts"
   },
   "devDependencies": {
     "@commitlint/cli": "21.2.1",
