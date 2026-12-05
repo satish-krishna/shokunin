@@ -1,6 +1,7 @@
 {
   "name": "@satish-krishna/shokunin-client",
   "version": "0.1.0-local",
+  "license": "MIT",
   "description": "Typed TypeScript HTTP client for the Shokunin orchestration service (browsers, Tauri/Electron desktop apps, Node.js, and Bun).",
   "type": "module",
   "main": "./dist/index.js",

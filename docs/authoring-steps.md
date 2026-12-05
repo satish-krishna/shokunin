@@ -2,19 +2,19 @@
 
 External systems that author custom Shokunin workflow steps only need a single NuGet package: **`Shokunin.Workflows`**. It has no internal project dependencies and ships `SchemaStep<TInput, TOutput>`, `ShokuninJsonOptions`, `JsonNodeMerge`, `IStepTypeRegistry`, `IStepSchemaProvider`, and `ShokuninDefinitionLoader` so step libraries can both implement and unit-test their steps against the real loader and schema validator.
 
-## Private GitHub Packages NuGet feed
+## GitHub Packages NuGet feed
 
-`Shokunin.Workflows` is published to this repository's private GitHub Packages NuGet feed:
+`Shokunin.Workflows` is published to GitHub Packages NuGet:
 
 ```
 https://nuget.pkg.github.com/satish-krishna/index.json
 ```
 
-Because `satish-krishna/shokunin` is a private repository and `Shokunin.Workflows.csproj` declares `<RepositoryUrl>https://github.com/satish-krishna/shokunin</RepositoryUrl>`, the published package automatically inherits private visibility.
+Because `satish-krishna/shokunin` is public, its packages are publicly readable on GitHub Packages. GitHub Packages still requires an authenticated token (`read:packages` locally, or the default `GITHUB_TOKEN` with `packages: read` in GitHub Actions) when restoring from `nuget.pkg.github.com`.
 
 ### Authenticating from a consumer repo or local workstation
 
-Create a GitHub Personal Access Token (classic) with the `read:packages` scope (or, in GitHub Actions inside an org/repo granted access to this package, use `GITHUB_TOKEN` with `packages: read`). Export it in your shell (never commit a token to `nuget.config`):
+Create a GitHub Personal Access Token (classic) with the `read:packages` scope (or, in GitHub Actions, use the built-in `GITHUB_TOKEN` with `packages: read`). Export it in your shell (never commit a token to `nuget.config`):
 
 ```bash
 export SHOKUNIN_NUGET_TOKEN="<your-pat-with-read-packages>"

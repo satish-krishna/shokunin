@@ -59,3 +59,7 @@ dotnet test Shokunin.sln -maxcpucount:1
 The `-maxcpucount:1` flag is required for solution-wide runs (see `CLAUDE.md` and `docs/system-constraints.md`). Set `SHOKUNIN_TEST_TIMEOUT_SCALE=3` to reproduce CI's widened durable-test deadlines locally.
 
 Commits follow Conventional Commits and are linted by CI on every pull request. Enable the same check locally, once per clone, with `git config core.hooksPath .githooks`.
+
+## License
+
+Shokunin is licensed under the [MIT License](LICENSE).

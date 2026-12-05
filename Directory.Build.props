@@ -17,7 +17,8 @@
     <!-- Overridden in CI via -p:Version from the release tag or workflow_dispatch input. -->
     <Version>0.1.0-local</Version>
     <Authors>SatishKrishna Pilla</Authors>
-    <!-- Links every package to this private repository on GitHub Packages so it inherits private visibility. -->
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <!-- Links every package to this repository on GitHub Packages. -->
     <RepositoryUrl>https://github.com/satish-krishna/shokunin</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <!-- GitHub Packages does not host a separate .snupkg symbol server; embed PDBs in the assembly. -->
