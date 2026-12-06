@@ -41,7 +41,15 @@ export {
 } from './app/core/host-context';
 export { StudioService } from './app/core/studio.service';
 export { PreferencesService, type Preferences, type ThemeChoice } from './app/preferences/preferences.service';
-export { SkStatechartFlow, SkWorkflowFlow } from '@shokunin/ui/flow';
+export {
+  SkStatechartFlow,
+  SkWorkflowFlow,
+  type StatechartEdgeReassignEvent,
+  type StatechartEdgeRef,
+  type WorkflowAddChildEvent,
+  type WorkflowEdgeReassignEvent,
+  type WorkflowEdgeRef,
+} from '@shokunin/ui/flow';
 export {
   SkMonacoDiff,
   SkMonacoEditor,

@@ -29,6 +29,22 @@ const DEMO_STEPS: DiscoveryStepModel[] = [
     icon: 'globe',
     deprecated: false,
     capabilities: { isContainer: false, allowsBodyWriteBack: false, supportsInputPath: true, supportsOutputPath: true, supportsNext: true, supportsOutcomes: true, supportsOnError: true },
+    inputSchema: {
+      type: 'object',
+      required: ['url', 'method'],
+      properties: {
+        url: { type: 'string', description: 'Target HTTP URL.' },
+        method: { type: 'string', enum: ['GET', 'POST', 'PUT', 'DELETE'] },
+        body: { type: 'object' },
+      },
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        statusCode: { type: 'integer' },
+        body: { type: 'object' },
+      },
+    },
     outputEnumFields: [],
   },
   {
@@ -42,6 +58,21 @@ const DEMO_STEPS: DiscoveryStepModel[] = [
     icon: 'check-circle',
     deprecated: false,
     capabilities: { isContainer: false, allowsBodyWriteBack: false, supportsInputPath: true, supportsOutputPath: true, supportsNext: true, supportsOutcomes: true, supportsOnError: true },
+    inputSchema: {
+      type: 'object',
+      required: ['branch'],
+      properties: {
+        branch: { type: 'string' },
+        commitSha: { type: 'string' },
+      },
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        verdict: { type: 'string', enum: ['passed', 'flaky', 'failed'] },
+        durationMs: { type: 'integer' },
+      },
+    },
     outputEnumFields: [{ path: '$.ci.verdict', values: ['passed', 'flaky', 'failed'] }],
     defaultOutcomePath: '$.ci.verdict',
   },
@@ -83,6 +114,19 @@ const DEMO_STEPS: DiscoveryStepModel[] = [
     icon: 'send',
     deprecated: false,
     capabilities: { isContainer: false, allowsBodyWriteBack: false, supportsInputPath: true, supportsOutputPath: true, supportsNext: true, supportsOutcomes: false, supportsOnError: true },
+    outputEnumFields: [],
+  },
+  {
+    logicalName: 'audit-checkpoint',
+    kind: 'customStep',
+    displayName: 'Audit Checkpoint',
+    description: 'Host-registered StepBody recording an immutable compliance checkpoint without JSONPath data binding.',
+    category: 'Compliance',
+    tags: ['audit', 'custom'],
+    version: '1.0.0',
+    icon: 'shield',
+    deprecated: false,
+    capabilities: { isContainer: false, allowsBodyWriteBack: false, supportsInputPath: false, supportsOutputPath: false, supportsNext: true, supportsOutcomes: false, supportsOnError: true },
     outputEnumFields: [],
   },
   // All 9 Built-in Shapes from BuiltInStepShapeCatalog.cs
