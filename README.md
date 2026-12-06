@@ -10,7 +10,7 @@ Watch the narrated end-to-end **Define → Dry-Run → Publish → Run** walkthr
 
 [![Watch the Shokunin Studio guided walkthrough (2:00, with voiceover)](docs/media/shokunin-demo-poster.png)](docs/media/shokunin.mp4)
 
-> [▶ Watch `docs/media/shokunin.mp4`](docs/media/shokunin.mp4) — covers creating an unpublished workflow draft from a blueprint, adding steps from Discovery, publishing & launching a live run, dry-running an Expense Approval statechart lifecycle, and advancing a schema-driven entity with a full transition audit log.
+> [▶ Watch `docs/media/shokunin.mp4`](https://github.com/user-attachments/assets/23a960ba-c112-42c6-b4d7-877c5379c8b7) — covers creating an unpublished workflow draft from a blueprint, adding steps from Discovery, publishing & launching a live run, dry-running an Expense Approval statechart lifecycle, and advancing a schema-driven entity with a full transition audit log.
 
 ## Architecture & Domain Agnosticism
 
