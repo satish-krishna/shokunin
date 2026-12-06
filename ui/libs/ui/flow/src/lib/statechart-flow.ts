@@ -5,10 +5,27 @@ import {
   EFMarkerType,
   FCanvasComponent,
   type FCreateConnectionEvent,
+  type FDeleteSelectedEvent,
   FFlowModule,
   type FMoveNodesEvent,
+  type FReassignConnectionEvent,
+  FZoomDirective,
+  provideFFlow,
+  withA11y,
 } from '@foblex/flow';
 import type { LayoutMap, StatechartDefinitionModel } from '../../../../../src/app/core/models';
+
+export interface StatechartEdgeRef {
+  from: string;
+  to: string;
+}
+
+export interface StatechartEdgeReassignEvent {
+  previousFrom: string;
+  previousTo: string;
+  nextFrom: string | null;
+  nextTo: string | null;
+}
 
 interface ScNodeView {
   name: string;
@@ -17,9 +34,11 @@ interface ScNodeView {
   isTerminal: boolean;
   activity?: string;
   deadlineText?: string;
+  transitionCount: number;
   isSelected: boolean;
   isActive: boolean;
   isVisited: boolean;
+  canDelete: boolean;
   sourceConnectorId: string;
   targetConnectorId: string;
 }
@@ -33,11 +52,13 @@ interface ScEdgeView {
   label: string;
   isVisited: boolean;
   isHighlighted: boolean;
+  isSelected: boolean;
 }
 
 @Component({
   selector: 'sk-statechart-flow',
   imports: [FFlowModule],
+  providers: [provideFFlow(withA11y())],
   template: `
     <div class="sk-flow-frame">
       <f-flow
@@ -47,6 +68,8 @@ interface ScEdgeView {
         (fFullRendered)="onFlowRendered()"
         (fMoveNodes)="onMoveNodes($event)"
         (fCreateConnection)="onCreateConnection($event)"
+        (fReassignConnection)="onReassignConnection($event)"
+        (fDeleteSelected)="onDeleteSelected($event)"
       >
         <f-background>
           <f-circle-pattern />
@@ -66,6 +89,7 @@ interface ScEdgeView {
               [fReassignDisabled]="readonly()"
               [class.sk-edge-visited]="edge.isVisited"
               [class.sk-edge-highlight]="edge.isHighlighted"
+              [class.sk-edge-selected]="edge.isSelected"
             >
               <svg viewBox="0 0 10 10" fMarker [type]="markerEnd" [height]="8" [width]="8" [refX]="7" [refY]="5">
                 <path d="M 0 1 L 10 5 L 0 9 z" fill="currentColor" />
@@ -75,9 +99,22 @@ interface ScEdgeView {
                 [position]="0.5"
                 class="sk-edge-chip"
                 [class.sk-edge-chip-visited]="edge.isVisited"
-                (click)="onEdgeClick($event, edge.from)"
+                [class.sk-edge-chip-selected]="edge.isSelected"
+                (click)="onEdgeClick($event, edge.from, edge.to)"
               >
-                {{ edge.label }}
+                <span>{{ edge.label }}</span>
+                @if (!readonly()) {
+                  <button
+                    type="button"
+                    fDragBlocker
+                    class="sk-chip-remove"
+                    [attr.aria-label]="'Remove transition from ' + edge.from + ' to ' + edge.to"
+                    title="Remove transitions on this edge"
+                    (click)="onEdgeDeleteClick($event, edge.from, edge.to)"
+                  >
+                    ×
+                  </button>
+                }
               </div>
             </f-connection>
           }
@@ -94,7 +131,7 @@ interface ScEdgeView {
               [class.sk-sc-node-active]="node.isActive"
               [class.sk-sc-node-terminal]="node.isTerminal"
               [class.sk-sc-node-visited]="node.isVisited && !node.isActive"
-              (click)="selectState.emit(node.name)"
+              (click)="onNodeClick(node.name)"
             >
               <div
                 fConnector
@@ -114,6 +151,18 @@ interface ScEdgeView {
                 @if (node.isTerminal) {
                   <span class="sk-pill sk-pill-term">END</span>
                 }
+                @if (!readonly() && node.canDelete) {
+                  <button
+                    type="button"
+                    fDragBlocker
+                    class="sk-node-remove"
+                    [attr.aria-label]="'Delete state ' + node.name"
+                    title="Delete state"
+                    (click)="onNodeDeleteClick($event, node.name)"
+                  >
+                    ×
+                  </button>
+                }
               </div>
 
               <div class="sk-sc-node-sub">
@@ -122,7 +171,9 @@ interface ScEdgeView {
                 } @else if (node.isTerminal) {
                   <span class="sk-muted">terminal state</span>
                 } @else {
-                  <span class="sk-muted">waiting on event</span>
+                  <span class="sk-muted">
+                    {{ node.transitionCount }} {{ node.transitionCount === 1 ? 'transition' : 'transitions' }}
+                  </span>
                 }
               </div>
 
@@ -150,6 +201,8 @@ interface ScEdgeView {
       </f-flow>
 
       <div class="sk-flow-hud">
+        <button type="button" class="sk-hud-btn" aria-label="Zoom out" title="Zoom out" (click)="zoomOut()">−</button>
+        <button type="button" class="sk-hud-btn" aria-label="Zoom in" title="Zoom in" (click)="zoomIn()">+</button>
         <button type="button" class="sk-hud-btn" (click)="fitView()">Fit</button>
         <button type="button" class="sk-hud-btn" (click)="resetView()">100%</button>
       </div>
@@ -220,6 +273,24 @@ interface ScEdgeView {
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
+      flex: 1;
+      min-width: 0;
+    }
+    .sk-node-remove {
+      background: transparent;
+      border: 0;
+      color: var(--muted-foreground);
+      font-size: 0.875rem;
+      line-height: 1;
+      padding: 0.0625rem 0.25rem;
+      border-radius: 0.25rem;
+      cursor: pointer;
+      opacity: 0.7;
+    }
+    .sk-node-remove:hover {
+      background: color-mix(in srgb, var(--destructive) 16%, transparent);
+      color: var(--destructive);
+      opacity: 1;
     }
     .sk-pill {
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -284,6 +355,9 @@ interface ScEdgeView {
       border: 2px solid var(--card);
     }
     .sk-edge-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.25rem;
       padding: 0.125rem 0.5rem;
       border-radius: 0.3125rem;
       background: var(--card);
@@ -297,6 +371,24 @@ interface ScEdgeView {
     .sk-edge-chip-visited {
       border-color: var(--success);
       color: var(--success);
+    }
+    .sk-edge-chip-selected {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 1px var(--primary);
+    }
+    .sk-chip-remove {
+      background: transparent;
+      border: 0;
+      color: var(--muted-foreground);
+      font-size: 0.875rem;
+      line-height: 1;
+      padding: 0 0.1875rem;
+      border-radius: 0.25rem;
+      cursor: pointer;
+    }
+    .sk-chip-remove:hover {
+      background: color-mix(in srgb, var(--destructive) 16%, transparent);
+      color: var(--destructive);
     }
     .sk-flow-hud {
       position: absolute;
@@ -331,14 +423,19 @@ export class SkStatechartFlow {
   readonly definition = input.required<StatechartDefinitionModel>();
   readonly layout = input<LayoutMap>({});
   readonly selectedState = input<string | null>(null);
+  readonly selectedEdge = input<StatechartEdgeRef | null>(null);
   readonly activeState = input<string | null>(null);
   readonly visitedStates = input<ReadonlySet<string>>(new Set());
   readonly visitedEdges = input<ReadonlySet<string>>(new Set());
   readonly readonly = input<boolean>(false);
 
   readonly selectState = output<string>();
+  readonly selectEdge = output<StatechartEdgeRef | null>();
   readonly nodesMoved = output<LayoutMap>();
-  readonly transitionConnected = output<{ from: string; to: string }>();
+  readonly transitionConnected = output<StatechartEdgeRef>();
+  readonly transitionReassigned = output<StatechartEdgeReassignEvent>();
+  readonly edgeDeleted = output<StatechartEdgeRef>();
+  readonly stateDeleted = output<string>();
 
   protected readonly connectionType = EFConnectionType.BEZIER;
   protected readonly markerEnd = EFMarkerType.END_ALL_STATES;
@@ -346,6 +443,7 @@ export class SkStatechartFlow {
   protected readonly sideRight = EFConnectableSide.RIGHT;
 
   private readonly canvas = viewChild(FCanvasComponent);
+  private readonly zoom = viewChild(FZoomDirective);
 
   protected readonly nodes = computed<ScNodeView[]>(() => {
     const def = this.definition();
@@ -353,16 +451,20 @@ export class SkStatechartFlow {
     const sel = this.selectedState();
     const act = this.activeState();
     const vis = this.visitedStates();
-    return Object.entries(def.states ?? {}).map(([name, sDef], idx) => ({
+    const entries = Object.entries(def.states ?? {});
+    const canDelete = entries.length > 1;
+    return entries.map(([name, sDef], idx) => ({
       name,
       position: lay[name] ?? { x: 60 + (idx % 4) * 250, y: 60 + Math.floor(idx / 4) * 160 },
       isInitial: def.initial === name,
       isTerminal: !!sDef.terminal,
       activity: sDef.activity,
       deadlineText: sDef.deadline ? `${sDef.deadline.after} -> ${sDef.deadline.emit}` : undefined,
+      transitionCount: Object.values(sDef.on ?? {}).reduce((sum, list) => sum + list.length, 0),
       isSelected: sel === name,
       isActive: act === name,
       isVisited: vis.has(name),
+      canDelete,
       sourceConnectorId: `sc-out:${name}`,
       targetConnectorId: `sc-in:${name}`,
     }));
@@ -372,6 +474,7 @@ export class SkStatechartFlow {
     const def = this.definition();
     const states = def.states ?? {};
     const sel = this.selectedState();
+    const selEdge = this.selectedEdge();
     const visEdges = this.visitedEdges();
     const grouped = new Map<string, { from: string; to: string; events: string[]; guarded: boolean }>();
 
@@ -395,6 +498,7 @@ export class SkStatechartFlow {
           ? uniqueEvents[0] + (g.guarded ? ' [guard]' : '')
           : `${uniqueEvents[0]} +${uniqueEvents.length - 1}`;
       const isVisited = uniqueEvents.some((ev) => visEdges.has(`${g.from}|${ev}|${g.to}`));
+      const isSelected = !!selEdge && selEdge.from === g.from && selEdge.to === g.to;
       return {
         id: `sc-edge:${key}`,
         from: g.from,
@@ -403,7 +507,8 @@ export class SkStatechartFlow {
         targetId: `sc-in:${g.to}`,
         label,
         isVisited,
-        isHighlighted: sel === g.from || sel === g.to,
+        isHighlighted: isSelected || sel === g.from || sel === g.to,
+        isSelected,
       };
     });
   });
@@ -418,6 +523,14 @@ export class SkStatechartFlow {
 
   protected resetView(): void {
     this.canvas()?.resetScaleAndCenter(true, false);
+  }
+
+  protected zoomIn(): void {
+    this.zoom()?.zoomIn();
+  }
+
+  protected zoomOut(): void {
+    this.zoom()?.zoomOut();
   }
 
   protected onMoveNodes(ev: FMoveNodesEvent): void {
@@ -437,8 +550,67 @@ export class SkStatechartFlow {
     }
   }
 
-  protected onEdgeClick(ev: MouseEvent, fromState: string): void {
+  protected onReassignConnection(ev: FReassignConnectionEvent): void {
+    if (this.readonly()) return;
+    const previousFrom = ev.previousSourceId.replace(/^sc-out:/, '');
+    const previousTo = ev.previousTargetId.replace(/^sc-in:/, '');
+    const nextFrom = ev.nextSourceId ? ev.nextSourceId.replace(/^sc-out:/, '') : null;
+    const nextTo = ev.nextTargetId ? ev.nextTargetId.replace(/^sc-in:/, '') : null;
+    if (!previousFrom || !previousTo) return;
+    if (!nextFrom || !nextTo) {
+      this.edgeDeleted.emit({ from: previousFrom, to: previousTo });
+      return;
+    }
+    if (previousFrom === nextFrom && previousTo === nextTo) return;
+    this.transitionReassigned.emit({ previousFrom, previousTo, nextFrom, nextTo });
+  }
+
+  protected onDeleteSelected(ev: FDeleteSelectedEvent): void {
+    if (this.readonly()) return;
+    for (const connId of ev.connectionIds ?? []) {
+      const parsed = this.parseEdgeId(connId);
+      if (parsed) this.edgeDeleted.emit(parsed);
+    }
+    const stateCount = Object.keys(this.definition().states ?? {}).length;
+    if (stateCount > 1) {
+      for (const nodeId of ev.nodeIds ?? []) {
+        this.stateDeleted.emit(nodeId);
+      }
+    }
+  }
+
+  protected onNodeClick(name: string): void {
+    this.selectEdge.emit(null);
+    this.selectState.emit(name);
+  }
+
+  protected onNodeDeleteClick(ev: MouseEvent, name: string): void {
     ev.stopPropagation();
+    if (!this.readonly()) {
+      this.stateDeleted.emit(name);
+    }
+  }
+
+  protected onEdgeClick(ev: MouseEvent, fromState: string, toState: string): void {
+    ev.stopPropagation();
+    this.selectEdge.emit({ from: fromState, to: toState });
     this.selectState.emit(fromState);
+  }
+
+  protected onEdgeDeleteClick(ev: MouseEvent, fromState: string, toState: string): void {
+    ev.stopPropagation();
+    if (!this.readonly()) {
+      this.edgeDeleted.emit({ from: fromState, to: toState });
+    }
+  }
+
+  private parseEdgeId(connId: string): StatechartEdgeRef | null {
+    if (!connId.startsWith('sc-edge:')) return null;
+    const body = connId.slice('sc-edge:'.length);
+    const sep = body.indexOf('=>');
+    if (sep <= 0) return null;
+    const from = body.slice(0, sep);
+    const to = body.slice(sep + 2);
+    return from && to ? { from, to } : null;
   }
 }

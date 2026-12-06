@@ -25,7 +25,7 @@
 }
 
 .workflows__workspace {
-  @apply grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-hidden lg:grid-cols-[260px_1fr_320px];
+  @apply grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-hidden lg:grid-cols-[260px_1fr_360px];
 }
 
 .workflows__workspace--wide {
@@ -112,10 +112,30 @@
   @apply flex items-center justify-between gap-2;
 }
 
+.workflows__section {
+  @apply grid gap-2;
+}
+
+.workflows__branch-group {
+  @apply grid gap-1.5;
+}
+
+.workflows__child-row {
+  @apply grid grid-cols-[1fr_auto] items-center gap-1.5;
+}
+
+.workflows__two-col {
+  @apply grid grid-cols-2 items-center gap-2;
+}
+
 .workflows__outcome-row {
-  @apply grid grid-cols-[auto_1fr] items-center gap-2;
+  @apply grid grid-cols-[1fr_1fr_auto] items-center gap-1.5;
 }
 
 .workflows__toggle {
   @apply flex items-center gap-2;
+}
+
+.workflows__meta-badges {
+  @apply flex flex-wrap items-center gap-1.5;
 }

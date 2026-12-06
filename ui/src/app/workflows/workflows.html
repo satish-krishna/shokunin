@@ -17,6 +17,12 @@
     </div>
 
     <div class="workflows__actions">
+      <button hlmBtn size="icon-sm" variant="outline" aria-label="Undo workflow change" [disabled]="!vm.canUndo()" (click)="vm.undo()">
+        <ng-icon hlmIcon name="lucideUndo2" />
+      </button>
+      <button hlmBtn size="icon-sm" variant="outline" aria-label="Redo workflow change" [disabled]="!vm.canRedo()" (click)="vm.redo()">
+        <ng-icon hlmIcon name="lucideRedo2" />
+      </button>
       <button hlmBtn size="sm" variant="outline" (click)="vm.autoLayout()">Layout</button>
       <button hlmBtn size="sm" variant="outline" (click)="vm.runWorkflow()">
         <ng-icon hlmIcon name="lucidePlay" />
@@ -101,9 +107,13 @@
             [layout]="vm.layout()"
             [discoverySteps]="vm.discoverySteps()"
             [selectedStepId]="vm.selectedStepId()"
-            (selectStep)="vm.selectedStepId.set($event)"
+            (selectStep)="vm.onSelectStep($event)"
             (nodesMoved)="vm.layout.set($event)"
             (stepConnected)="vm.onStepConnected($event)"
+            (edgeReassigned)="vm.onEdgeReassigned($event)"
+            (edgeDeleted)="vm.onEdgeDeleted($event)"
+            (stepDeleted)="vm.deleteStepById($event)"
+            (addChildStep)="vm.onAddChildStep($event)"
           />
         }
 
@@ -180,82 +190,513 @@
           </div>
         </hlm-card-header>
         <div hlmCardContent class="workflows__inspector-body">
-          @if (vm.inspectorTab() === 'step' && vm.selectedStep(); as step) {
-            <div class="workflows__row-between">
-              <code hlmCode>{{ step.id }} · {{ step.stepType }}</code>
-              <button hlmBtn size="sm" variant="destructive" (click)="vm.deleteSelectedStep()">Remove</button>
-            </div>
-
-            <hlm-field>
-              <label hlmFieldLabel for="wf-in-path">inputPath</label>
-              <input hlmInput id="wf-in-path" [value]="step.inputPath ?? ''" (change)="vm.updateStepField('inputPath', inputValue($event))" />
-            </hlm-field>
-
-            <hlm-field>
-              <label hlmFieldLabel for="wf-out-path">outputPath (always JSONPath)</label>
-              <input hlmInput id="wf-out-path" [value]="step.outputPath ?? ''" (change)="vm.updateStepField('outputPath', inputValue($event))" />
-            </hlm-field>
-
-            <div class="workflows__row-between">
-              <span hlmSmall>Routing (Rule C2)</span>
-              <div class="workflows__rail-tabs">
-                <button hlmBtn size="sm" [variant]="!vm.selectedStepIsBranch() ? 'default' : 'outline'" (click)="vm.setRoutingMode('linear')">Linear</button>
-                <button hlmBtn size="sm" [variant]="vm.selectedStepIsBranch() ? 'default' : 'outline'" (click)="vm.setRoutingMode('branch')">Branch</button>
+          @if (vm.inspectorTab() === 'step' && vm.selectedStepContext(); as ctx) {
+            @if (vm.isSelectedChildStep() && ctx.parentStep) {
+              <div class="workflows__row-between">
+                <button hlmBtn size="sm" variant="outline" (click)="vm.selectParentStep()">
+                  <ng-icon hlmIcon name="lucideCornerUpLeft" />
+                  <span>{{ ctx.parentStep.id }}</span>
+                </button>
+                <span hlmBadge variant="secondary">
+                  {{ ctx.location === 'branch' ? 'Branch ' + ((ctx.branchIndex ?? 0) + 1) : 'Body step' }}
+                </span>
               </div>
+            }
+
+            <div class="workflows__row-between">
+              <div class="workflows__rail-tabs">
+                <button
+                  hlmBtn
+                  size="icon-sm"
+                  variant="ghost"
+                  [disabled]="ctx.index === 0"
+                  [attr.aria-label]="'Move step ' + ctx.step.id + ' up'"
+                  (click)="vm.moveSelectedStep(-1)"
+                >
+                  <ng-icon hlmIcon name="lucideArrowUp" />
+                </button>
+                <button
+                  hlmBtn
+                  size="icon-sm"
+                  variant="ghost"
+                  [disabled]="ctx.index >= ctx.siblingCount - 1"
+                  [attr.aria-label]="'Move step ' + ctx.step.id + ' down'"
+                  (click)="vm.moveSelectedStep(1)"
+                >
+                  <ng-icon hlmIcon name="lucideArrowDown" />
+                </button>
+                @if (!vm.isSelectedChildStep() && ctx.index > 0) {
+                  <button hlmBtn size="sm" variant="outline" (click)="vm.setSelectedStepAsEntry()">Set Entry</button>
+                } @else if (!vm.isSelectedChildStep()) {
+                  <span hlmBadge variant="secondary">Entry</span>
+                }
+              </div>
+              <button
+                hlmBtn
+                size="sm"
+                variant="destructive"
+                [disabled]="!vm.isSelectedChildStep() && vm.definition().steps.length <= 1"
+                (click)="vm.deleteSelectedStep()"
+              >
+                Remove
+              </button>
             </div>
 
-            @if (!vm.selectedStepIsBranch()) {
+            <hlm-field>
+              <label hlmFieldLabel for="wf-step-id">Step ID</label>
+              <input
+                hlmInput
+                id="wf-step-id"
+                [value]="ctx.step.id"
+                (change)="vm.renameSelectedStep(inputValue($event))"
+              />
+            </hlm-field>
+
+            <hlm-field>
+              <label hlmFieldLabel for="wf-step-type">Step Type</label>
+              <hlm-select
+                [value]="ctx.step.stepType"
+                (valueChange)="$event && vm.changeSelectedStepType($event)"
+                [itemToString]="stepTypeToString"
+              >
+                <hlm-select-trigger buttonId="wf-step-type" width="full">
+                  <hlm-select-value placeholder="Select stepType" />
+                </hlm-select-trigger>
+                <hlm-select-content *hlmSelectPortal>
+                  @for (s of (vm.isSelectedChildStep() ? vm.leafDiscoverySteps() : vm.discoverySteps()); track s.logicalName) {
+                    <hlm-select-item [value]="s.logicalName">{{ s.displayName }} ({{ s.logicalName }})</hlm-select-item>
+                  }
+                </hlm-select-content>
+              </hlm-select>
+            </hlm-field>
+
+            @if (vm.selectedStepMeta(); as meta) {
+              <div class="workflows__section">
+                <div class="workflows__meta-badges">
+                  <span hlmBadge variant="outline">{{ meta.kind }}</span>
+                  @if (meta.version) {
+                    <span hlmBadge variant="secondary">v{{ meta.version }}</span>
+                  }
+                  @if (meta.deprecated) {
+                    <span hlmBadge variant="warning">Deprecated</span>
+                  }
+                </div>
+                @if (meta.description) {
+                  <p hlmMuted>{{ meta.description }}</p>
+                }
+                @if (meta.deprecated && meta.deprecationReason) {
+                  <p hlmMuted>{{ meta.deprecationReason }}</p>
+                }
+                @if (meta.kind === 'customStep') {
+                  <p hlmMuted>Custom StepBody step (no inputPath/outputPath schema binding).</p>
+                }
+              </div>
+
+              @if (vm.selectedStepInputFields().length > 0) {
+                <div class="workflows__section">
+                  <span hlmSmall>Expected Input Schema</span>
+                  @for (field of vm.selectedStepInputFields(); track field.name) {
+                    <div class="workflows__row-between">
+                      <code hlmCode>{{ field.name }}: {{ field.type }}</code>
+                      <div class="workflows__meta-badges">
+                        @if (field.required) {
+                          <span hlmBadge variant="secondary">req</span>
+                        }
+                        @if (field.enumValues.length > 0) {
+                          <span hlmBadge variant="outline">{{ field.enumValues.join(' | ') }}</span>
+                        }
+                      </div>
+                    </div>
+                  }
+                </div>
+              }
+
+              @if (vm.selectedStepOutputFields().length > 0) {
+                <div class="workflows__section">
+                  <span hlmSmall>Output Schema</span>
+                  @for (field of vm.selectedStepOutputFields(); track field.name) {
+                    <div class="workflows__row-between">
+                      <code hlmCode>{{ field.name }}: {{ field.type }}</code>
+                      @if (field.enumValues.length > 0) {
+                        <span hlmBadge variant="outline">{{ field.enumValues.join(' | ') }}</span>
+                      }
+                    </div>
+                  }
+                  @if (meta.defaultOutcomePath) {
+                    <p hlmMuted>Default outcome path: <code hlmCode>{{ meta.defaultOutcomePath }}</code></p>
+                  }
+                </div>
+              }
+            }
+
+            <!-- Built-in Shape Controls -->
+            @if (vm.selectedStepTypeLower() === 'foreach') {
               <hlm-field>
-                <label hlmFieldLabel for="wf-next-select">next step</label>
-                <hlm-select
-                  [value]="step.next ?? '__none__'"
-                  (valueChange)="$event && vm.updateStepField('next', $event)"
-                  [itemToString]="nextStepToString"
-                >
-                  <hlm-select-trigger buttonId="wf-next-select" width="full">
-                    <hlm-select-value placeholder="(end workflow)" />
-                  </hlm-select-trigger>
-                  <hlm-select-content *hlmSelectPortal>
-                    <hlm-select-item value="__none__">(end workflow)</hlm-select-item>
-                    @for (id of vm.otherStepIds(); track id) {
-                      <hlm-select-item [value]="id">{{ id }}</hlm-select-item>
+                <label hlmFieldLabel for="wf-foreach">foreach collection expression</label>
+                <input hlmInput id="wf-foreach" placeholder="$.items" [value]="ctx.step.foreach ?? ''" (change)="vm.updateStepField('foreach', inputValue($event))" />
+              </hlm-field>
+              <label hlmLabel class="workflows__toggle">
+                <hlm-switch [checked]="!!ctx.step.runParallel" (checkedChange)="vm.toggleRunParallel($event)" />
+                <span>Run iterations in parallel</span>
+              </label>
+            }
+
+            @if (vm.selectedStepTypeLower() === 'if') {
+              <hlm-field>
+                <label hlmFieldLabel for="wf-if">if predicate expression</label>
+                <input hlmInput id="wf-if" placeholder="$.flag" [value]="ctx.step.if ?? ''" (change)="vm.updateStepField('if', inputValue($event))" />
+              </hlm-field>
+            }
+
+            @if (vm.selectedStepTypeLower() === 'while') {
+              <hlm-field>
+                <label hlmFieldLabel for="wf-while">while predicate expression</label>
+                <input hlmInput id="wf-while" placeholder="$.keepGoing" [value]="ctx.step.while ?? ''" (change)="vm.updateStepField('while', inputValue($event))" />
+              </hlm-field>
+            }
+
+            @if (vm.selectedStepTypeLower() === 'delay') {
+              <hlm-field>
+                <label hlmFieldLabel for="wf-delay">delay duration / path</label>
+                <input hlmInput id="wf-delay" placeholder="00:05:00" [value]="ctx.step.delay ?? ''" (change)="vm.updateStepField('delay', inputValue($event))" />
+              </hlm-field>
+            }
+
+            @if (vm.selectedStepTypeLower() === 'schedule') {
+              <hlm-field>
+                <label hlmFieldLabel for="wf-schedule">schedule delay / path</label>
+                <input hlmInput id="wf-schedule" placeholder="00:10:00" [value]="ctx.step.schedule ?? ''" (change)="vm.updateStepField('schedule', inputValue($event))" />
+              </hlm-field>
+            }
+
+            @if (vm.selectedStepTypeLower() === 'recur') {
+              <hlm-field>
+                <label hlmFieldLabel for="wf-recur-every">recur.every (TimeSpan or path)</label>
+                <input hlmInput id="wf-recur-every" placeholder="00:01:00" [value]="ctx.step.recur?.every ?? ''" (change)="vm.updateRecurField('every', inputValue($event))" />
+              </hlm-field>
+              <hlm-field>
+                <label hlmFieldLabel for="wf-recur-until">recur.until (boolean predicate)</label>
+                <input hlmInput id="wf-recur-until" placeholder="$.done" [value]="ctx.step.recur?.until ?? ''" (change)="vm.updateRecurField('until', inputValue($event))" />
+              </hlm-field>
+            }
+
+            @if (vm.selectedStepTypeLower() === 'waitfor') {
+              <hlm-field>
+                <label hlmFieldLabel for="wf-wait-event">waitFor.event</label>
+                <input hlmInput id="wf-wait-event" placeholder="external.ack" [value]="ctx.step.waitFor?.event ?? ''" (change)="vm.updateWaitForField('event', inputValue($event))" />
+              </hlm-field>
+              <hlm-field>
+                <label hlmFieldLabel for="wf-wait-key">waitFor.key</label>
+                <input hlmInput id="wf-wait-key" placeholder="$.id" [value]="ctx.step.waitFor?.key ?? ''" (change)="vm.updateWaitForField('key', inputValue($event))" />
+              </hlm-field>
+            }
+
+            @if (vm.selectedStepTypeLower() === 'publishevent') {
+              <hlm-field>
+                <label hlmFieldLabel for="wf-pub-event">publishEvent.event</label>
+                <input hlmInput id="wf-pub-event" placeholder="external.ready" [value]="ctx.step.publishEvent?.event ?? ''" (change)="vm.updatePublishEventField('event', inputValue($event))" />
+              </hlm-field>
+              <hlm-field>
+                <label hlmFieldLabel for="wf-pub-key">publishEvent.key</label>
+                <input hlmInput id="wf-pub-key" placeholder="$.id" [value]="ctx.step.publishEvent?.key ?? ''" (change)="vm.updatePublishEventField('key', inputValue($event))" />
+              </hlm-field>
+              <hlm-field>
+                <label hlmFieldLabel for="wf-pub-payload">publishEvent.payload (optional JSONPath)</label>
+                <input hlmInput id="wf-pub-payload" placeholder="$.payload" [value]="ctx.step.publishEvent?.payload ?? ''" (change)="vm.updatePublishEventField('payload', inputValue($event))" />
+              </hlm-field>
+            }
+
+            <!-- Input/Output Path Data Binding -->
+            @if (vm.selectedStepShowsInputPath()) {
+              <hlm-field>
+                <label hlmFieldLabel for="wf-in-path">inputPath</label>
+                <input hlmInput id="wf-in-path" [value]="ctx.step.inputPath ?? ''" (change)="vm.updateStepField('inputPath', inputValue($event))" />
+              </hlm-field>
+            }
+
+            @if (vm.selectedStepShowsOutputPath()) {
+              <hlm-field>
+                <label hlmFieldLabel for="wf-out-path">outputPath (always JSONPath)</label>
+                <input hlmInput id="wf-out-path" [value]="ctx.step.outputPath ?? ''" (change)="vm.updateStepField('outputPath', inputValue($event))" />
+              </hlm-field>
+            } @else if (vm.isSelectedChildStep() && !ctx.parentAllowsWriteBack) {
+              <p hlmMuted>Side-effect-only container (Rule C6: body steps cannot declare outputPath).</p>
+            }
+
+            <!-- Container Body Steps (do / branches) -->
+            @if (vm.selectedStepContainerKind() === 'do') {
+              <hlm-separator />
+              <div class="workflows__section">
+                <div class="workflows__row-between">
+                  <span hlmSmall>Body Steps (do)</span>
+                  <button hlmBtn size="sm" variant="outline" (click)="vm.addBodyStep()">+ Body Step</button>
+                </div>
+                @for (child of ctx.step.do ?? []; track child.id) {
+                  <div class="workflows__child-row">
+                    <button hlmBtn size="sm" variant="outline" class="workflows__palette-item" (click)="vm.onSelectStep(child.id)">
+                      <span class="workflows__palette-label">{{ child.id }}</span>
+                      <span hlmBadge variant="secondary">{{ child.stepType }}</span>
+                    </button>
+                    <button
+                      hlmBtn
+                      size="icon-sm"
+                      variant="ghost"
+                      [attr.aria-label]="'Delete body step ' + child.id"
+                      (click)="vm.deleteStepById(child.id)"
+                    >
+                      <ng-icon hlmIcon name="lucideTrash2" />
+                    </button>
+                  </div>
+                } @empty {
+                  <p hlmMuted>No body steps yet. Click "+ Body Step" to add one.</p>
+                }
+              </div>
+            }
+
+            @if (vm.selectedStepContainerKind() === 'branches') {
+              <hlm-separator />
+              <div class="workflows__section">
+                <div class="workflows__row-between">
+                  <span hlmSmall>Parallel Branches</span>
+                  <button hlmBtn size="sm" variant="outline" (click)="vm.addParallelBranch()">+ Branch</button>
+                </div>
+                @for (branch of ctx.step.branches ?? []; track $index; let bIdx = $index) {
+                  <div class="workflows__branch-group">
+                    <div class="workflows__row-between">
+                      <code hlmCode>Branch {{ bIdx + 1 }}</code>
+                      <div class="workflows__rail-tabs">
+                        <button hlmBtn size="sm" variant="outline" (click)="vm.addBranchStep(bIdx)">+ Step</button>
+                        @if ((ctx.step.branches?.length ?? 0) > 1) {
+                          <button
+                            hlmBtn
+                            size="icon-sm"
+                            variant="ghost"
+                            [attr.aria-label]="'Remove parallel branch ' + (bIdx + 1)"
+                            (click)="vm.removeParallelBranch(bIdx)"
+                          >
+                            <ng-icon hlmIcon name="lucideTrash2" />
+                          </button>
+                        }
+                      </div>
+                    </div>
+                    @for (child of branch; track child.id) {
+                      <div class="workflows__child-row">
+                        <button hlmBtn size="sm" variant="outline" class="workflows__palette-item" (click)="vm.onSelectStep(child.id)">
+                          <span class="workflows__palette-label">{{ child.id }}</span>
+                          <span hlmBadge variant="secondary">{{ child.stepType }}</span>
+                        </button>
+                        <button
+                          hlmBtn
+                          size="icon-sm"
+                          variant="ghost"
+                          [attr.aria-label]="'Delete branch step ' + child.id"
+                          (click)="vm.deleteStepById(child.id)"
+                        >
+                          <ng-icon hlmIcon name="lucideTrash2" />
+                        </button>
+                      </div>
                     }
-                  </hlm-select-content>
-                </hlm-select>
-              </hlm-field>
-            } @else {
-              <hlm-field>
-                <label hlmFieldLabel for="wf-outcome-from">outcomeFrom</label>
-                <input hlmInput id="wf-outcome-from" [value]="step.outcomeFrom ?? ''" (change)="vm.updateStepField('outcomeFrom', inputValue($event))" />
-              </hlm-field>
-              @for (entry of vm.selectedOutcomeEntries(); track entry.key) {
-                <div class="workflows__outcome-row">
-                  <code hlmCode>{{ entry.key }}</code>
+                  </div>
+                }
+              </div>
+            }
+
+            <!-- Routing (Top-Level Steps Only) -->
+            @if (!vm.isSelectedChildStep()) {
+              <hlm-separator />
+              <div class="workflows__row-between">
+                <span hlmSmall>Routing (Rule C2)</span>
+                @if (vm.selectedStepSupportsBranching()) {
+                  <div class="workflows__rail-tabs">
+                    <button hlmBtn size="sm" [variant]="!vm.selectedStepIsBranch() ? 'default' : 'outline'" (click)="vm.setRoutingMode('linear')">Linear</button>
+                    <button hlmBtn size="sm" [variant]="vm.selectedStepIsBranch() ? 'default' : 'outline'" (click)="vm.setRoutingMode('branch')">Branch</button>
+                  </div>
+                }
+              </div>
+
+              @if (!vm.selectedStepIsBranch()) {
+                <hlm-field>
+                  <label hlmFieldLabel for="wf-next-select">next step</label>
                   <hlm-select
-                    [value]="entry.target"
-                    (valueChange)="$event && vm.updateOutcomeTarget(entry.key, $event)"
-                    [itemToString]="identityToString"
+                    [value]="ctx.step.next ?? '__none__'"
+                    (valueChange)="$event && vm.updateStepField('next', $event)"
+                    [itemToString]="nextStepToString"
                   >
-                    <hlm-select-trigger width="full">
-                      <hlm-select-value placeholder="Target" />
+                    <hlm-select-trigger buttonId="wf-next-select" width="full">
+                      <hlm-select-value placeholder="(end workflow)" />
                     </hlm-select-trigger>
                     <hlm-select-content *hlmSelectPortal>
+                      <hlm-select-item value="__none__">(end workflow)</hlm-select-item>
                       @for (id of vm.otherStepIds(); track id) {
                         <hlm-select-item [value]="id">{{ id }}</hlm-select-item>
                       }
                     </hlm-select-content>
                   </hlm-select>
+                </hlm-field>
+              } @else {
+                <hlm-field>
+                  <label hlmFieldLabel for="wf-outcome-from">outcomeFrom</label>
+                  <input hlmInput id="wf-outcome-from" [value]="ctx.step.outcomeFrom ?? ''" (change)="vm.updateStepField('outcomeFrom', inputValue($event))" />
+                </hlm-field>
+
+                <div class="workflows__row-between">
+                  <span hlmSmall>Outcomes</span>
+                  <div class="workflows__rail-tabs">
+                    @if (vm.missingEnumOutcomes().length > 0) {
+                      <button hlmBtn size="sm" variant="secondary" (click)="vm.fillMissingEnumOutcomes()">Fill enum</button>
+                    }
+                    <button hlmBtn size="sm" variant="outline" (click)="vm.addOutcomeEntry()">+ Outcome</button>
+                  </div>
                 </div>
+
+                @for (entry of vm.selectedOutcomeEntries(); track entry.key) {
+                  <div class="workflows__outcome-row">
+                    <input
+                      hlmInput
+                      [attr.aria-label]="'Outcome key for ' + entry.key"
+                      [value]="entry.key"
+                      (change)="vm.renameOutcomeKey(entry.key, inputValue($event))"
+                    />
+                    <hlm-select
+                      [value]="entry.target"
+                      (valueChange)="$event && vm.updateOutcomeTarget(entry.key, $event)"
+                      [itemToString]="identityToString"
+                    >
+                      <hlm-select-trigger width="full">
+                        <hlm-select-value placeholder="Target" />
+                      </hlm-select-trigger>
+                      <hlm-select-content *hlmSelectPortal>
+                        @for (id of vm.otherStepIds(); track id) {
+                          <hlm-select-item [value]="id">{{ id }}</hlm-select-item>
+                        }
+                      </hlm-select-content>
+                    </hlm-select>
+                    <button
+                      hlmBtn
+                      size="icon-sm"
+                      variant="ghost"
+                      [attr.aria-label]="'Remove outcome ' + entry.key"
+                      (click)="vm.removeOutcomeEntry(entry.key)"
+                    >
+                      <ng-icon hlmIcon name="lucideTrash2" />
+                    </button>
+                  </div>
+                }
+
+                <hlm-field>
+                  <label hlmFieldLabel for="wf-default-select">default fallback step</label>
+                  <hlm-select
+                    [value]="ctx.step.default ?? '__none__'"
+                    (valueChange)="$event && vm.updateStepField('default', $event)"
+                    [itemToString]="optionalStepToString"
+                  >
+                    <hlm-select-trigger buttonId="wf-default-select" width="full">
+                      <hlm-select-value placeholder="(none)" />
+                    </hlm-select-trigger>
+                    <hlm-select-content *hlmSelectPortal>
+                      <hlm-select-item value="__none__">(none)</hlm-select-item>
+                      @for (id of vm.otherStepIds(); track id) {
+                        <hlm-select-item [value]="id">{{ id }}</hlm-select-item>
+                      }
+                    </hlm-select-content>
+                  </hlm-select>
+                </hlm-field>
               }
             }
 
-            <label hlmLabel class="workflows__toggle">
-              <hlm-switch [checked]="!!step.onError" (checkedChange)="vm.toggleOnError($event)" />
-              <span>Explicit onError policy (C13)</span>
-            </label>
+            <!-- Full onError Policy -->
+            @if (vm.selectedStepSupportsOnError()) {
+              <hlm-separator />
+              <label hlmLabel class="workflows__toggle">
+                <hlm-switch [checked]="!!ctx.step.onError" (checkedChange)="vm.toggleOnError($event)" />
+                <span>Explicit onError policy (C13)</span>
+              </label>
+
+              @if (ctx.step.onError; as errCfg) {
+                <hlm-field>
+                  <label hlmFieldLabel for="wf-err-behavior">behavior</label>
+                  <hlm-select
+                    [value]="errCfg.behavior"
+                    (valueChange)="$event && vm.updateOnErrorBehavior($event)"
+                    [itemToString]="identityToString"
+                  >
+                    <hlm-select-trigger buttonId="wf-err-behavior" width="full">
+                      <hlm-select-value placeholder="retry" />
+                    </hlm-select-trigger>
+                    <hlm-select-content *hlmSelectPortal>
+                      @for (b of vm.onErrorBehaviors; track b) {
+                        <hlm-select-item [value]="b">{{ b }}</hlm-select-item>
+                      }
+                    </hlm-select-content>
+                  </hlm-select>
+                </hlm-field>
+
+                @if (errCfg.behavior === 'retry') {
+                  <div class="workflows__two-col">
+                    <hlm-field>
+                      <label hlmFieldLabel for="wf-err-interval">retryInterval</label>
+                      <input hlmInput id="wf-err-interval" placeholder="00:00:30" [value]="errCfg.retryInterval ?? ''" (change)="vm.updateOnErrorField('retryInterval', inputValue($event))" />
+                    </hlm-field>
+                    <hlm-field>
+                      <label hlmFieldLabel for="wf-err-max">maxRetries</label>
+                      <input hlmInput id="wf-err-max" type="number" min="0" [value]="errCfg.maxRetries ?? ''" (change)="vm.updateOnErrorMaxRetries(inputValue($event))" />
+                    </hlm-field>
+                  </div>
+                  <hlm-field>
+                    <label hlmFieldLabel for="wf-err-exhausted">onExhausted</label>
+                    <hlm-select
+                      [value]="errCfg.onExhausted ?? 'suspend'"
+                      (valueChange)="$event && vm.updateOnErrorField('onExhausted', $event)"
+                      [itemToString]="identityToString"
+                    >
+                      <hlm-select-trigger buttonId="wf-err-exhausted" width="full">
+                        <hlm-select-value placeholder="suspend" />
+                      </hlm-select-trigger>
+                      <hlm-select-content *hlmSelectPortal>
+                        @for (ex of vm.onExhaustedBehaviors; track ex) {
+                          <hlm-select-item [value]="ex">{{ ex }}</hlm-select-item>
+                        }
+                      </hlm-select-content>
+                    </hlm-select>
+                  </hlm-field>
+                }
+
+                @if (errCfg.behavior === 'compensate' || errCfg.onExhausted === 'compensate') {
+                  <hlm-field>
+                    <label hlmFieldLabel for="wf-err-comp">compensateWith</label>
+                    <hlm-select
+                      [value]="errCfg.compensateWith ?? '__none__'"
+                      (valueChange)="$event && vm.updateOnErrorField('compensateWith', $event)"
+                      [itemToString]="optionalStepToString"
+                    >
+                      <hlm-select-trigger buttonId="wf-err-comp" width="full">
+                        <hlm-select-value placeholder="Select compensation step" />
+                      </hlm-select-trigger>
+                      <hlm-select-content *hlmSelectPortal>
+                        <hlm-select-item value="__none__">(none)</hlm-select-item>
+                        @for (id of vm.otherStepIds(); track id) {
+                          <hlm-select-item [value]="id">{{ id }}</hlm-select-item>
+                        }
+                      </hlm-select-content>
+                    </hlm-select>
+                  </hlm-field>
+                }
+              }
+            }
           }
 
           @if (vm.inspectorTab() === 'metadata') {
+            <div class="workflows__two-col">
+              <hlm-field>
+                <label hlmFieldLabel for="wf-def-id">Workflow ID</label>
+                <input hlmInput id="wf-def-id" [value]="vm.definition().id" (change)="vm.updateWorkflowId(inputValue($event))" />
+              </hlm-field>
+              <hlm-field>
+                <label hlmFieldLabel for="wf-def-ver">Version</label>
+                <input hlmInput id="wf-def-ver" type="number" min="1" [value]="vm.definition().version" (change)="vm.updateWorkflowVersion(inputValue($event))" />
+              </hlm-field>
+            </div>
+
             <hlm-field>
               <label hlmFieldLabel for="wf-meta-name">Display name</label>
               <input hlmInput id="wf-meta-name" [value]="vm.definition().metadata.displayName" (change)="vm.updateMetadata('displayName', inputValue($event))" />
@@ -267,6 +708,10 @@
             <hlm-field>
               <label hlmFieldLabel for="wf-meta-cat">Category</label>
               <input hlmInput id="wf-meta-cat" [value]="vm.definition().metadata.category" (change)="vm.updateMetadata('category', inputValue($event))" />
+            </hlm-field>
+            <hlm-field>
+              <label hlmFieldLabel for="wf-meta-tags">Tags (comma-separated)</label>
+              <input hlmInput id="wf-meta-tags" placeholder="ci, automation" [value]="vm.tagsText()" (change)="vm.updateTags(inputValue($event))" />
             </hlm-field>
             <hlm-field>
               <label hlmFieldLabel for="wf-meta-lang">inputLanguage</label>
@@ -285,17 +730,72 @@
                 </hlm-select-content>
               </hlm-select>
             </hlm-field>
+
+            <hlm-separator />
+
             <div class="workflows__row-between">
               <span hlmSmall>Emitted Statechart Events</span>
               <button hlmBtn size="sm" variant="outline" (click)="vm.addEmittedEvent()">+ Event</button>
             </div>
             @for (ev of vm.definition().metadata.emittedEvents ?? []; track $index) {
-              <div class="workflows__row-between">
-                <code hlmCode>{{ ev.event }}</code>
-                <button hlmBtn size="icon" variant="ghost" aria-label="Remove event" (click)="vm.removeEmittedEvent($index)">
-                  <ng-icon hlmIcon name="lucideTrash2" />
-                </button>
+              <div class="workflows__section">
+                <div class="workflows__child-row">
+                  <input
+                    hlmInput
+                    [attr.aria-label]="'Emitted event name ' + ($index + 1)"
+                    [value]="ev.event"
+                    (change)="vm.updateEmittedEvent($index, 'event', inputValue($event))"
+                  />
+                  <button
+                    hlmBtn
+                    size="icon-sm"
+                    variant="ghost"
+                    [attr.aria-label]="'Remove emitted event ' + ev.event"
+                    (click)="vm.removeEmittedEvent($index)"
+                  >
+                    <ng-icon hlmIcon name="lucideTrash2" />
+                  </button>
+                </div>
+                <input
+                  hlmInput
+                  [attr.aria-label]="'Description for emitted event ' + ev.event"
+                  placeholder="Description (optional)"
+                  [value]="ev.description ?? ''"
+                  (change)="vm.updateEmittedEvent($index, 'description', inputValue($event))"
+                />
               </div>
+            } @empty {
+              <p hlmMuted>No emitted events declared.</p>
+            }
+
+            <hlm-separator />
+
+            <hlm-field>
+              <label hlmFieldLabel for="wf-input-schema">inputSchema (JSON object, optional)</label>
+              <textarea
+                hlmTextarea
+                id="wf-input-schema"
+                rows="3"
+                placeholder="{}"
+                [value]="vm.inputSchemaText()"
+                (change)="vm.updateWorkflowSchema('inputSchema', inputValue($event))"
+              ></textarea>
+            </hlm-field>
+
+            <hlm-field>
+              <label hlmFieldLabel for="wf-output-schema">outputSchema (JSON object, optional)</label>
+              <textarea
+                hlmTextarea
+                id="wf-output-schema"
+                rows="3"
+                placeholder="{}"
+                [value]="vm.outputSchemaText()"
+                (change)="vm.updateWorkflowSchema('outputSchema', inputValue($event))"
+              ></textarea>
+            </hlm-field>
+
+            @if (vm.schemaEditError(); as err) {
+              <span hlmBadge variant="destructive">{{ err }}</span>
             }
           }
         </div>

@@ -25,7 +25,7 @@
 }
 
 .statecharts__workspace {
-  @apply grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-hidden lg:grid-cols-[240px_1fr_320px];
+  @apply grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-hidden lg:grid-cols-[240px_1fr_360px];
 }
 
 .statecharts__workspace--wide {
@@ -105,7 +105,7 @@
 }
 
 .statecharts__inspector-tabs {
-  @apply flex items-center gap-1;
+  @apply flex flex-wrap items-center gap-1;
 }
 
 .statecharts__inspector-body {
@@ -133,17 +133,29 @@
 }
 
 .statecharts__deadline-grid {
-  @apply grid grid-cols-2 gap-2;
+  @apply grid grid-cols-2 items-center gap-2;
 }
 
 .statecharts__transitions {
-  @apply grid gap-2;
+  @apply grid gap-3;
 }
 
 .statecharts__tr-group {
   @apply grid gap-2;
 }
 
+.statecharts__tr-event-row {
+  @apply grid grid-cols-[1fr_auto] items-center gap-1.5;
+}
+
+.statecharts__tr-card {
+  @apply grid gap-1.5;
+}
+
 .statecharts__tr-row {
-  @apply grid grid-cols-1 items-center gap-1.5 sm:grid-cols-[1fr_1fr_auto];
+  @apply grid grid-cols-[1fr_auto] items-center gap-1.5;
+}
+
+.statecharts__schema-item {
+  @apply grid gap-2;
 }

@@ -65,7 +65,7 @@ export function layoutWorkflowGraph(
     const bodyCount = step.do?.length ?? step.branches?.flat().length ?? 0;
     const outcomeCount = step.outcomes ? Object.keys(step.outcomes).length + (step.default ? 1 : 0) : 0;
     const isContainer = bodyCount > 0 || ['foreach', 'if', 'while', 'parallel', 'recur', 'schedule'].includes(step.stepType.toLowerCase());
-    const width = isContainer ? 256 : 220;
+    const width = isContainer ? 264 : 220;
     const height = isContainer
       ? Math.max(150, 92 + bodyCount * 54)
       : outcomeCount > 0

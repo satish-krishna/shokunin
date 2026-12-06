@@ -11,6 +11,7 @@ import { HlmIconImports } from '@spartan-ng/helm/icon';
 import { HlmInputImports } from '@spartan-ng/helm/input';
 import { HlmLabelImports } from '@spartan-ng/helm/label';
 import { HlmSelectImports } from '@spartan-ng/helm/select';
+import { HlmSeparatorImports } from '@spartan-ng/helm/separator';
 import { HlmSwitchImports } from '@spartan-ng/helm/switch';
 import { HlmTextareaImports } from '@spartan-ng/helm/textarea';
 import { HlmCode, HlmH1, HlmMuted, HlmSmall } from '@spartan-ng/helm/typography';
@@ -31,6 +32,7 @@ import { StatechartsViewModel } from './statecharts.view-model';
     HlmInputImports,
     HlmLabelImports,
     HlmSelectImports,
+    HlmSeparatorImports,
     HlmSwitchImports,
     HlmTextareaImports,
     HlmCode,

@@ -5,8 +5,13 @@ import {
   EFMarkerType,
   FCanvasComponent,
   type FCreateConnectionEvent,
+  type FDeleteSelectedEvent,
   FFlowModule,
   type FMoveNodesEvent,
+  type FReassignConnectionEvent,
+  FZoomDirective,
+  provideFFlow,
+  withA11y,
 } from '@foblex/flow';
 import type {
   DiscoveryStepModel,
@@ -14,6 +19,26 @@ import type {
   StepDefinitionModel,
   WorkflowDefinitionModel,
 } from '../../../../../src/app/core/models';
+
+export interface WorkflowEdgeRef {
+  sourceId: string;
+  outcomeKey: string | null;
+  targetId: string;
+}
+
+export interface WorkflowEdgeReassignEvent {
+  previousSourceId: string;
+  previousOutcomeKey: string | null;
+  previousTargetId: string;
+  nextSourceId: string | null;
+  nextOutcomeKey: string | null;
+  nextTargetId: string | null;
+}
+
+export interface WorkflowAddChildEvent {
+  parentId: string;
+  branchIndex?: number;
+}
 
 const CONTAINER_TYPES = new Set(['foreach', 'if', 'while', 'parallel', 'recur', 'schedule']);
 const WRITEBACK_CONTAINERS = new Set(['if', 'while']);
@@ -32,6 +57,8 @@ interface WfGroupView {
   isSelected: boolean;
   subtitle: string;
   allowsWriteBack: boolean;
+  isParallel: boolean;
+  canDelete: boolean;
   position: { x: number; y: number };
   size: { width: number; height: number };
   targetConnectorId: string;
@@ -39,10 +66,12 @@ interface WfGroupView {
 }
 
 interface WfChildNodeView {
-  id: string;
+  nodeId: string;
+  stepId: string;
   parentId: string;
+  branchLabel?: string;
   stepType: string;
-  inputPath?: string;
+  isSelected: boolean;
   position: { x: number; y: number };
 }
 
@@ -53,6 +82,8 @@ interface WfLeafNodeView {
   isSelected: boolean;
   subtitle: string;
   missingOnError: boolean;
+  compensateWith?: string;
+  canDelete: boolean;
   position: { x: number; y: number };
   targetConnectorId: string;
   outcomePorts: WfOutcomePort[];
@@ -60,6 +91,9 @@ interface WfLeafNodeView {
 
 interface WfEdgeView {
   id: string;
+  sourceStepId: string;
+  outcomeKey: string | null;
+  targetStepId: string;
   sourceId: string;
   targetId: string;
   label: string;
@@ -69,6 +103,7 @@ interface WfEdgeView {
 @Component({
   selector: 'sk-workflow-flow',
   imports: [FFlowModule],
+  providers: [provideFFlow(withA11y())],
   template: `
     <div class="sk-flow-frame">
       <f-flow
@@ -78,6 +113,8 @@ interface WfEdgeView {
         (fFullRendered)="onFlowRendered()"
         (fMoveNodes)="onMoveNodes($event)"
         (fCreateConnection)="onCreateConnection($event)"
+        (fReassignConnection)="onReassignConnection($event)"
+        (fDeleteSelected)="onDeleteSelected($event)"
       >
         <f-background>
           <f-circle-pattern />
@@ -100,8 +137,25 @@ interface WfEdgeView {
               <svg viewBox="0 0 10 10" fMarker [type]="markerEnd" [height]="8" [width]="8" [refX]="7" [refY]="5">
                 <path d="M 0 1 L 10 5 L 0 9 z" fill="currentColor" />
               </svg>
-              <div fConnectionContent [position]="0.5" class="sk-edge-chip">
-                {{ edge.label }}
+              <div
+                fConnectionContent
+                [position]="0.5"
+                class="sk-edge-chip"
+                (click)="onEdgeClick($event, edge.sourceStepId)"
+              >
+                <span>{{ edge.label }}</span>
+                @if (!readonly()) {
+                  <button
+                    type="button"
+                    fDragBlocker
+                    class="sk-chip-remove"
+                    [attr.aria-label]="'Disconnect ' + edge.label + ' from ' + edge.sourceStepId"
+                    title="Disconnect edge"
+                    (click)="onEdgeDeleteClick($event, edge)"
+                  >
+                    ×
+                  </button>
+                }
               </div>
             </f-connection>
           }
@@ -130,7 +184,33 @@ interface WfEdgeView {
 
               <div class="sk-wf-group-head">
                 <span class="sk-node-title">{{ grp.isEntry ? '> ' : '' }}{{ grp.id }}</span>
-                <span class="sk-pill sk-pill-group">{{ grp.stepType }}</span>
+                <div class="sk-head-actions">
+                  <span class="sk-pill sk-pill-group">{{ grp.stepType }}</span>
+                  @if (!readonly()) {
+                    <button
+                      type="button"
+                      fDragBlocker
+                      class="sk-inline-action"
+                      [attr.aria-label]="'Add body step to ' + grp.id"
+                      title="Add body step"
+                      (click)="onAddChildClick($event, grp.id, grp.isParallel ? 0 : undefined)"
+                    >
+                      +
+                    </button>
+                  }
+                  @if (!readonly() && grp.canDelete) {
+                    <button
+                      type="button"
+                      fDragBlocker
+                      class="sk-node-remove"
+                      [attr.aria-label]="'Delete step ' + grp.id"
+                      title="Delete container step"
+                      (click)="onStepDeleteClick($event, grp.id)"
+                    >
+                      ×
+                    </button>
+                  }
+                </div>
               </div>
               <div class="sk-wf-group-sub">
                 <span>{{ grp.subtitle }}</span>
@@ -150,18 +230,38 @@ interface WfEdgeView {
           }
 
           <!-- Nested body steps parented via fNodeParentId -->
-          @for (child of childNodes(); track child.id) {
+          @for (child of childNodes(); track child.nodeId) {
             <div
               fNode
-              [fNodeId]="child.id"
+              [fNodeId]="child.nodeId"
               [fNodeParentId]="child.parentId"
               [fNodePosition]="child.position"
               [fNodeDraggingDisabled]="true"
               class="sk-wf-child"
-              (click)="onChildClick($event, child.parentId)"
+              [class.sk-wf-selected]="child.isSelected"
+              (click)="onChildClick($event, child.stepId)"
             >
-              <span class="sk-node-title">{{ child.id }}</span>
-              <span class="sk-child-type">{{ child.stepType }}</span>
+              <div class="sk-child-left">
+                @if (child.branchLabel) {
+                  <span class="sk-pill sk-pill-branch">{{ child.branchLabel }}</span>
+                }
+                <span class="sk-node-title">{{ child.stepId }}</span>
+              </div>
+              <div class="sk-head-actions">
+                <span class="sk-child-type">{{ child.stepType }}</span>
+                @if (!readonly()) {
+                  <button
+                    type="button"
+                    fDragBlocker
+                    class="sk-node-remove"
+                    [attr.aria-label]="'Delete body step ' + child.stepId"
+                    title="Delete body step"
+                    (click)="onStepDeleteClick($event, child.stepId)"
+                  >
+                    ×
+                  </button>
+                }
+              </div>
             </div>
           }
 
@@ -188,13 +288,31 @@ interface WfEdgeView {
 
               <div class="sk-wf-node-head">
                 <span class="sk-node-title">{{ node.isEntry ? '> ' : '' }}{{ node.id }}</span>
-                <span class="sk-pill sk-pill-step">{{ node.stepType }}</span>
+                <div class="sk-head-actions">
+                  <span class="sk-pill sk-pill-step">{{ node.stepType }}</span>
+                  @if (!readonly() && node.canDelete) {
+                    <button
+                      type="button"
+                      fDragBlocker
+                      class="sk-node-remove"
+                      [attr.aria-label]="'Delete step ' + node.id"
+                      title="Delete step"
+                      (click)="onStepDeleteClick($event, node.id)"
+                    >
+                      ×
+                    </button>
+                  }
+                </div>
               </div>
 
               <div class="sk-wf-node-sub">{{ node.subtitle }}</div>
 
               @if (node.missingOnError) {
                 <div class="sk-warn-tag">C13: uncapped retry</div>
+              }
+
+              @if (node.compensateWith) {
+                <div class="sk-comp-tag">compensate -> {{ node.compensateWith }}</div>
               }
 
               <div class="sk-port-list">
@@ -224,6 +342,8 @@ interface WfEdgeView {
       </f-flow>
 
       <div class="sk-flow-hud">
+        <button type="button" class="sk-hud-btn" aria-label="Zoom out" title="Zoom out" (click)="zoomOut()">−</button>
+        <button type="button" class="sk-hud-btn" aria-label="Zoom in" title="Zoom in" (click)="zoomIn()">+</button>
         <button type="button" class="sk-hud-btn" (click)="fitView()">Fit</button>
         <button type="button" class="sk-hud-btn" (click)="resetView()">100%</button>
       </div>
@@ -278,20 +398,32 @@ interface WfEdgeView {
       box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 28%, transparent);
     }
     .sk-wf-child {
-      width: 13.5rem;
-      padding: 0.375rem 0.625rem;
+      width: 13.75rem;
+      padding: 0.375rem 0.5rem;
       border-radius: 0.375rem;
       background: var(--card);
-      border: 1px solid var(--border);
+      border: 1.5px solid var(--border);
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 0.5rem;
+      gap: 0.375rem;
       font-size: 0.75rem;
+      cursor: pointer;
+    }
+    .sk-child-left {
+      display: flex;
+      align-items: center;
+      gap: 0.3125rem;
+      min-width: 0;
+      flex: 1;
     }
     .sk-child-type {
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       color: var(--muted-foreground);
+      max-width: 6.5rem;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
     .sk-wf-node-head,
     .sk-wf-group-head {
@@ -300,6 +432,12 @@ interface WfEdgeView {
       justify-content: space-between;
       gap: 0.375rem;
     }
+    .sk-head-actions {
+      display: flex;
+      align-items: center;
+      gap: 0.25rem;
+      flex-shrink: 0;
+    }
     .sk-node-title {
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       font-size: 0.75rem;
@@ -307,6 +445,29 @@ interface WfEdgeView {
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
+      min-width: 0;
+    }
+    .sk-inline-action,
+    .sk-node-remove {
+      background: transparent;
+      border: 0;
+      color: var(--muted-foreground);
+      font-size: 0.875rem;
+      line-height: 1;
+      padding: 0.0625rem 0.25rem;
+      border-radius: 0.25rem;
+      cursor: pointer;
+      opacity: 0.75;
+    }
+    .sk-inline-action:hover {
+      background: color-mix(in srgb, var(--primary) 16%, transparent);
+      color: var(--primary);
+      opacity: 1;
+    }
+    .sk-node-remove:hover {
+      background: color-mix(in srgb, var(--destructive) 16%, transparent);
+      color: var(--destructive);
+      opacity: 1;
     }
     .sk-pill {
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -322,6 +483,12 @@ interface WfEdgeView {
     .sk-pill-group {
       background: color-mix(in srgb, var(--info) 18%, transparent);
       color: var(--info);
+    }
+    .sk-pill-branch {
+      background: var(--secondary);
+      color: var(--muted-foreground);
+      font-size: 0.625rem;
+      padding: 0.0625rem 0.25rem;
     }
     .sk-wf-node-sub,
     .sk-wf-group-sub {
@@ -343,6 +510,18 @@ interface WfEdgeView {
       font-size: 0.75rem;
       background: color-mix(in srgb, var(--warning) 16%, transparent);
       color: var(--warning);
+    }
+    .sk-comp-tag {
+      margin-top: 0.375rem;
+      padding: 0.0625rem 0.375rem;
+      border-radius: 0.25rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.6875rem;
+      background: color-mix(in srgb, var(--info) 14%, transparent);
+      color: var(--info);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
     .sk-port {
       position: absolute;
@@ -402,6 +581,9 @@ interface WfEdgeView {
       color: var(--muted-foreground);
     }
     .sk-edge-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.25rem;
       padding: 0.125rem 0.5rem;
       border-radius: 0.3125rem;
       background: var(--card);
@@ -410,6 +592,21 @@ interface WfEdgeView {
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       font-size: 0.75rem;
       white-space: nowrap;
+      cursor: pointer;
+    }
+    .sk-chip-remove {
+      background: transparent;
+      border: 0;
+      color: var(--muted-foreground);
+      font-size: 0.875rem;
+      line-height: 1;
+      padding: 0 0.1875rem;
+      border-radius: 0.25rem;
+      cursor: pointer;
+    }
+    .sk-chip-remove:hover {
+      background: color-mix(in srgb, var(--destructive) 16%, transparent);
+      color: var(--destructive);
     }
     .sk-flow-hud {
       position: absolute;
@@ -449,7 +646,11 @@ export class SkWorkflowFlow {
 
   readonly selectStep = output<string>();
   readonly nodesMoved = output<LayoutMap>();
-  readonly stepConnected = output<{ sourceId: string; outcomeKey: string | null; targetId: string }>();
+  readonly stepConnected = output<WorkflowEdgeRef>();
+  readonly edgeReassigned = output<WorkflowEdgeReassignEvent>();
+  readonly edgeDeleted = output<WorkflowEdgeRef>();
+  readonly stepDeleted = output<string>();
+  readonly addChildStep = output<WorkflowAddChildEvent>();
 
   protected readonly connectionType = EFConnectionType.BEZIER;
   protected readonly markerEnd = EFMarkerType.END_ALL_STATES;
@@ -457,6 +658,7 @@ export class SkWorkflowFlow {
   protected readonly sideRight = EFConnectableSide.RIGHT;
 
   private readonly canvas = viewChild(FCanvasComponent);
+  private readonly zoom = viewChild(FZoomDirective);
 
   private isContainerStep(step: StepDefinitionModel): boolean {
     return (
@@ -483,7 +685,9 @@ export class SkWorkflowFlow {
     const def = this.definition();
     const lay = this.layout();
     const sel = this.selectedStepId();
-    return (def.steps ?? [])
+    const steps = def.steps ?? [];
+    const canDelete = steps.length > 1;
+    return steps
       .map((step, idx) => ({ step, idx }))
       .filter(({ step }) => this.isContainerStep(step))
       .map(({ step, idx }) => {
@@ -496,8 +700,10 @@ export class SkWorkflowFlow {
           isSelected: sel === step.id,
           subtitle: this.subtitleFor(step),
           allowsWriteBack: WRITEBACK_CONTAINERS.has(step.stepType.toLowerCase()),
+          isParallel: step.stepType.toLowerCase() === 'parallel' || Array.isArray(step.branches),
+          canDelete,
           position: pos,
-          size: { width: 256, height: Math.max(132, 82 + bodyCount * 48) },
+          size: { width: 264, height: Math.max(132, 82 + bodyCount * 48) },
           targetConnectorId: `wf-in:${step.id}`,
           nextConnectorId: `wf-out:${step.id}:__next__`,
         };
@@ -507,20 +713,40 @@ export class SkWorkflowFlow {
   protected readonly childNodes = computed<WfChildNodeView[]>(() => {
     const def = this.definition();
     const lay = this.layout();
+    const sel = this.selectedStepId();
     const out: WfChildNodeView[] = [];
     (def.steps ?? []).forEach((step, idx) => {
       if (!this.isContainerStep(step)) return;
       const parentPos = lay[step.id] ?? { x: 60 + (idx % 4) * 280, y: 60 + Math.floor(idx / 4) * 190 };
-      const children = step.do ?? step.branches?.flat() ?? [];
-      children.forEach((child, cIdx) => {
-        out.push({
-          id: `${step.id}::${child.id}`,
-          parentId: step.id,
-          stepType: child.stepType,
-          inputPath: child.inputPath,
-          position: { x: parentPos.x + 18, y: parentPos.y + 68 + cIdx * 44 },
+      if (Array.isArray(step.branches)) {
+        let rowIdx = 0;
+        step.branches.forEach((branch, bIdx) => {
+          branch.forEach((child, cIdx) => {
+            out.push({
+              nodeId: `${step.id}::b${bIdx}::${cIdx}::${child.id}`,
+              stepId: child.id,
+              parentId: step.id,
+              branchLabel: `B${bIdx + 1}`,
+              stepType: child.stepType,
+              isSelected: sel === child.id,
+              position: { x: parentPos.x + 16, y: parentPos.y + 68 + rowIdx * 44 },
+            });
+            rowIdx++;
+          });
         });
-      });
+      } else {
+        const children = step.do ?? [];
+        children.forEach((child, cIdx) => {
+          out.push({
+            nodeId: `${step.id}::do::${cIdx}::${child.id}`,
+            stepId: child.id,
+            parentId: step.id,
+            stepType: child.stepType,
+            isSelected: sel === child.id,
+            position: { x: parentPos.x + 16, y: parentPos.y + 68 + cIdx * 44 },
+          });
+        });
+      }
     });
     return out;
   });
@@ -530,8 +756,10 @@ export class SkWorkflowFlow {
     const lay = this.layout();
     const sel = this.selectedStepId();
     const stepsByName = new Map(this.discoverySteps().map((s) => [s.logicalName.toLowerCase(), s]));
+    const steps = def.steps ?? [];
+    const canDelete = steps.length > 1;
 
-    return (def.steps ?? [])
+    return steps
       .map((step, idx) => ({ step, idx }))
       .filter(({ step }) => !this.isContainerStep(step))
       .map(({ step, idx }) => {
@@ -568,6 +796,8 @@ export class SkWorkflowFlow {
           isSelected: sel === step.id,
           subtitle: this.subtitleFor(step),
           missingOnError: !!meta?.capabilities.supportsOnError && !step.onError,
+          compensateWith: step.onError?.compensateWith,
+          canDelete,
           position: lay[step.id] ?? { x: 60 + (idx % 4) * 260, y: 60 + Math.floor(idx / 4) * 180 },
           targetConnectorId: `wf-in:${step.id}`,
           outcomePorts,
@@ -584,6 +814,9 @@ export class SkWorkflowFlow {
       if (step.next && ids.has(step.next)) {
         list.push({
           id: `wf-edge:${step.id}:next:${step.next}`,
+          sourceStepId: step.id,
+          outcomeKey: null,
+          targetStepId: step.next,
           sourceId: `wf-out:${step.id}:__next__`,
           targetId: `wf-in:${step.next}`,
           label: 'next',
@@ -595,6 +828,9 @@ export class SkWorkflowFlow {
           if (target && ids.has(target)) {
             list.push({
               id: `wf-edge:${step.id}:${k}:${target}`,
+              sourceStepId: step.id,
+              outcomeKey: k,
+              targetStepId: target,
               sourceId: `wf-out:${step.id}:${k}`,
               targetId: `wf-in:${target}`,
               label: k,
@@ -606,6 +842,9 @@ export class SkWorkflowFlow {
       if (step.default && ids.has(step.default)) {
         list.push({
           id: `wf-edge:${step.id}:default:${step.default}`,
+          sourceStepId: step.id,
+          outcomeKey: '__default__',
+          targetStepId: step.default,
           sourceId: `wf-out:${step.id}:__default__`,
           targetId: `wf-in:${step.default}`,
           label: 'default',
@@ -628,6 +867,14 @@ export class SkWorkflowFlow {
     this.canvas()?.resetScaleAndCenter(true, false);
   }
 
+  protected zoomIn(): void {
+    this.zoom()?.zoomIn();
+  }
+
+  protected zoomOut(): void {
+    this.zoom()?.zoomOut();
+  }
+
   protected onMoveNodes(ev: FMoveNodesEvent): void {
     const next: LayoutMap = { ...this.layout() };
     for (const moved of ev.nodes) {
@@ -639,24 +886,132 @@ export class SkWorkflowFlow {
   }
 
   protected onCreateConnection(ev: FCreateConnectionEvent): void {
-    if (!ev.sourceId || !ev.targetId) return;
-    const targetId = ev.targetId.replace(/^wf-in:/, '');
-    const rest = ev.sourceId.replace(/^wf-out:/, '');
-    const sepIdx = rest.lastIndexOf(':');
-    if (sepIdx <= 0) return;
-    const sourceId = rest.slice(0, sepIdx);
-    const key = rest.slice(sepIdx + 1);
-    if (sourceId && targetId && sourceId !== targetId) {
+    const parsedSource = this.parseSourceConnector(ev.sourceId);
+    const targetId = this.parseTargetConnector(ev.targetId);
+    if (!parsedSource || !targetId) return;
+    if (parsedSource.sourceId !== targetId) {
       this.stepConnected.emit({
-        sourceId,
-        outcomeKey: key === '__next__' ? null : key,
+        sourceId: parsedSource.sourceId,
+        outcomeKey: parsedSource.outcomeKey,
         targetId,
       });
     }
   }
 
-  protected onChildClick(ev: MouseEvent, parentId: string): void {
+  protected onReassignConnection(ev: FReassignConnectionEvent): void {
+    if (this.readonly()) return;
+    const prevSource = this.parseSourceConnector(ev.previousSourceId);
+    const prevTarget = this.parseTargetConnector(ev.previousTargetId);
+    if (!prevSource || !prevTarget) return;
+
+    const nextSource = this.parseSourceConnector(ev.nextSourceId);
+    const nextTarget = this.parseTargetConnector(ev.nextTargetId);
+
+    if (!nextSource || !nextTarget) {
+      this.edgeDeleted.emit({
+        sourceId: prevSource.sourceId,
+        outcomeKey: prevSource.outcomeKey,
+        targetId: prevTarget,
+      });
+      return;
+    }
+
+    if (
+      prevSource.sourceId === nextSource.sourceId &&
+      prevSource.outcomeKey === nextSource.outcomeKey &&
+      prevTarget === nextTarget
+    ) {
+      return;
+    }
+
+    this.edgeReassigned.emit({
+      previousSourceId: prevSource.sourceId,
+      previousOutcomeKey: prevSource.outcomeKey,
+      previousTargetId: prevTarget,
+      nextSourceId: nextSource.sourceId,
+      nextOutcomeKey: nextSource.outcomeKey,
+      nextTargetId: nextTarget,
+    });
+  }
+
+  protected onDeleteSelected(ev: FDeleteSelectedEvent): void {
+    if (this.readonly()) return;
+    const edgeMap = new Map(this.edges().map((e) => [e.id, e]));
+    for (const connId of ev.connectionIds ?? []) {
+      const edge = edgeMap.get(connId);
+      if (edge) {
+        this.edgeDeleted.emit({
+          sourceId: edge.sourceStepId,
+          outcomeKey: edge.outcomeKey,
+          targetId: edge.targetStepId,
+        });
+      }
+    }
+
+    const childMap = new Map(this.childNodes().map((c) => [c.nodeId, c.stepId]));
+    for (const nodeId of ev.nodeIds ?? []) {
+      const childStepId = childMap.get(nodeId);
+      if (childStepId) {
+        this.stepDeleted.emit(childStepId);
+      } else if ((this.definition().steps?.length ?? 0) > 1) {
+        this.stepDeleted.emit(nodeId);
+      }
+    }
+    if ((this.definition().steps?.length ?? 0) > 1) {
+      for (const groupId of ev.groupIds ?? []) {
+        this.stepDeleted.emit(groupId);
+      }
+    }
+  }
+
+  protected onChildClick(ev: MouseEvent, childStepId: string): void {
     ev.stopPropagation();
-    this.selectStep.emit(parentId);
+    this.selectStep.emit(childStepId);
+  }
+
+  protected onStepDeleteClick(ev: MouseEvent, stepId: string): void {
+    ev.stopPropagation();
+    if (!this.readonly()) {
+      this.stepDeleted.emit(stepId);
+    }
+  }
+
+  protected onAddChildClick(ev: MouseEvent, parentId: string, branchIndex?: number): void {
+    ev.stopPropagation();
+    if (!this.readonly()) {
+      this.addChildStep.emit({ parentId, branchIndex });
+    }
+  }
+
+  protected onEdgeClick(ev: MouseEvent, sourceStepId: string): void {
+    ev.stopPropagation();
+    this.selectStep.emit(sourceStepId);
+  }
+
+  protected onEdgeDeleteClick(ev: MouseEvent, edge: WfEdgeView): void {
+    ev.stopPropagation();
+    if (!this.readonly()) {
+      this.edgeDeleted.emit({
+        sourceId: edge.sourceStepId,
+        outcomeKey: edge.outcomeKey,
+        targetId: edge.targetStepId,
+      });
+    }
+  }
+
+  private parseSourceConnector(id: string | undefined): { sourceId: string; outcomeKey: string | null } | null {
+    if (!id || !id.startsWith('wf-out:')) return null;
+    const rest = id.slice('wf-out:'.length);
+    const sepIdx = rest.lastIndexOf(':');
+    if (sepIdx <= 0) return null;
+    const sourceId = rest.slice(0, sepIdx);
+    const key = rest.slice(sepIdx + 1);
+    return sourceId ? { sourceId, outcomeKey: key === '__next__' ? null : key } : null;
+  }
+
+  private parseTargetConnector(id: string | undefined): string | null {
+    if (!id || !id.startsWith('wf-in:')) return null;
+    const targetId = id.slice('wf-in:'.length);
+    return targetId || null;
   }
 }

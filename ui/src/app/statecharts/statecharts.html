@@ -16,6 +16,12 @@
     </div>
 
     <div class="statecharts__actions">
+      <button hlmBtn size="icon-sm" variant="outline" aria-label="Undo statechart change" [disabled]="!vm.canUndo()" (click)="vm.undo()">
+        <ng-icon hlmIcon name="lucideUndo2" />
+      </button>
+      <button hlmBtn size="icon-sm" variant="outline" aria-label="Redo statechart change" [disabled]="!vm.canRedo()" (click)="vm.redo()">
+        <ng-icon hlmIcon name="lucideRedo2" />
+      </button>
       <button hlmBtn size="sm" variant="outline" (click)="vm.addState()">
         <ng-icon hlmIcon name="lucidePlus" />
         <span>State</span>
@@ -92,10 +98,15 @@
             [definition]="vm.definition()"
             [layout]="vm.layout()"
             [selectedState]="vm.selectedStateName()"
+            [selectedEdge]="vm.selectedEdge()"
             [activeState]="vm.simOverlay() ? vm.simState() : null"
-            (selectState)="vm.selectedStateName.set($event)"
+            (selectState)="vm.onSelectState($event)"
+            (selectEdge)="vm.onSelectEdge($event)"
             (nodesMoved)="vm.layout.set($event)"
             (transitionConnected)="vm.onCanvasConnect($event)"
+            (transitionReassigned)="vm.onCanvasReassign($event)"
+            (edgeDeleted)="vm.onCanvasDeleteEdge($event)"
+            (stateDeleted)="vm.deleteState($event)"
           />
         }
 
@@ -168,24 +179,36 @@
         <hlm-card-header>
           <div class="statecharts__inspector-tabs">
             <button hlmBtn size="sm" [variant]="vm.inspectorTab() === 'state' ? 'default' : 'ghost'" (click)="vm.inspectorTab.set('state')">State</button>
+            <button hlmBtn size="sm" [variant]="vm.inspectorTab() === 'metadata' ? 'default' : 'ghost'" (click)="vm.inspectorTab.set('metadata')">Meta</button>
             <button hlmBtn size="sm" [variant]="vm.inspectorTab() === 'schema' ? 'default' : 'ghost'" (click)="vm.inspectorTab.set('schema')">Schema</button>
-            <button hlmBtn size="sm" [variant]="vm.inspectorTab() === 'simulate' ? 'default' : 'ghost'" (click)="vm.inspectorTab.set('simulate')">Simulate</button>
+            <button hlmBtn size="sm" [variant]="vm.inspectorTab() === 'simulate' ? 'default' : 'ghost'" (click)="vm.inspectorTab.set('simulate')">Sim</button>
           </div>
         </hlm-card-header>
 
         <div hlmCardContent class="statecharts__inspector-body">
           @if (vm.inspectorTab() === 'state' && vm.selectedStateDef(); as sDef) {
             <div class="statecharts__inspector-head">
-              <code hlmCode>{{ vm.selectedStateName() }}</code>
               <div class="statecharts__inspector-actions">
                 @if (vm.definition().initial !== vm.selectedStateName()) {
                   <button hlmBtn size="sm" variant="outline" (click)="vm.setInitial(vm.selectedStateName()!)">Set Initial</button>
+                } @else {
+                  <span hlmBadge variant="secondary">Initial</span>
                 }
                 @if (vm.stateNames().length > 1) {
                   <button hlmBtn size="sm" variant="destructive" (click)="vm.deleteState(vm.selectedStateName()!)">Delete</button>
                 }
               </div>
             </div>
+
+            <hlm-field>
+              <label hlmFieldLabel for="sc-state-name">State name</label>
+              <input
+                hlmInput
+                id="sc-state-name"
+                [value]="vm.selectedStateName() ?? ''"
+                (change)="vm.renameSelectedState(inputValue($event))"
+              />
+            </hlm-field>
 
             <label hlmLabel class="statecharts__toggle">
               <hlm-switch [checked]="!!sDef.terminal" (checkedChange)="vm.toggleTerminal($event)" />
@@ -227,16 +250,32 @@
               </div>
             }
 
+            <hlm-separator />
+
             <label hlmLabel class="statecharts__toggle">
               <hlm-switch [checked]="!!sDef.deadline" (checkedChange)="vm.toggleDeadline($event)" />
-              <span>Deadline timer</span>
+              <span>Deadline timer (C32)</span>
             </label>
             @if (sDef.deadline) {
               <div class="statecharts__deadline-grid">
-                <input hlmInput aria-label="Deadline duration" [value]="sDef.deadline.after" (change)="vm.updateDeadline('after', inputValue($event))" />
-                <input hlmInput aria-label="Deadline emit event" [value]="sDef.deadline.emit" (change)="vm.updateDeadline('emit', inputValue($event))" />
+                <hlm-field>
+                  <label hlmFieldLabel for="sc-deadline-after">after</label>
+                  <input hlmInput id="sc-deadline-after" placeholder="PT1H" [value]="sDef.deadline.after" (change)="vm.updateDeadline('after', inputValue($event))" />
+                </hlm-field>
+                <hlm-field>
+                  <label hlmFieldLabel for="sc-deadline-emit">emit event</label>
+                  <input hlmInput id="sc-deadline-emit" placeholder="state.timed_out" [value]="sDef.deadline.emit" (change)="vm.updateDeadline('emit', inputValue($event))" />
+                </hlm-field>
               </div>
+              @if (vm.deadlineNeedsHandler()) {
+                <button hlmBtn size="sm" variant="outline" (click)="vm.wireDeadlineEvent()">
+                  <ng-icon hlmIcon name="lucidePlus" />
+                  <span>Handle "{{ sDef.deadline.emit }}" in transitions</span>
+                </button>
+              }
             }
+
+            <hlm-separator />
 
             <div class="statecharts__transitions">
               <div class="statecharts__emitted-head">
@@ -245,38 +284,140 @@
               </div>
               @for (entry of vm.transitionEntries(); track entry.event) {
                 <div class="statecharts__tr-group">
-                  <code hlmCode>{{ entry.event }}</code>
+                  <div class="statecharts__tr-event-row">
+                    <input
+                      hlmInput
+                      [attr.aria-label]="'Event name for ' + entry.event"
+                      [value]="entry.event"
+                      (change)="vm.renameTransitionEvent(entry.event, inputValue($event))"
+                    />
+                    <button
+                      hlmBtn
+                      size="sm"
+                      variant="outline"
+                      [attr.aria-label]="'Add branch to event ' + entry.event"
+                      (click)="vm.addTransitionBranch(entry.event)"
+                    >
+                      + Branch
+                    </button>
+                  </div>
                   @for (tr of entry.transitions; track $index) {
-                    <div class="statecharts__tr-row">
-                      <hlm-select
-                        [value]="tr.to"
-                        (valueChange)="$event && vm.updateTransition(entry.event, $index, 'to', $event)"
-                        [itemToString]="identityToString"
-                      >
-                        <hlm-select-trigger width="full">
-                          <hlm-select-value placeholder="Target" />
-                        </hlm-select-trigger>
-                        <hlm-select-content *hlmSelectPortal>
-                          @for (st of vm.stateNames(); track st) {
-                            <hlm-select-item [value]="st">{{ st }}</hlm-select-item>
+                    <div class="statecharts__tr-card">
+                      <div class="statecharts__tr-row">
+                        <hlm-select
+                          [value]="tr.to"
+                          (valueChange)="$event && vm.updateTransition(entry.event, $index, 'to', $event)"
+                          [itemToString]="identityToString"
+                        >
+                          <hlm-select-trigger width="full">
+                            <hlm-select-value placeholder="Target" />
+                          </hlm-select-trigger>
+                          <hlm-select-content *hlmSelectPortal>
+                            @for (st of vm.stateNames(); track st) {
+                              <hlm-select-item [value]="st">{{ st }}</hlm-select-item>
+                            }
+                          </hlm-select-content>
+                        </hlm-select>
+                        <div class="statecharts__inspector-actions">
+                          @if (entry.transitions.length > 1) {
+                            <button
+                              hlmBtn
+                              size="icon-sm"
+                              variant="ghost"
+                              [disabled]="$index === 0"
+                              [attr.aria-label]="'Move branch ' + ($index + 1) + ' up on ' + entry.event"
+                              (click)="vm.moveTransitionBranch(entry.event, $index, -1)"
+                            >
+                              <ng-icon hlmIcon name="lucideArrowUp" />
+                            </button>
+                            <button
+                              hlmBtn
+                              size="icon-sm"
+                              variant="ghost"
+                              [disabled]="$index === entry.transitions.length - 1"
+                              [attr.aria-label]="'Move branch ' + ($index + 1) + ' down on ' + entry.event"
+                              (click)="vm.moveTransitionBranch(entry.event, $index, 1)"
+                            >
+                              <ng-icon hlmIcon name="lucideArrowDown" />
+                            </button>
                           }
-                        </hlm-select-content>
-                      </hlm-select>
+                          <button
+                            hlmBtn
+                            size="icon-sm"
+                            variant="ghost"
+                            [attr.aria-label]="'Remove transition on ' + entry.event + ' to ' + tr.to"
+                            (click)="vm.removeTransition(entry.event, $index)"
+                          >
+                            <ng-icon hlmIcon name="lucideTrash2" />
+                          </button>
+                        </div>
+                      </div>
                       <input
                         hlmInput
-                        aria-label="JMESPath guard"
-                        placeholder="JMESPath guard"
+                        [attr.aria-label]="'JMESPath guard for ' + entry.event + ' branch ' + ($index + 1)"
+                        placeholder="JMESPath guard (optional)"
                         [value]="tr.when ?? ''"
                         (change)="vm.updateTransition(entry.event, $index, 'when', inputValue($event))"
                       />
-                      <button hlmBtn size="icon" variant="ghost" aria-label="Remove transition" (click)="vm.removeTransition(entry.event, $index)">
-                        <ng-icon hlmIcon name="lucideTrash2" />
-                      </button>
                     </div>
                   }
                 </div>
+              } @empty {
+                <p hlmMuted>Drag from a state's right port or click "+ Transition" to add outgoing edges.</p>
               }
             </div>
+          }
+
+          @if (vm.inspectorTab() === 'metadata') {
+            <hlm-field>
+              <label hlmFieldLabel for="sc-entity-type">entityType</label>
+              <input hlmInput id="sc-entity-type" [value]="vm.definition().entityType" (change)="vm.updateEntityType(inputValue($event))" />
+            </hlm-field>
+
+            <hlm-field>
+              <label hlmFieldLabel for="sc-version">Schema version</label>
+              <input hlmInput id="sc-version" type="number" min="1" [value]="vm.definition().version" (change)="vm.updateVersion(inputValue($event))" />
+            </hlm-field>
+
+            <hlm-field>
+              <label hlmFieldLabel for="sc-initial-select">Initial state</label>
+              <hlm-select
+                [value]="vm.definition().initial"
+                (valueChange)="$event && vm.setInitial($event)"
+                [itemToString]="identityToString"
+              >
+                <hlm-select-trigger buttonId="sc-initial-select" width="full">
+                  <hlm-select-value placeholder="Select initial state" />
+                </hlm-select-trigger>
+                <hlm-select-content *hlmSelectPortal>
+                  @for (st of vm.stateNames(); track st) {
+                    <hlm-select-item [value]="st">{{ st }}</hlm-select-item>
+                  }
+                </hlm-select-content>
+              </hlm-select>
+            </hlm-field>
+
+            <hlm-separator />
+
+            <hlm-field>
+              <label hlmFieldLabel for="sc-meta-name">Display name</label>
+              <input hlmInput id="sc-meta-name" [value]="vm.definition().metadata?.displayName ?? ''" (change)="vm.updateMetadata('displayName', inputValue($event))" />
+            </hlm-field>
+
+            <hlm-field>
+              <label hlmFieldLabel for="sc-meta-desc">Description</label>
+              <textarea hlmTextarea id="sc-meta-desc" rows="3" [value]="vm.definition().metadata?.description ?? ''" (change)="vm.updateMetadata('description', inputValue($event))"></textarea>
+            </hlm-field>
+
+            <hlm-field>
+              <label hlmFieldLabel for="sc-meta-cat">Category</label>
+              <input hlmInput id="sc-meta-cat" [value]="vm.definition().metadata?.category ?? ''" (change)="vm.updateMetadata('category', inputValue($event))" />
+            </hlm-field>
+
+            <hlm-field>
+              <label hlmFieldLabel for="sc-meta-tags">Tags (comma-separated)</label>
+              <input hlmInput id="sc-meta-tags" placeholder="core, lifecycle" [value]="vm.tagsText()" (change)="vm.updateTags(inputValue($event))" />
+            </hlm-field>
           }
 
           @if (vm.inspectorTab() === 'schema') {
@@ -285,12 +426,64 @@
               <button hlmBtn size="sm" variant="outline" (click)="vm.addSchemaField()">+ Field</button>
             </div>
             @for (prop of vm.schemaProps(); track prop.name) {
-              <div class="statecharts__emitted-head">
-                <code hlmCode>{{ prop.name }}: {{ prop.type }}</code>
-                <button hlmBtn size="icon" variant="ghost" aria-label="Remove field" (click)="vm.removeSchemaField(prop.name)">
-                  <ng-icon hlmIcon name="lucideTrash2" />
-                </button>
+              <div class="statecharts__schema-item">
+                <div class="statecharts__tr-event-row">
+                  <input
+                    hlmInput
+                    [attr.aria-label]="'Schema field name for ' + prop.name"
+                    [value]="prop.name"
+                    (change)="vm.renameSchemaField(prop.name, inputValue($event))"
+                  />
+                  <button
+                    hlmBtn
+                    size="icon-sm"
+                    variant="ghost"
+                    [attr.aria-label]="'Remove schema field ' + prop.name"
+                    (click)="vm.removeSchemaField(prop.name)"
+                  >
+                    <ng-icon hlmIcon name="lucideTrash2" />
+                  </button>
+                </div>
+                <div class="statecharts__deadline-grid">
+                  <hlm-select
+                    [value]="prop.type"
+                    (valueChange)="$event && vm.updateSchemaFieldType(prop.name, $event)"
+                    [itemToString]="identityToString"
+                  >
+                    <hlm-select-trigger width="full">
+                      <hlm-select-value placeholder="Type" />
+                    </hlm-select-trigger>
+                    <hlm-select-content *hlmSelectPortal>
+                      @for (t of vm.schemaFieldTypes; track t) {
+                        <hlm-select-item [value]="t">{{ t }}</hlm-select-item>
+                      }
+                    </hlm-select-content>
+                  </hlm-select>
+                  <label hlmLabel class="statecharts__toggle">
+                    <hlm-switch [checked]="prop.required" (checkedChange)="vm.toggleSchemaFieldRequired(prop.name, $event)" />
+                    <span>Required</span>
+                  </label>
+                </div>
+                <input
+                  hlmInput
+                  [attr.aria-label]="'Description for schema field ' + prop.name"
+                  placeholder="Description (optional)"
+                  [value]="prop.description"
+                  (change)="vm.updateSchemaFieldDescription(prop.name, inputValue($event))"
+                />
+                @if (prop.type === 'string') {
+                  <input
+                    hlmInput
+                    [attr.aria-label]="'Allowed enum values for ' + prop.name"
+                    placeholder="Enum values (comma-separated, optional)"
+                    [value]="prop.enumText"
+                    (change)="vm.updateSchemaFieldEnum(prop.name, inputValue($event))"
+                  />
+                }
+                <hlm-separator />
               </div>
+            } @empty {
+              <p hlmMuted>No dataSchema properties declared yet.</p>
             }
           }
 
