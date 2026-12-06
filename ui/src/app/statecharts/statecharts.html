@@ -1,18 +1,35 @@
 <section class="statecharts">
   <header class="statecharts__header">
     <div class="statecharts__title-group">
+      <button
+        hlmBtn
+        size="icon-sm"
+        variant="outline"
+        [attr.aria-label]="vm.catalogCollapsed() ? 'Show statechart catalog' : 'Collapse statechart catalog'"
+        (click)="vm.toggleCatalog()"
+      >
+        <ng-icon hlmIcon [name]="vm.catalogCollapsed() ? 'lucidePanelLeftOpen' : 'lucidePanelLeftClose'" />
+      </button>
       <h1 hlmH1 variant="compact">Statechart Studio</h1>
-      <span hlmBadge variant="outline">{{ vm.selectedId() || 'none' }} · v{{ vm.currentVersion() }}</span>
+      <span hlmBadge variant="outline">
+        {{ vm.selectedId() || 'none' }} · {{ vm.isNewDraft() ? 'unpublished' : 'v' + vm.currentVersion() }}
+      </span>
       @if (vm.isDirty()) {
         <span hlmBadge variant="warning">Draft</span>
       }
     </div>
 
     <div class="statecharts__mode-bar">
+      <button hlmBtn size="sm" [variant]="vm.viewMode() === 'guided' ? 'default' : 'outline'" (click)="vm.viewMode.set('guided')">
+        <ng-icon hlmIcon name="lucideWandSparkles" />
+        <span>Guided</span>
+      </button>
       <button hlmBtn size="sm" [variant]="vm.viewMode() === 'visual' ? 'default' : 'outline'" (click)="vm.viewMode.set('visual')">Visual</button>
       <button hlmBtn size="sm" [variant]="vm.viewMode() === 'split' ? 'default' : 'outline'" (click)="vm.viewMode.set('split')">Split</button>
-      <button hlmBtn size="sm" [variant]="vm.viewMode() === 'raw' ? 'default' : 'outline'" (click)="vm.viewMode.set('raw')">Raw (Monaco)</button>
-      <button hlmBtn size="sm" [variant]="vm.viewMode() === 'diff' ? 'default' : 'outline'" (click)="vm.viewMode.set('diff')">Diff vs v{{ vm.currentVersion() }}</button>
+      <button hlmBtn size="sm" [variant]="vm.viewMode() === 'raw' ? 'default' : 'outline'" (click)="vm.viewMode.set('raw')">Raw</button>
+      @if (!vm.isNewDraft()) {
+        <button hlmBtn size="sm" [variant]="vm.viewMode() === 'diff' ? 'default' : 'outline'" (click)="vm.viewMode.set('diff')">Diff vs v{{ vm.currentVersion() }}</button>
+      }
     </div>
 
     <div class="statecharts__actions">
@@ -22,124 +39,356 @@
       <button hlmBtn size="icon-sm" variant="outline" aria-label="Redo statechart change" [disabled]="!vm.canRedo()" (click)="vm.redo()">
         <ng-icon hlmIcon name="lucideRedo2" />
       </button>
-      <button hlmBtn size="sm" variant="outline" (click)="vm.addState()">
-        <ng-icon hlmIcon name="lucidePlus" />
-        <span>State</span>
-      </button>
-      <button hlmBtn size="sm" variant="outline" (click)="vm.autoLayout()">Layout</button>
-      @if (vm.canPublish()) {
-        <button hlmBtn size="sm" variant="outline" (click)="vm.deprecateCurrent()">Deprecate</button>
-        <button hlmBtn size="sm" (click)="vm.publishCurrent()">Publish</button>
+      @if (vm.viewMode() === 'visual' || vm.viewMode() === 'split') {
+        <button hlmBtn size="sm" variant="outline" (click)="vm.addState()">
+          <ng-icon hlmIcon name="lucidePlus" />
+          <span>State</span>
+        </button>
+        <button hlmBtn size="sm" variant="outline" (click)="vm.autoLayout()">Layout</button>
+      }
+      @if (vm.isDirty() && vm.selectedId()) {
+        <button hlmBtn size="sm" variant="outline" (click)="vm.discardLocalDraft(vm.selectedId())">
+          <ng-icon hlmIcon name="lucideRotateCcw" />
+          <span>Discard Draft</span>
+        </button>
       }
       @if (vm.canPublish()) {
-        <hlm-dialog #newScDialog="hlmDialog">
-          <button hlmBtn hlmDialogTrigger size="sm" variant="secondary">
-            <ng-icon hlmIcon name="lucidePlus" />
-            <span>New</span>
-          </button>
-          <hlm-dialog-content *hlmDialogPortal class="statecharts__dialog">
-            <hlm-dialog-header>
-              <h2 hlmDialogTitle>New Statechart Definition</h2>
-              <p hlmDialogDescription>Creates and publishes v1 of a new statechart definition.</p>
-            </hlm-dialog-header>
-            <app-create-statechart-form
-              (saveDefinition)="vm.createDefinition($event); newScDialog.close()"
-              (cancel)="newScDialog.close()"
-            />
-          </hlm-dialog-content>
-        </hlm-dialog>
+        @if (!vm.isNewDraft()) {
+          <button hlmBtn size="sm" variant="outline" (click)="vm.deprecateCurrent()">Deprecate</button>
+        }
+        <button hlmBtn size="sm" (click)="vm.publishCurrent()">Approve &amp; Publish</button>
+        <button hlmBtn size="sm" variant="secondary" (click)="vm.startNewDraft()">
+          <ng-icon hlmIcon name="lucidePlus" />
+          <span>New</span>
+        </button>
       }
     </div>
   </header>
 
-  <div class="statecharts__workspace" [class.statecharts__workspace--wide]="vm.viewMode() !== 'visual'">
-    <!-- Left Catalog -->
-    <hlm-card size="sm" class="statecharts__catalog">
-      <hlm-card-header>
-        <h2 hlmCardTitle>Catalog</h2>
-      </hlm-card-header>
-      <div hlmCardContent class="statecharts__catalog-body">
-        <label hlmLabel for="sc-filter" class="statecharts__sr-only">Filter statecharts</label>
-        <input
-          hlmInput
-          id="sc-filter"
-          placeholder="Filter statecharts..."
-          [value]="vm.searchQuery()"
-          (input)="vm.searchQuery.set(inputValue($event))"
-        />
-        <label hlmLabel class="statecharts__toggle">
-          <hlm-switch [checked]="vm.includeDeprecated()" (checkedChange)="vm.includeDeprecated.set($event); vm.loadCatalog()" />
-          <span>Show deprecated</span>
-        </label>
-        <div class="statecharts__catalog-list">
-          @for (item of vm.filteredCatalog(); track item.id) {
+  <div
+    class="statecharts__workspace"
+    [class.statecharts__workspace--wide]="vm.viewMode() !== 'visual' && !vm.catalogCollapsed()"
+    [class.statecharts__workspace--collapsed-wide]="vm.viewMode() !== 'visual' && vm.catalogCollapsed()"
+    [class.statecharts__workspace--collapsed-visual]="vm.viewMode() === 'visual' && vm.catalogCollapsed()"
+  >
+    <!-- Left Catalog & Local Drafts -->
+    @if (!vm.catalogCollapsed()) {
+      <hlm-card size="sm" class="statecharts__catalog">
+        <hlm-card-header>
+          <h2 hlmCardTitle>Catalog</h2>
+        </hlm-card-header>
+        <div hlmCardContent class="statecharts__catalog-body">
+          <label hlmLabel for="sc-filter" class="statecharts__sr-only">Filter statecharts</label>
+          <input
+            hlmInput
+            id="sc-filter"
+            placeholder="Filter statecharts..."
+            [value]="vm.searchQuery()"
+            (input)="vm.searchQuery.set(inputValue($event))"
+          />
+
+          @if (vm.filteredDrafts().length > 0) {
+            <div class="statecharts__drafts-block">
+              <div class="statecharts__emitted-head">
+                <span hlmSmall>Local Drafts</span>
+                <span hlmBadge variant="warning">{{ vm.filteredDrafts().length }}</span>
+              </div>
+              <div class="statecharts__drafts-list">
+                @for (draft of vm.filteredDrafts(); track draft.id) {
+                  <div class="statecharts__draft-row">
+                    <button
+                      hlmBtn
+                      size="sm"
+                      [variant]="draft.id === vm.selectedId() ? 'secondary' : 'ghost'"
+                      class="statecharts__catalog-item"
+                      (click)="vm.openLocalDraft(draft.id)"
+                    >
+                      <span class="statecharts__catalog-label">{{ draft.displayName || draft.id }}</span>
+                      <span hlmBadge variant="warning">{{ draft.isNew ? 'new' : 'edit' }}</span>
+                    </button>
+                    <button
+                      hlmBtn
+                      size="icon-sm"
+                      variant="ghost"
+                      [attr.aria-label]="'Discard local draft ' + draft.id"
+                      (click)="vm.discardLocalDraft(draft.id)"
+                    >
+                      <ng-icon hlmIcon name="lucideTrash2" />
+                    </button>
+                  </div>
+                }
+              </div>
+            </div>
+            <hlm-separator />
+          }
+
+          <label hlmLabel class="statecharts__toggle">
+            <hlm-switch [checked]="vm.includeDeprecated()" (checkedChange)="vm.includeDeprecated.set($event); vm.loadCatalog()" />
+            <span>Show deprecated</span>
+          </label>
+          <div class="statecharts__catalog-list">
+            @for (item of vm.filteredCatalog(); track item.id) {
+              <button
+                hlmBtn
+                size="sm"
+                [variant]="item.id === vm.selectedId() && !vm.isNewDraft() ? 'secondary' : 'ghost'"
+                class="statecharts__catalog-item"
+                (click)="vm.openDefinition(item.id, item.version)"
+              >
+                <span class="statecharts__catalog-label">{{ item.id }}</span>
+                <span hlmBadge variant="outline">v{{ item.version }}</span>
+              </button>
+            } @empty {
+              <p hlmMuted>No published statecharts yet.</p>
+            }
+          </div>
+        </div>
+      </hlm-card>
+    }
+
+    <!-- Center Stage -->
+    <div class="statecharts__stage">
+      @if (vm.viewMode() === 'guided') {
+        <div class="statecharts__guided-wrap">
+          <!-- Responsive Mobile/Tablet Tab Bar (< xl) -->
+          <div class="statecharts__mobile-tabs">
             <button
               hlmBtn
               size="sm"
-              [variant]="item.id === vm.selectedId() ? 'secondary' : 'ghost'"
-              class="statecharts__catalog-item"
-              (click)="vm.openDefinition(item.id, item.version)"
+              [variant]="vm.mobileGuidedPane() === 'form' ? 'default' : 'outline'"
+              (click)="vm.mobileGuidedPane.set('form')"
             >
-              <span class="statecharts__catalog-label">{{ item.id }}</span>
-              <span hlmBadge variant="outline">v{{ item.version }}</span>
+              Guided Form
             </button>
-          } @empty {
-            <p hlmMuted>No statecharts found.</p>
+            <button
+              hlmBtn
+              size="sm"
+              [variant]="vm.mobileGuidedPane() === 'preview' ? 'default' : 'outline'"
+              (click)="vm.mobileGuidedPane.set('preview')"
+            >
+              Live Preview
+            </button>
+            <button
+              hlmBtn
+              size="sm"
+              [variant]="vm.mobileGuidedPane() === 'raw' ? 'default' : 'outline'"
+              (click)="vm.mobileGuidedPane.set('raw')"
+            >
+              JSON
+            </button>
+          </div>
+
+          <div class="statecharts__guided-split">
+          <!-- Left (~55%): Guided Wizard Form -->
+          <hlm-card
+            size="sm"
+            class="statecharts__guided-pane"
+            [class.statecharts__guided-pane--hidden]="vm.mobileGuidedPane() !== 'form'"
+          >
+            <div hlmCardContent class="statecharts__guided-body">
+              <app-statechart-guided-editor
+                [definitionId]="vm.selectedId()"
+                [definition]="vm.definition()"
+                [isNewDraft]="vm.isNewDraft()"
+                [canPublish]="vm.canPublish()"
+                [errorCount]="vm.errorCount()"
+                [step]="vm.guidedStep()"
+                [templates]="vm.templates()"
+                [discoveryWorkflows]="vm.discoveryWorkflows()"
+                (stepChange)="vm.guidedStep.set($event)"
+                (definitionIdChange)="vm.updateDraftId($event)"
+                (definitionChange)="vm.onGuidedDefinitionChange($event)"
+                (applyTemplate)="vm.applyGuidedTemplate($event)"
+                (openVisual)="vm.viewMode.set('visual')"
+                (openRaw)="vm.viewMode.set('raw')"
+                (publish)="vm.publishCurrent()"
+              />
+            </div>
+          </hlm-card>
+
+          <!-- Right (~45%): Live Preview (Diagram / Dry-Run / JSON) -->
+          <hlm-card
+            size="sm"
+            class="statecharts__guided-pane"
+            [class.statecharts__guided-pane--hidden]="vm.mobileGuidedPane() === 'form'"
+          >
+            <hlm-card-header>
+              <div class="statecharts__emitted-head">
+                <span hlmSmall>Live Preview</span>
+                <div class="statecharts__inspector-tabs">
+                  <button
+                    hlmBtn
+                    size="sm"
+                    [variant]="vm.guidedPreviewTab() === 'diagram' ? 'default' : 'ghost'"
+                    (click)="vm.guidedPreviewTab.set('diagram'); vm.mobileGuidedPane.set('preview')"
+                  >
+                    Diagram
+                  </button>
+                  <button
+                    hlmBtn
+                    size="sm"
+                    [variant]="vm.guidedPreviewTab() === 'simulate' ? 'default' : 'ghost'"
+                    (click)="vm.guidedPreviewTab.set('simulate'); vm.mobileGuidedPane.set('preview')"
+                  >
+                    Dry-Run
+                  </button>
+                  <button
+                    hlmBtn
+                    size="sm"
+                    [variant]="vm.guidedPreviewTab() === 'json' ? 'default' : 'ghost'"
+                    (click)="vm.guidedPreviewTab.set('json'); vm.mobileGuidedPane.set('raw')"
+                  >
+                    JSON
+                  </button>
+                </div>
+              </div>
+            </hlm-card-header>
+            <div hlmCardContent class="statecharts__preview-body">
+              @if (vm.guidedPreviewTab() === 'json' || vm.mobileGuidedPane() === 'raw') {
+                <div class="statecharts__preview-canvas">
+                  <sk-monaco-editor
+                    [value]="vm.rawText()"
+                    [modelUri]="'inmemory://shokunin/' + (vm.selectedId() || 'draft') + '-guided-statechart.json'"
+                    [diagnostics]="vm.diagnostics()"
+                    [isDark]="vm.isDark()"
+                    [readOnly]="true"
+                  />
+                </div>
+              } @else if (vm.guidedPreviewTab() === 'simulate') {
+                <div class="statecharts__sim-panel">
+                  <div class="statecharts__emitted-head">
+                    <span hlmSmall>Current stage: <code hlmCode>{{ vm.simState() }}</code></span>
+                    <button hlmBtn size="sm" variant="ghost" (click)="vm.resetSim()">Reset</button>
+                  </div>
+
+                  @if (vm.simSchemaFields().length > 0) {
+                    <div class="statecharts__sim-grid">
+                      @for (field of vm.simSchemaFields(); track field.name) {
+                        @if (field.kind === 'boolean') {
+                          <label hlmLabel class="statecharts__toggle">
+                            <hlm-switch
+                              [checked]="vm.simFieldBoolValue(field)"
+                              (checkedChange)="vm.updateSimField(field, $event)"
+                            />
+                            <span>{{ field.label }}</span>
+                          </label>
+                        } @else if (field.kind === 'enum') {
+                          <hlm-field>
+                            <label hlmFieldLabel [attr.for]="'sc-gsim-' + field.name">{{ field.label }}</label>
+                            <hlm-select
+                              [value]="vm.simFieldStringValue(field)"
+                              (valueChange)="$event && vm.updateSimField(field, $event)"
+                              [itemToString]="identityToString"
+                            >
+                              <hlm-select-trigger [buttonId]="'sc-gsim-' + field.name" width="full">
+                                <hlm-select-value [placeholder]="field.label" />
+                              </hlm-select-trigger>
+                              <hlm-select-content *hlmSelectPortal>
+                                @for (opt of field.enumValues; track opt) {
+                                  <hlm-select-item [value]="opt">{{ opt }}</hlm-select-item>
+                                }
+                              </hlm-select-content>
+                            </hlm-select>
+                          </hlm-field>
+                        } @else {
+                          <hlm-field>
+                            <label hlmFieldLabel [attr.for]="'sc-gsim-' + field.name">{{ field.label }}</label>
+                            <input
+                              hlmInput
+                              [id]="'sc-gsim-' + field.name"
+                              [type]="field.kind === 'number' || field.kind === 'integer' ? 'number' : 'text'"
+                              [value]="vm.simFieldStringValue(field)"
+                              (input)="vm.updateSimField(field, inputValue($event))"
+                            />
+                          </hlm-field>
+                        }
+                      }
+                    </div>
+                  }
+
+                  <div class="statecharts__chips">
+                    @for (ev of vm.simAvailableEvents(); track ev) {
+                      <button hlmBtn size="sm" (click)="vm.fireSimEvent(ev)">{{ ev }}</button>
+                    } @empty {
+                      <span hlmMuted>Reached terminal or dead-end stage. Click Reset to test again.</span>
+                    }
+                  </div>
+                  @if (vm.simLastDetail()) {
+                    <p hlmMuted>{{ vm.simLastDetail() }}</p>
+                  }
+                  <div class="statecharts__preview-canvas">
+                    <sk-statechart-flow
+                      [definition]="vm.definition()"
+                      [layout]="vm.layout()"
+                      [activeState]="vm.simState()"
+                      [readonly]="true"
+                    />
+                  </div>
+                </div>
+              } @else {
+                <div class="statecharts__preview-canvas">
+                  <sk-statechart-flow
+                    [definition]="vm.definition()"
+                    [layout]="vm.layout()"
+                    [activeState]="vm.simOverlay() ? vm.simState() : null"
+                    [readonly]="true"
+                  />
+                </div>
+              }
+            </div>
+          </hlm-card>
+          </div>
+        </div>
+      } @else {
+        <div class="statecharts__editors" [class.statecharts__editors--split]="vm.viewMode() === 'split'">
+          @if (vm.viewMode() === 'visual' || vm.viewMode() === 'split') {
+            <sk-statechart-flow
+              [definition]="vm.definition()"
+              [layout]="vm.layout()"
+              [selectedState]="vm.selectedStateName()"
+              [selectedEdge]="vm.selectedEdge()"
+              [activeState]="vm.simOverlay() ? vm.simState() : null"
+              (selectState)="vm.onSelectState($event)"
+              (selectEdge)="vm.onSelectEdge($event)"
+              (nodesMoved)="vm.layout.set($event)"
+              (transitionConnected)="vm.onCanvasConnect($event)"
+              (transitionReassigned)="vm.onCanvasReassign($event)"
+              (edgeDeleted)="vm.onCanvasDeleteEdge($event)"
+              (stateDeleted)="vm.deleteState($event)"
+            />
+          }
+
+          @if (vm.viewMode() === 'split' || vm.viewMode() === 'raw') {
+            <div class="statecharts__monaco">
+              <div class="statecharts__monaco-bar">
+                <code hlmCode>statechart.json</code>
+                @if (vm.rawParseError()) {
+                  <span hlmBadge variant="destructive">Parse error</span>
+                } @else {
+                  <span hlmBadge variant="success">Synced</span>
+                }
+                <button hlmBtn size="sm" variant="ghost" (click)="monacoRef.formatDocument()">Format</button>
+              </div>
+              <sk-monaco-editor
+                #monacoRef
+                [value]="vm.rawText()"
+                [modelUri]="'inmemory://shokunin/' + (vm.selectedId() || 'draft') + '-statechart.json'"
+                [diagnostics]="vm.diagnostics()"
+                [isDark]="vm.isDark()"
+                (valueChange)="vm.onRawChange($event)"
+              />
+            </div>
+          }
+
+          @if (vm.viewMode() === 'diff') {
+            <sk-monaco-diff
+              [original]="vm.publishedSnapshot()"
+              [modified]="vm.rawText()"
+              [isDark]="vm.isDark()"
+            />
           }
         </div>
-      </div>
-    </hlm-card>
-
-    <!-- Center Stage: Foblex Flow + Monaco -->
-    <div class="statecharts__stage">
-      <div class="statecharts__editors" [class.statecharts__editors--split]="vm.viewMode() === 'split'">
-        @if (vm.viewMode() === 'visual' || vm.viewMode() === 'split') {
-          <sk-statechart-flow
-            [definition]="vm.definition()"
-            [layout]="vm.layout()"
-            [selectedState]="vm.selectedStateName()"
-            [selectedEdge]="vm.selectedEdge()"
-            [activeState]="vm.simOverlay() ? vm.simState() : null"
-            (selectState)="vm.onSelectState($event)"
-            (selectEdge)="vm.onSelectEdge($event)"
-            (nodesMoved)="vm.layout.set($event)"
-            (transitionConnected)="vm.onCanvasConnect($event)"
-            (transitionReassigned)="vm.onCanvasReassign($event)"
-            (edgeDeleted)="vm.onCanvasDeleteEdge($event)"
-            (stateDeleted)="vm.deleteState($event)"
-          />
-        }
-
-        @if (vm.viewMode() === 'split' || vm.viewMode() === 'raw') {
-          <div class="statecharts__monaco">
-            <div class="statecharts__monaco-bar">
-              <code hlmCode>statechart.json</code>
-              @if (vm.rawParseError()) {
-                <span hlmBadge variant="destructive">Parse error</span>
-              } @else {
-                <span hlmBadge variant="success">Synced</span>
-              }
-              <button hlmBtn size="sm" variant="ghost" (click)="monacoRef.formatDocument()">Format</button>
-            </div>
-            <sk-monaco-editor
-              #monacoRef
-              [value]="vm.rawText()"
-              [modelUri]="'inmemory://shokunin/' + (vm.selectedId() || 'draft') + '-statechart.json'"
-              [diagnostics]="vm.diagnostics()"
-              [isDark]="vm.isDark()"
-              (valueChange)="vm.onRawChange($event)"
-            />
-          </div>
-        }
-
-        @if (vm.viewMode() === 'diff') {
-          <sk-monaco-diff
-            [original]="vm.publishedSnapshot()"
-            [modified]="vm.rawText()"
-            [isDark]="vm.isDark()"
-          />
-        }
-      </div>
+      }
 
       <!-- Engine-Parity Validation Strip -->
       <hlm-card size="sm">

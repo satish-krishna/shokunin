@@ -1,0 +1,85 @@
+@reference "../../../styles.css";
+
+.workflow-guided {
+  @apply grid h-full min-h-0 grid-rows-[auto_1fr_auto] gap-3 overflow-hidden;
+}
+
+.workflow-guided__stepper {
+  @apply flex items-center gap-1.5 overflow-x-auto;
+}
+
+.workflow-guided__body {
+  @apply flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto;
+}
+
+.workflow-guided__section {
+  @apply grid gap-3;
+}
+
+.workflow-guided__subhead {
+  @apply grid gap-1;
+}
+
+.workflow-guided__sr-only {
+  @apply sr-only;
+}
+
+.workflow-guided__template-grid {
+  @apply grid grid-cols-1 gap-2 sm:grid-cols-2;
+}
+
+.workflow-guided__template-card {
+  @apply grid gap-2;
+}
+
+.workflow-guided__two-col {
+  @apply grid grid-cols-1 gap-3 sm:grid-cols-2;
+}
+
+.workflow-guided__toggle {
+  @apply flex items-center gap-2;
+}
+
+.workflow-guided__row-between {
+  @apply flex flex-wrap items-center justify-between gap-2;
+}
+
+.workflow-guided__grow {
+  @apply min-w-0 flex-1;
+}
+
+.workflow-guided__list {
+  @apply grid gap-2.5;
+}
+
+.workflow-guided__item-card {
+  @apply grid gap-2.5;
+}
+
+.workflow-guided__chips {
+  @apply flex flex-wrap items-center gap-1.5;
+}
+
+.workflow-guided__event-row {
+  @apply grid grid-cols-1 items-center gap-2 sm:grid-cols-[1fr_1fr_auto];
+}
+
+.workflow-guided__outcome-row {
+  @apply grid grid-cols-[auto_1fr] items-center gap-2;
+}
+
+.workflow-guided__summary {
+  @apply grid gap-3;
+}
+
+.workflow-guided__bullets {
+  @apply grid gap-1.5;
+}
+
+.workflow-guided__approve-actions {
+  @apply grid grid-cols-1 gap-2 sm:grid-cols-2;
+}
+
+.workflow-guided__footer {
+  @apply flex items-center justify-between gap-2;
+}

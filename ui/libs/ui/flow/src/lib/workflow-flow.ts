@@ -481,8 +481,8 @@ interface WfEdgeView {
       color: var(--primary);
     }
     .sk-pill-group {
-      background: color-mix(in srgb, var(--info) 18%, transparent);
-      color: var(--info);
+      background: color-mix(in srgb, var(--info, var(--primary)) 18%, transparent);
+      color: var(--info, var(--primary));
     }
     .sk-pill-branch {
       background: var(--secondary);
@@ -517,8 +517,8 @@ interface WfEdgeView {
       border-radius: 0.25rem;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       font-size: 0.6875rem;
-      background: color-mix(in srgb, var(--info) 14%, transparent);
-      color: var(--info);
+      background: color-mix(in srgb, var(--info, var(--primary)) 14%, transparent);
+      color: var(--info, var(--primary));
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;

@@ -20,16 +20,20 @@
   @apply flex flex-wrap items-center gap-2;
 }
 
-.workflows__dialog {
-  @apply sm:max-w-[460px];
-}
-
 .workflows__workspace {
   @apply grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-hidden lg:grid-cols-[260px_1fr_360px];
 }
 
 .workflows__workspace--wide {
   @apply lg:grid-cols-[260px_1fr];
+}
+
+.workflows__workspace--collapsed-wide {
+  @apply lg:grid-cols-[1fr];
+}
+
+.workflows__workspace--collapsed-visual {
+  @apply lg:grid-cols-[1fr_360px];
 }
 
 .workflows__rail {
@@ -42,6 +46,18 @@
 
 .workflows__rail-body {
   @apply flex min-h-0 flex-1 flex-col gap-2 overflow-hidden;
+}
+
+.workflows__drafts-block {
+  @apply grid gap-1.5;
+}
+
+.workflows__drafts-list {
+  @apply grid max-h-40 gap-1 overflow-y-auto;
+}
+
+.workflows__draft-row {
+  @apply grid grid-cols-[1fr_auto] items-center gap-1;
 }
 
 .workflows__sr-only {
@@ -62,6 +78,38 @@
 
 .workflows__stage {
   @apply grid min-h-0 min-w-0 grid-rows-[1fr_auto] gap-3 overflow-hidden;
+}
+
+.workflows__guided-wrap {
+  @apply grid min-h-0 min-w-0 grid-rows-[auto_1fr] gap-2 overflow-hidden xl:grid-rows-[1fr];
+}
+
+.workflows__mobile-tabs {
+  @apply flex flex-wrap items-center gap-1.5 xl:hidden;
+}
+
+.workflows__guided-split {
+  @apply grid min-h-0 min-w-0 flex-1 grid-cols-1 gap-3 overflow-hidden xl:grid-cols-[1.22fr_1fr];
+}
+
+.workflows__guided-pane {
+  @apply h-full min-h-0 min-w-0;
+}
+
+.workflows__guided-pane--hidden {
+  @apply hidden xl:flex;
+}
+
+.workflows__guided-body {
+  @apply flex h-full min-h-0 flex-1 flex-col overflow-hidden;
+}
+
+.workflows__preview-body {
+  @apply flex h-full min-h-0 flex-1 flex-col gap-3 overflow-hidden;
+}
+
+.workflows__preview-canvas {
+  @apply flex min-h-0 flex-1 flex-col overflow-hidden;
 }
 
 .workflows__editors {

@@ -1,4 +1,12 @@
 <form class="submit-command-form" [formRoot]="cmdForm">
+  <div class="submit-command-form__head">
+    <span hlmMuted>Pick an available action or enter a custom event.</span>
+    <label hlmLabel class="submit-command-form__toggle">
+      <hlm-switch [checked]="advancedMode()" (checkedChange)="toggleAdvanced($event)" />
+      <span>Advanced / Idempotency</span>
+    </label>
+  </div>
+
   @if (suggestedEvents().length > 0) {
     <div class="submit-command-form__suggestions">
       @for (ev of suggestedEvents(); track ev) {
@@ -16,22 +24,51 @@
   }
 
   <hlm-field-group>
-    <div class="submit-command-form__row">
+    @if (advancedMode()) {
+      <div class="submit-command-form__row">
+        <hlm-field>
+          <label hlmFieldLabel for="cmd-id">{{ meta['commandId'].label }}</label>
+          <input
+            hlmInput
+            id="cmd-id"
+            [formField]="cmdForm.commandId"
+            [placeholder]="meta['commandId'].placeholder ?? ''"
+          />
+          @for (error of cmdForm.commandId().errors(); track error) {
+            <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
+          }
+        </hlm-field>
+
+        <hlm-field>
+          <label hlmFieldLabel for="cmd-event">{{ meta['event'].label }}</label>
+          <input
+            hlmInput
+            id="cmd-event"
+            [formField]="cmdForm.event"
+            [placeholder]="meta['event'].placeholder ?? ''"
+          />
+          @for (error of cmdForm.event().errors(); track error) {
+            <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
+          }
+        </hlm-field>
+      </div>
+
       <hlm-field>
-        <label hlmFieldLabel for="cmd-id">{{ meta['commandId'].label }}</label>
-        <input
-          hlmInput
-          id="cmd-id"
-          [formField]="cmdForm.commandId"
-          [placeholder]="meta['commandId'].placeholder ?? ''"
-        />
-        @for (error of cmdForm.commandId().errors(); track error) {
+        <label hlmFieldLabel for="cmd-payload">{{ meta['payloadJson'].label }}</label>
+        <textarea
+          hlmTextarea
+          id="cmd-payload"
+          rows="3"
+          [formField]="cmdForm.payloadJson"
+          [placeholder]="meta['payloadJson'].placeholder ?? ''"
+        ></textarea>
+        @for (error of cmdForm.payloadJson().errors(); track error) {
           <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
         }
       </hlm-field>
-
+    } @else {
       <hlm-field>
-        <label hlmFieldLabel for="cmd-event">{{ meta['event'].label }}</label>
+        <label hlmFieldLabel for="cmd-event">Action / Event</label>
         <input
           hlmInput
           id="cmd-event"
@@ -42,33 +79,60 @@
           <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
         }
       </hlm-field>
-    </div>
 
-    <hlm-field>
-      <label hlmFieldLabel for="cmd-payload">{{ meta['payloadJson'].label }}</label>
-      <textarea
-        hlmTextarea
-        id="cmd-payload"
-        rows="3"
-        [formField]="cmdForm.payloadJson"
-        [placeholder]="meta['payloadJson'].placeholder ?? ''"
-      ></textarea>
-      @for (error of cmdForm.payloadJson().errors(); track error) {
-        <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
-      }
-    </hlm-field>
+      <div class="submit-command-form__details">
+        <div class="submit-command-form__head">
+          <span hlmSmall>Action Details (optional)</span>
+          <button hlmBtn type="button" size="sm" variant="outline" (click)="addDetailPair()">
+            <ng-icon hlmIcon name="lucidePlus" />
+            <span>Add Detail</span>
+          </button>
+        </div>
+
+        @for (pair of detailPairs(); track pair.id) {
+          <div class="submit-command-form__pair">
+            <input
+              hlmInput
+              [attr.aria-label]="'Detail key ' + ($index + 1)"
+              placeholder="Field (e.g. reason)"
+              [value]="pair.key"
+              (input)="updateDetailPair(pair.id, 'key', inputValue($event))"
+            />
+            <input
+              hlmInput
+              [attr.aria-label]="'Detail value ' + ($index + 1)"
+              placeholder="Value"
+              [value]="pair.value"
+              (input)="updateDetailPair(pair.id, 'value', inputValue($event))"
+            />
+            <button
+              hlmBtn
+              type="button"
+              size="icon-sm"
+              variant="ghost"
+              [attr.aria-label]="'Remove detail row ' + ($index + 1)"
+              (click)="removeDetailPair(pair.id)"
+            >
+              <ng-icon hlmIcon name="lucideTrash2" />
+            </button>
+          </div>
+        }
+      </div>
+    }
 
     <div class="submit-command-form__actions">
-      <button hlmBtn type="button" variant="outline" size="sm" (click)="mintNewKey.emit()">
-        New Key
-      </button>
-      @if (hasReplay()) {
-        <button hlmBtn type="button" variant="outline" size="sm" (click)="replayLast.emit()">
-          Replay Last ID
+      @if (advancedMode()) {
+        <button hlmBtn type="button" variant="outline" size="sm" (click)="mintNewKey.emit()">
+          New Key
         </button>
+        @if (hasReplay()) {
+          <button hlmBtn type="button" variant="outline" size="sm" (click)="replayLast.emit()">
+            Replay Last ID
+          </button>
+        }
       }
       <button hlmBtn type="submit" size="sm" class="submit-command-form__submit">
-        Submit Command (202)
+        {{ advancedMode() ? 'Submit Command (202)' : 'Send Action' }}
       </button>
     </div>
   </hlm-field-group>

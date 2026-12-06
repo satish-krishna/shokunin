@@ -1,5 +1,0 @@
-@reference "../../../styles.css";
-
-.create-statechart-form {
-  @apply grid gap-4;
-}

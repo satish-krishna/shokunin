@@ -8,6 +8,7 @@ import {
 import { createShokuninClient } from '@satish-krishna/shokunin-client';
 import { type ShokuninScope } from './models';
 import { HttpStudioBackend, type StudioBackend } from './studio-backend';
+import { DEFAULT_STUDIO_TEMPLATES, type StudioTemplateCatalog } from './templates';
 
 export type StudioNavItemId = 'entities' | 'runs' | 'statecharts' | 'workflows' | 'settings';
 
@@ -109,6 +110,10 @@ export interface ShokuninHostContext {
   scopes: Signal<ReadonlySet<ShokuninScope>>;
   /** Ordered navigation groups displayed in the standalone sidebar and embedded StudioShell. */
   navigation: Signal<readonly StudioNavGroup[]>;
+  /** Starter blueprints shown in Guided mode (defaults to bare-bones "Start Blank" only). */
+  templates: Signal<StudioTemplateCatalog>;
+  /** Optional reactive dark-theme signal owned by the host (e.g., Dojo) to sync Monaco with host branding. */
+  isDark?: Signal<boolean> | null;
   /** Optional Dojo host callbacks for cross-module events and navigation. */
   host?: ShokuninHostCallbacks;
 }
@@ -147,6 +152,8 @@ export const SHOKUNIN_HOST_CONTEXT = new InjectionToken<ShokuninHostContext>('SH
       basePath: runtime?.basePath ?? '',
       scopes: signal<ReadonlySet<ShokuninScope>>(ALL_SHOKUNIN_SCOPES),
       navigation: signal<readonly StudioNavGroup[]>(runtime?.navigation ?? DEFAULT_STUDIO_NAVIGATION),
+      templates: signal<StudioTemplateCatalog>(DEFAULT_STUDIO_TEMPLATES),
+      isDark: null,
     };
   },
 });
@@ -158,6 +165,8 @@ export interface ShokuninStudioConfig {
   basePath?: string;
   scopes?: ReadonlySet<ShokuninScope> | Signal<ReadonlySet<ShokuninScope>>;
   navigation?: readonly StudioNavGroup[] | Signal<readonly StudioNavGroup[]>;
+  templates?: StudioTemplateCatalog | Signal<StudioTemplateCatalog>;
+  isDark?: boolean | Signal<boolean>;
   host?: ShokuninHostCallbacks;
 }
 
@@ -178,6 +187,8 @@ export function provideShokuninStudio(config: ShokuninStudioConfig = {}): Enviro
     basePath: config.basePath ?? runtime?.basePath ?? '',
     scopes: asSignal(config.scopes ?? ALL_SHOKUNIN_SCOPES),
     navigation: asSignal(config.navigation ?? runtime?.navigation ?? DEFAULT_STUDIO_NAVIGATION),
+    templates: asSignal(config.templates ?? DEFAULT_STUDIO_TEMPLATES),
+    isDark: config.isDark !== undefined ? asSignal(config.isDark) : null,
     host: config.host,
   };
   return makeEnvironmentProviders([{ provide: SHOKUNIN_HOST_CONTEXT, useValue: ctx }]);

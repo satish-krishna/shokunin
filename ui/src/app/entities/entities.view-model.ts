@@ -3,6 +3,7 @@ import { Router } from '@angular/router';
 import {
   type ChildSummaryModel,
   type CreateEntityModel,
+  type DataSchemaModel,
   type DefinitionSummaryModel,
   type EntityRecordModel,
   type EntityTransitionModel,
@@ -11,6 +12,7 @@ import {
   StudioService,
   type SubmitCommandModel,
   type WorkflowRunModel,
+  buildDefaultDataFromSchema,
   layoutStatechartGraph,
 } from '../core';
 import { PreferencesService } from '../preferences/preferences.service';
@@ -25,6 +27,7 @@ export class EntitiesViewModel {
   private readonly studio = inject(StudioService);
   private readonly prefs = inject(PreferencesService);
   private readonly router = inject(Router);
+  private readonly defSchemaCache = new Map<string, StatechartDefinitionModel>();
 
   readonly isDark = computed(() => this.prefs.isDark());
   readonly canWrite = computed(() => this.studio.hasScope('entities:write'));
@@ -41,6 +44,8 @@ export class EntitiesViewModel {
   readonly pinnedStatechart = signal<StatechartDefinitionModel | null>(null);
   readonly pinnedLayout = signal<LayoutMap>({});
   readonly activeRun = signal<WorkflowRunModel | null>(null);
+  readonly createDefinitionId = signal('');
+  readonly createDefinitionModel = signal<StatechartDefinitionModel | null>(null);
 
   readonly commandSeed = signal<SubmitCommandModel>({
     commandId: mintKey('cmd'),
@@ -64,12 +69,25 @@ export class EntitiesViewModel {
     return this.entities().filter((e) => e.parentId === sel.id);
   });
 
-  readonly createSeed = computed<CreateEntityModel>(() => ({
-    id: mintKey('ent'),
-    definitionId: this.statechartDefs()[0]?.id ?? '',
-    parentId: '',
-    dataJson: '{\n  "title": "New item"\n}',
-  }));
+  readonly createSchema = computed<DataSchemaModel | null>(
+    () => this.createDefinitionModel()?.dataSchema ?? null,
+  );
+
+  readonly createInitialState = computed<string | null>(
+    () => this.createDefinitionModel()?.initial ?? null,
+  );
+
+  readonly createSeed = computed<CreateEntityModel>(() => {
+    const defId = this.createDefinitionId() || this.statechartDefs()[0]?.id || '';
+    const schema = this.createDefinitionModel()?.dataSchema ?? null;
+    const defaults = buildDefaultDataFromSchema(schema);
+    return {
+      id: mintKey(defId ? defId.slice(0, 8) : 'ent'),
+      definitionId: defId,
+      parentId: '',
+      dataJson: JSON.stringify(defaults, null, 2),
+    };
+  });
 
   readonly visitedStates = computed(() => new Set(this.transitions().map((t) => t.to)));
   readonly visitedEdges = computed(
@@ -93,6 +111,7 @@ export class EntitiesViewModel {
   constructor() {
     effect(() => {
       const _backend = this.studio.backend();
+      this.defSchemaCache.clear();
       void this.loadAll();
     });
 
@@ -116,6 +135,31 @@ export class EntitiesViewModel {
     void this.loadAll();
   }
 
+  async selectCreateDefinition(definitionId: string): Promise<void> {
+    this.createDefinitionId.set(definitionId);
+    const summary = this.statechartDefs().find((d) => d.id === definitionId);
+    if (!summary) {
+      this.createDefinitionModel.set(null);
+      return;
+    }
+    const cacheKey = `${summary.id}@${summary.version}`;
+    const cached = this.defSchemaCache.get(cacheKey);
+    if (cached) {
+      this.createDefinitionModel.set(cached);
+      return;
+    }
+    try {
+      const detail = await this.studio.backend().getDefinitionVersion(summary.id, summary.version);
+      const parsed = JSON.parse(detail.text) as StatechartDefinitionModel;
+      this.defSchemaCache.set(cacheKey, parsed);
+      if (this.createDefinitionId() === definitionId) {
+        this.createDefinitionModel.set(parsed);
+      }
+    } catch {
+      this.createDefinitionModel.set(null);
+    }
+  }
+
   async loadAll(): Promise<void> {
     try {
       const [defs, list] = await Promise.all([
@@ -127,6 +171,17 @@ export class EntitiesViewModel {
       ]);
       this.statechartDefs.set(defs);
       this.entities.set(list);
+      const activeCreateDef = this.createDefinitionId();
+      const targetCreateDef =
+        activeCreateDef && defs.some((d) => d.id === activeCreateDef)
+          ? activeCreateDef
+          : (defs[0]?.id ?? '');
+      if (targetCreateDef) {
+        void this.selectCreateDefinition(targetCreateDef);
+      } else {
+        this.createDefinitionId.set('');
+        this.createDefinitionModel.set(null);
+      }
       const curId = this.selectedEntity()?.id;
       const targetId = (curId && list.some((e) => e.id === curId) ? curId : list[0]?.id) ?? null;
       if (targetId) await this.selectEntity(targetId);

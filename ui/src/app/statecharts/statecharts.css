@@ -20,10 +20,6 @@
   @apply flex flex-wrap items-center gap-2;
 }
 
-.statecharts__dialog {
-  @apply sm:max-w-[440px];
-}
-
 .statecharts__workspace {
   @apply grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-hidden lg:grid-cols-[240px_1fr_360px];
 }
@@ -32,12 +28,32 @@
   @apply lg:grid-cols-[240px_1fr];
 }
 
+.statecharts__workspace--collapsed-wide {
+  @apply lg:grid-cols-[1fr];
+}
+
+.statecharts__workspace--collapsed-visual {
+  @apply lg:grid-cols-[1fr_360px];
+}
+
 .statecharts__catalog {
   @apply h-full min-h-0;
 }
 
 .statecharts__catalog-body {
   @apply flex min-h-0 flex-1 flex-col gap-2 overflow-hidden;
+}
+
+.statecharts__drafts-block {
+  @apply grid gap-1.5;
+}
+
+.statecharts__drafts-list {
+  @apply grid max-h-40 gap-1 overflow-y-auto;
+}
+
+.statecharts__draft-row {
+  @apply grid grid-cols-[1fr_auto] items-center gap-1;
 }
 
 .statecharts__sr-only {
@@ -62,6 +78,46 @@
 
 .statecharts__stage {
   @apply grid min-h-0 min-w-0 grid-rows-[1fr_auto] gap-3 overflow-hidden;
+}
+
+.statecharts__guided-wrap {
+  @apply grid min-h-0 min-w-0 grid-rows-[auto_1fr] gap-2 overflow-hidden xl:grid-rows-[1fr];
+}
+
+.statecharts__mobile-tabs {
+  @apply flex flex-wrap items-center gap-1.5 xl:hidden;
+}
+
+.statecharts__guided-split {
+  @apply grid min-h-0 min-w-0 flex-1 grid-cols-1 gap-3 overflow-hidden xl:grid-cols-[1.22fr_1fr];
+}
+
+.statecharts__guided-pane {
+  @apply h-full min-h-0 min-w-0;
+}
+
+.statecharts__guided-pane--hidden {
+  @apply hidden xl:flex;
+}
+
+.statecharts__guided-body {
+  @apply flex h-full min-h-0 flex-1 flex-col overflow-hidden;
+}
+
+.statecharts__preview-body {
+  @apply flex h-full min-h-0 flex-1 flex-col gap-3 overflow-hidden;
+}
+
+.statecharts__preview-canvas {
+  @apply flex min-h-0 flex-1 flex-col overflow-hidden;
+}
+
+.statecharts__sim-panel {
+  @apply grid h-full min-h-0 grid-rows-[auto_auto_auto_auto_1fr] gap-2.5 overflow-hidden;
+}
+
+.statecharts__sim-grid {
+  @apply grid max-h-40 grid-cols-1 gap-2 overflow-y-auto sm:grid-cols-2;
 }
 
 .statecharts__editors {

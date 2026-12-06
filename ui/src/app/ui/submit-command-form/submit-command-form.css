@@ -4,12 +4,28 @@
   @apply grid gap-4;
 }
 
+.submit-command-form__head {
+  @apply flex flex-wrap items-center justify-between gap-2;
+}
+
+.submit-command-form__toggle {
+  @apply flex items-center gap-2;
+}
+
 .submit-command-form__suggestions {
   @apply flex flex-wrap gap-2;
 }
 
 .submit-command-form__row {
   @apply grid grid-cols-1 gap-3 sm:grid-cols-2;
+}
+
+.submit-command-form__details {
+  @apply grid gap-2;
+}
+
+.submit-command-form__pair {
+  @apply grid grid-cols-[1fr_1fr_auto] items-center gap-2;
 }
 
 .submit-command-form__actions {

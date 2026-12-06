@@ -1,8 +1,19 @@
 <section class="workflows">
   <header class="workflows__header">
     <div class="workflows__title-group">
+      <button
+        hlmBtn
+        size="icon-sm"
+        variant="outline"
+        [attr.aria-label]="vm.railCollapsed() ? 'Show workflow catalog rail' : 'Collapse workflow catalog rail'"
+        (click)="vm.toggleRail()"
+      >
+        <ng-icon hlmIcon [name]="vm.railCollapsed() ? 'lucidePanelLeftOpen' : 'lucidePanelLeftClose'" />
+      </button>
       <h1 hlmH1 variant="compact">Workflow Studio</h1>
-      <span hlmBadge variant="outline">{{ vm.selectedId() || 'none' }} · v{{ vm.currentVersion() }}</span>
+      <span hlmBadge variant="outline">
+        {{ vm.selectedId() || 'none' }} · {{ vm.isNewDraft() ? 'unpublished' : 'v' + vm.currentVersion() }}
+      </span>
       <span hlmBadge variant="secondary">{{ vm.definition().inputLanguage ?? 'jsonpath' }}</span>
       @if (vm.isDirty()) {
         <span hlmBadge variant="warning">Draft</span>
@@ -10,10 +21,16 @@
     </div>
 
     <div class="workflows__mode-bar">
+      <button hlmBtn size="sm" [variant]="vm.viewMode() === 'guided' ? 'default' : 'outline'" (click)="vm.viewMode.set('guided')">
+        <ng-icon hlmIcon name="lucideWandSparkles" />
+        <span>Guided</span>
+      </button>
       <button hlmBtn size="sm" [variant]="vm.viewMode() === 'visual' ? 'default' : 'outline'" (click)="vm.viewMode.set('visual')">Visual</button>
       <button hlmBtn size="sm" [variant]="vm.viewMode() === 'split' ? 'default' : 'outline'" (click)="vm.viewMode.set('split')">Split</button>
-      <button hlmBtn size="sm" [variant]="vm.viewMode() === 'raw' ? 'default' : 'outline'" (click)="vm.viewMode.set('raw')">Raw (Monaco)</button>
-      <button hlmBtn size="sm" [variant]="vm.viewMode() === 'diff' ? 'default' : 'outline'" (click)="vm.viewMode.set('diff')">Diff vs v{{ vm.currentVersion() }}</button>
+      <button hlmBtn size="sm" [variant]="vm.viewMode() === 'raw' ? 'default' : 'outline'" (click)="vm.viewMode.set('raw')">Raw</button>
+      @if (!vm.isNewDraft()) {
+        <button hlmBtn size="sm" [variant]="vm.viewMode() === 'diff' ? 'default' : 'outline'" (click)="vm.viewMode.set('diff')">Diff vs v{{ vm.currentVersion() }}</button>
+      }
     </div>
 
     <div class="workflows__actions">
@@ -23,130 +40,282 @@
       <button hlmBtn size="icon-sm" variant="outline" aria-label="Redo workflow change" [disabled]="!vm.canRedo()" (click)="vm.redo()">
         <ng-icon hlmIcon name="lucideRedo2" />
       </button>
-      <button hlmBtn size="sm" variant="outline" (click)="vm.autoLayout()">Layout</button>
-      <button hlmBtn size="sm" variant="outline" (click)="vm.runWorkflow()">
-        <ng-icon hlmIcon name="lucidePlay" />
-        <span>Run</span>
-      </button>
+      @if (vm.viewMode() === 'visual' || vm.viewMode() === 'split') {
+        <button hlmBtn size="sm" variant="outline" (click)="vm.autoLayout()">Layout</button>
+      }
+      @if (!vm.isNewDraft()) {
+        <button hlmBtn size="sm" variant="outline" (click)="vm.runWorkflow()">
+          <ng-icon hlmIcon name="lucidePlay" />
+          <span>Run</span>
+        </button>
+      }
+      @if (vm.isDirty() && vm.selectedId()) {
+        <button hlmBtn size="sm" variant="outline" (click)="vm.discardLocalDraft(vm.selectedId())">
+          <ng-icon hlmIcon name="lucideRotateCcw" />
+          <span>Discard Draft</span>
+        </button>
+      }
       @if (vm.canPublish()) {
-        <button hlmBtn size="sm" (click)="vm.publishCurrent()">Publish</button>
-        <hlm-dialog #newWfDialog="hlmDialog">
-          <button hlmBtn hlmDialogTrigger size="sm" variant="secondary">
-            <ng-icon hlmIcon name="lucidePlus" />
-            <span>New</span>
-          </button>
-          <hlm-dialog-content *hlmDialogPortal class="workflows__dialog">
-            <hlm-dialog-header>
-              <h2 hlmDialogTitle>New Workflow Definition</h2>
-              <p hlmDialogDescription>Creates and registers a new workflow in the catalog and Discovery.</p>
-            </hlm-dialog-header>
-            <app-create-workflow-form
-              (saveWorkflow)="vm.createWorkflow($event); newWfDialog.close()"
-              (cancel)="newWfDialog.close()"
-            />
-          </hlm-dialog-content>
-        </hlm-dialog>
+        <button hlmBtn size="sm" (click)="vm.publishCurrent()">Approve &amp; Publish</button>
+        <button hlmBtn size="sm" variant="secondary" (click)="vm.startNewDraft()">
+          <ng-icon hlmIcon name="lucidePlus" />
+          <span>New</span>
+        </button>
       }
     </div>
   </header>
 
-  <div class="workflows__workspace" [class.workflows__workspace--wide]="vm.viewMode() !== 'visual'">
-    <!-- Left Rail: Step Palette / Workflow Catalog -->
-    <hlm-card size="sm" class="workflows__rail">
-      <hlm-card-header>
-        <div class="workflows__rail-tabs">
-          <button hlmBtn size="sm" [variant]="vm.leftTab() === 'palette' ? 'default' : 'ghost'" (click)="vm.leftTab.set('palette')">Step Palette</button>
-          <button hlmBtn size="sm" [variant]="vm.leftTab() === 'catalog' ? 'default' : 'ghost'" (click)="vm.leftTab.set('catalog')">Catalog</button>
+  <div
+    class="workflows__workspace"
+    [class.workflows__workspace--wide]="vm.viewMode() !== 'visual' && !vm.railCollapsed()"
+    [class.workflows__workspace--collapsed-wide]="vm.viewMode() !== 'visual' && vm.railCollapsed()"
+    [class.workflows__workspace--collapsed-visual]="vm.viewMode() === 'visual' && vm.railCollapsed()"
+  >
+    <!-- Left Rail: Catalog & Local Drafts / Step Palette -->
+    @if (!vm.railCollapsed()) {
+      <hlm-card size="sm" class="workflows__rail">
+        <hlm-card-header>
+          <div class="workflows__rail-tabs">
+            <button hlmBtn size="sm" [variant]="vm.leftTab() === 'catalog' ? 'default' : 'ghost'" (click)="vm.leftTab.set('catalog')">Catalog</button>
+            <button hlmBtn size="sm" [variant]="vm.leftTab() === 'palette' ? 'default' : 'ghost'" (click)="vm.leftTab.set('palette')">Step Palette</button>
+          </div>
+        </hlm-card-header>
+        <div hlmCardContent class="workflows__rail-body">
+          @if (vm.leftTab() === 'palette') {
+            <label hlmLabel for="wf-palette-search" class="workflows__sr-only">Search steps</label>
+            <input
+              hlmInput
+              id="wf-palette-search"
+              placeholder="Filter /v1/discovery/steps..."
+              [value]="vm.paletteQuery()"
+              (input)="vm.paletteQuery.set(inputValue($event))"
+            />
+            <div class="workflows__palette-list">
+              @for (step of vm.filteredPalette(); track step.logicalName) {
+                <button hlmBtn size="sm" variant="outline" class="workflows__palette-item" (click)="vm.appendStep(step.logicalName)">
+                  <span class="workflows__palette-label">{{ step.displayName }}</span>
+                  <span hlmBadge [variant]="step.capabilities.isContainer ? 'default' : 'secondary'">
+                    {{ step.capabilities.isContainer ? 'fGroup' : step.logicalName }}
+                  </span>
+                </button>
+              }
+            </div>
+          } @else {
+            @if (vm.localDrafts().length > 0) {
+              <div class="workflows__drafts-block">
+                <div class="workflows__row-between">
+                  <span hlmSmall>Local Drafts</span>
+                  <span hlmBadge variant="warning">{{ vm.localDrafts().length }}</span>
+                </div>
+                <div class="workflows__drafts-list">
+                  @for (draft of vm.localDrafts(); track draft.id) {
+                    <div class="workflows__draft-row">
+                      <button
+                        hlmBtn
+                        size="sm"
+                        [variant]="draft.id === vm.selectedId() ? 'secondary' : 'ghost'"
+                        class="workflows__palette-item"
+                        (click)="vm.openLocalDraft(draft.id)"
+                      >
+                        <span class="workflows__palette-label">{{ draft.displayName || draft.id }}</span>
+                        <span hlmBadge variant="warning">{{ draft.isNew ? 'new' : 'edit' }}</span>
+                      </button>
+                      <button
+                        hlmBtn
+                        size="icon-sm"
+                        variant="ghost"
+                        [attr.aria-label]="'Discard local draft ' + draft.id"
+                        (click)="vm.discardLocalDraft(draft.id)"
+                      >
+                        <ng-icon hlmIcon name="lucideTrash2" />
+                      </button>
+                    </div>
+                  }
+                </div>
+              </div>
+              <hlm-separator />
+            }
+            <div class="workflows__palette-list">
+              @for (item of vm.catalog(); track item.id) {
+                <button
+                  hlmBtn
+                  size="sm"
+                  [variant]="item.id === vm.selectedId() && !vm.isNewDraft() ? 'secondary' : 'ghost'"
+                  class="workflows__palette-item"
+                  (click)="vm.openWorkflow(item.id, item.version)"
+                >
+                  <span class="workflows__palette-label">{{ item.id }}</span>
+                  <span hlmBadge variant="outline">v{{ item.version }}</span>
+                </button>
+              } @empty {
+                <p hlmMuted>No published workflows yet.</p>
+              }
+            </div>
+          }
         </div>
-      </hlm-card-header>
-      <div hlmCardContent class="workflows__rail-body">
-        @if (vm.leftTab() === 'palette') {
-          <label hlmLabel for="wf-palette-search" class="workflows__sr-only">Search steps</label>
-          <input
-            hlmInput
-            id="wf-palette-search"
-            placeholder="Filter /v1/discovery/steps..."
-            [value]="vm.paletteQuery()"
-            (input)="vm.paletteQuery.set(inputValue($event))"
-          />
-          <div class="workflows__palette-list">
-            @for (step of vm.filteredPalette(); track step.logicalName) {
-              <button hlmBtn size="sm" variant="outline" class="workflows__palette-item" (click)="vm.appendStep(step.logicalName)">
-                <span class="workflows__palette-label">{{ step.displayName }}</span>
-                <span hlmBadge [variant]="step.capabilities.isContainer ? 'default' : 'secondary'">
-                  {{ step.capabilities.isContainer ? 'fGroup' : step.logicalName }}
-                </span>
-              </button>
-            }
-          </div>
-        } @else {
-          <div class="workflows__palette-list">
-            @for (item of vm.catalog(); track item.id) {
-              <button
-                hlmBtn
-                size="sm"
-                [variant]="item.id === vm.selectedId() ? 'secondary' : 'ghost'"
-                class="workflows__palette-item"
-                (click)="vm.openWorkflow(item.id, item.version)"
-              >
-                <span class="workflows__palette-label">{{ item.id }}</span>
-                <span hlmBadge variant="outline">v{{ item.version }}</span>
-              </button>
-            }
-          </div>
-        }
-      </div>
-    </hlm-card>
+      </hlm-card>
+    }
 
     <!-- Center Stage -->
     <div class="workflows__stage">
-      <div class="workflows__editors" [class.workflows__editors--split]="vm.viewMode() === 'split'">
-        @if (vm.viewMode() === 'visual' || vm.viewMode() === 'split') {
-          <sk-workflow-flow
-            [definition]="vm.definition()"
-            [layout]="vm.layout()"
-            [discoverySteps]="vm.discoverySteps()"
-            [selectedStepId]="vm.selectedStepId()"
-            (selectStep)="vm.onSelectStep($event)"
-            (nodesMoved)="vm.layout.set($event)"
-            (stepConnected)="vm.onStepConnected($event)"
-            (edgeReassigned)="vm.onEdgeReassigned($event)"
-            (edgeDeleted)="vm.onEdgeDeleted($event)"
-            (stepDeleted)="vm.deleteStepById($event)"
-            (addChildStep)="vm.onAddChildStep($event)"
-          />
-        }
-
-        @if (vm.viewMode() === 'split' || vm.viewMode() === 'raw') {
-          <div class="workflows__monaco">
-            <div class="workflows__monaco-bar">
-              <code hlmCode>workflow.json</code>
-              @if (vm.rawParseError()) {
-                <span hlmBadge variant="destructive">Parse error</span>
-              } @else {
-                <span hlmBadge variant="success">Synced</span>
-              }
-              <button hlmBtn size="sm" variant="ghost" (click)="monacoRef.formatDocument()">Format</button>
-            </div>
-            <sk-monaco-editor
-              #monacoRef
-              [value]="vm.rawText()"
-              [modelUri]="'inmemory://shokunin/' + (vm.selectedId() || 'draft') + '-workflow.json'"
-              [diagnostics]="vm.diagnostics()"
-              [isDark]="vm.isDark()"
-              (valueChange)="vm.onRawChange($event)"
-            />
+      @if (vm.viewMode() === 'guided') {
+        <div class="workflows__guided-wrap">
+          <div class="workflows__mobile-tabs">
+            <button
+              hlmBtn
+              size="sm"
+              [variant]="vm.mobileGuidedPane() === 'form' ? 'default' : 'outline'"
+              (click)="vm.mobileGuidedPane.set('form')"
+            >
+              Guided Form
+            </button>
+            <button
+              hlmBtn
+              size="sm"
+              [variant]="vm.mobileGuidedPane() === 'preview' ? 'default' : 'outline'"
+              (click)="vm.mobileGuidedPane.set('preview')"
+            >
+              Flow Preview
+            </button>
+            <button
+              hlmBtn
+              size="sm"
+              [variant]="vm.mobileGuidedPane() === 'raw' ? 'default' : 'outline'"
+              (click)="vm.mobileGuidedPane.set('raw')"
+            >
+              JSON
+            </button>
           </div>
-        }
 
-        @if (vm.viewMode() === 'diff') {
-          <sk-monaco-diff
-            [original]="vm.publishedSnapshot()"
-            [modified]="vm.rawText()"
-            [isDark]="vm.isDark()"
-          />
-        }
-      </div>
+          <div class="workflows__guided-split">
+            <hlm-card
+              size="sm"
+              class="workflows__guided-pane"
+              [class.workflows__guided-pane--hidden]="vm.mobileGuidedPane() !== 'form'"
+            >
+              <div hlmCardContent class="workflows__guided-body">
+                <app-workflow-guided-editor
+                  [definitionId]="vm.selectedId()"
+                  [definition]="vm.definition()"
+                  [isNewDraft]="vm.isNewDraft()"
+                  [canPublish]="vm.canPublish()"
+                  [errorCount]="vm.errorCount()"
+                  [step]="vm.guidedStep()"
+                  [templates]="vm.templates()"
+                  [discoverySteps]="vm.discoverySteps()"
+                  (stepChange)="vm.guidedStep.set($event)"
+                  (definitionIdChange)="vm.updateDraftId($event)"
+                  (definitionChange)="vm.onGuidedDefinitionChange($event)"
+                  (applyTemplate)="vm.applyGuidedTemplate($event)"
+                  (openVisual)="vm.viewMode.set('visual')"
+                  (openRaw)="vm.viewMode.set('raw')"
+                  (publish)="vm.publishCurrent()"
+                />
+              </div>
+            </hlm-card>
+
+            <hlm-card
+              size="sm"
+              class="workflows__guided-pane"
+              [class.workflows__guided-pane--hidden]="vm.mobileGuidedPane() === 'form'"
+            >
+              <hlm-card-header>
+                <div class="workflows__row-between">
+                  <span hlmSmall>Live Flow Preview</span>
+                  <div class="workflows__rail-tabs">
+                    <button
+                      hlmBtn
+                      size="sm"
+                      [variant]="vm.guidedPreviewTab() === 'diagram' ? 'default' : 'ghost'"
+                      (click)="vm.guidedPreviewTab.set('diagram'); vm.mobileGuidedPane.set('preview')"
+                    >
+                      Diagram
+                    </button>
+                    <button
+                      hlmBtn
+                      size="sm"
+                      [variant]="vm.guidedPreviewTab() === 'json' ? 'default' : 'ghost'"
+                      (click)="vm.guidedPreviewTab.set('json'); vm.mobileGuidedPane.set('raw')"
+                    >
+                      JSON
+                    </button>
+                  </div>
+                </div>
+              </hlm-card-header>
+              <div hlmCardContent class="workflows__preview-body">
+                @if (vm.guidedPreviewTab() === 'json' || vm.mobileGuidedPane() === 'raw') {
+                  <div class="workflows__preview-canvas">
+                    <sk-monaco-editor
+                      [value]="vm.rawText()"
+                      [modelUri]="'inmemory://shokunin/' + (vm.selectedId() || 'draft') + '-guided-workflow.json'"
+                      [diagnostics]="vm.diagnostics()"
+                      [isDark]="vm.isDark()"
+                      [readOnly]="true"
+                    />
+                  </div>
+                } @else {
+                  <div class="workflows__preview-canvas">
+                    <sk-workflow-flow
+                      [definition]="vm.definition()"
+                      [layout]="vm.layout()"
+                      [discoverySteps]="vm.discoverySteps()"
+                      [readonly]="true"
+                    />
+                  </div>
+                }
+              </div>
+            </hlm-card>
+          </div>
+        </div>
+      } @else {
+        <div class="workflows__editors" [class.workflows__editors--split]="vm.viewMode() === 'split'">
+          @if (vm.viewMode() === 'visual' || vm.viewMode() === 'split') {
+            <sk-workflow-flow
+              [definition]="vm.definition()"
+              [layout]="vm.layout()"
+              [discoverySteps]="vm.discoverySteps()"
+              [selectedStepId]="vm.selectedStepId()"
+              (selectStep)="vm.onSelectStep($event)"
+              (nodesMoved)="vm.layout.set($event)"
+              (stepConnected)="vm.onStepConnected($event)"
+              (edgeReassigned)="vm.onEdgeReassigned($event)"
+              (edgeDeleted)="vm.onEdgeDeleted($event)"
+              (stepDeleted)="vm.deleteStepById($event)"
+              (addChildStep)="vm.onAddChildStep($event)"
+            />
+          }
+
+          @if (vm.viewMode() === 'split' || vm.viewMode() === 'raw') {
+            <div class="workflows__monaco">
+              <div class="workflows__monaco-bar">
+                <code hlmCode>workflow.json</code>
+                @if (vm.rawParseError()) {
+                  <span hlmBadge variant="destructive">Parse error</span>
+                } @else {
+                  <span hlmBadge variant="success">Synced</span>
+                }
+                <button hlmBtn size="sm" variant="ghost" (click)="monacoRef.formatDocument()">Format</button>
+              </div>
+              <sk-monaco-editor
+                #monacoRef
+                [value]="vm.rawText()"
+                [modelUri]="'inmemory://shokunin/' + (vm.selectedId() || 'draft') + '-workflow.json'"
+                [diagnostics]="vm.diagnostics()"
+                [isDark]="vm.isDark()"
+                (valueChange)="vm.onRawChange($event)"
+              />
+            </div>
+          }
+
+          @if (vm.viewMode() === 'diff') {
+            <sk-monaco-diff
+              [original]="vm.publishedSnapshot()"
+              [modified]="vm.rawText()"
+              [isDark]="vm.isDark()"
+            />
+          }
+        </div>
+      }
 
       <!-- Workflow Validation Strip -->
       <hlm-card size="sm">
