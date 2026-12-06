@@ -139,17 +139,19 @@ app.Run();
 
 ## Host Context Contract (`provideShokuninStudio`)
 
-`provideShokuninStudio(config)` configures the `SHOKUNIN_HOST_CONTEXT` injection token. `backend`, `scopes`, `mode`, and `navigation` all accept either a static value or an Angular `Signal<T>` so Dojo can switch environments, rotate sessions, reorder navigation, or update user scopes reactively without remounting Studio:
+`provideShokuninStudio(config)` configures the `SHOKUNIN_HOST_CONTEXT` injection token. `backend`, `scopes`, `mode`, `navigation`, `templates`, and `isDark` all accept either a static value or an Angular `Signal<T>` so Dojo can switch environments, rotate sessions, reorder navigation, inject domain starter templates, sync light/dark mode, or update user scopes reactively without remounting Studio:
 
 - `mode`: `'standalone' | 'embedded' | Signal<'standalone' | 'embedded'>` — controls whether the standalone shell chrome is rendered.
 - `backend`: `StudioBackend | Signal<StudioBackend>` — active data adapter (`HttpStudioBackend` by default, or a custom implementation). Changing the signal automatically re-runs `/v1/discovery/*` bootstrap and updates Monaco's JSON schemas.
 - `demoBackendFactory`: optional `(() => StudioBackend) | null` — defaults to `null` (bare bones). Supply a factory only if your host explicitly wants an opt-in in-memory demo store in Settings.
 - `basePath`: `string` — route prefix owned by the host (for example `'/shokunin'`), used when cross-navigating between Entities, Runs, Statecharts, and Workflows.
 - `navigation`: `readonly StudioNavGroup[] | Signal<readonly StudioNavGroup[]>` — controls section grouping and item ordering in both the standalone sidebar and embedded `StudioShell`. Defaults to `DEFAULT_STUDIO_NAVIGATION` (**Runtime**: `entities`, `runs`; **Authoring**: `statecharts`, `workflows`; `settings`), and Dojo can supply any custom ordering (for example `[{ id: 'ops', items: ['entities', 'statecharts', 'workflows', 'runs'] }]`).
+- `templates`: `StudioTemplateCatalog | Signal<StudioTemplateCatalog>` — optional domain-specific starter blueprints shown in Guided mode when clicking **New**. Defaults to `DEFAULT_STUDIO_TEMPLATES` (**Start Blank** only) so the published library ships with zero domain-specific models.
+- `isDark`: `boolean | Signal<boolean>` — optional host-owned dark-mode flag so Monaco Editor (`vs` / `vs-dark`) stays synchronized with the host's theme switcher. Even if omitted in `embedded` mode, `PreferencesService` automatically observes `.dark` on `document.documentElement`.
 - `scopes`: `ReadonlySet<ShokuninScope> | Signal<ReadonlySet<ShokuninScope>>` — capability-gates publish, entity write, and command submission controls (`definitions:read`, `definitions:publish`, `entities:read`, `entities:write`, `commands:submit`, `commands:read`).
 - `host`: optional `ShokuninHostCallbacks` (`navigate`, `notify`, `onEntitySelected`, `onDefinitionPublished`, `onRunLaunched`). When `host.notify` is provided, `StudioShell` suppresses its local toast stack so notifications flow through the host's native toast system.
 
-## Host Styles, Theme Tokens, and Layout Requirements
+## Host Styles, Theming & Branding (Dojo Integration)
 
 Install `@satish-krishna/shokunin-studio` and its peer dependencies from GitHub Packages (`https://npm.pkg.github.com`):
 
@@ -180,10 +182,66 @@ If the host uses Tailwind CSS v4 (such as Dojo / `angular-jig`), add one `@sourc
 @source "../node_modules/@satish-krishna/shokunin-studio";
 ```
 
-**Theme tokens and full-height container contract**:
+### Branding with Host Semantic CSS Tokens
 
-- Studio reads the host's `:root` and `:root.dark` semantic CSS variables (`--background`, `--foreground`, `--card`, `--border`, `--primary`, `--muted`, `--destructive`, `--success`, `--warning`, `--radius`) and automatically syncs Monaco between `vs` and `vs-dark`.
-- Studio screens fill 100% of available vertical height with zero outer/rail scrollbars while Monaco scrolls internally. Ensure the host container around `<router-outlet />` is a constrained flex column (`display: flex; flex-direction: column; flex: 1 1 0%; min-height: 0; height: 100%; overflow: hidden;`).
+`@satish-krishna/shokunin-studio` ships **zero hardcoded brand colors** (`ui/package/styles.css` only declares layout sizing). Every SpartanNG primitive, Guided wizard, Entity form, and `@foblex/flow` node/edge reads directly from your host's `:root` and `:root.dark` CSS custom properties, so Studio inherits Dojo's exact brand palette, typography, and border radius automatically.
+
+Define the following semantic tokens in your host stylesheet (both light `:root` and dark `:root.dark`):
+
+| Token(s) | Used by Shokunin Studio for |
+| --- | --- |
+| `--background`, `--foreground` | Page canvas, Monaco container background, default text |
+| `--card`, `--card-foreground` | Guided wizard panels, catalog rail, flow nodes, inspector cards |
+| `--popover`, `--popover-foreground` | Select menus and dialogs |
+| `--primary`, `--primary-foreground` | Primary buttons ("Approve & Publish", active stepper pill), selected flow node border & port highlights |
+| `--secondary`, `--secondary-foreground` | Secondary buttons, completed stepper pills, catalog active item, subtle badges |
+| `--muted`, `--muted-foreground` | Helper descriptions, flow edge labels, container group tint |
+| `--border`, `--input`, `--ring` | Card/node borders, form inputs, focus rings |
+| `--destructive`, `--destructive-foreground` | Error badges (`C1–C32`), delete actions, invalid-edge highlights |
+| `--success`, `--success-foreground` | Clean validation badge, active/visited state highlights |
+| `--warning`, `--warning-foreground` | Local `Draft` badges, warning diagnostics, SLA timer badges |
+| `--info` *(optional)* | Container group pill and compensation tag in Workflow Flow (falls back to `--primary` if omitted) |
+| `--radius`, `--font-sans` | Corner radius and font family across all Studio controls |
+
+> **Accessibility tip**: Make sure every foreground/background token pair (`--foreground`/`--background`, `--primary-foreground`/`--primary`, `--muted-foreground`/`--card`) clears WCAG AA contrast (4.5:1 for text, 3:1 for focus rings) in both light and dark themes.
+
+### Syncing Light/Dark Mode (Including Monaco)
+
+1. **CSS primitives & Flow canvases** flip immediately whenever Dojo toggles the `.dark` class on `<html>`.
+2. **Monaco Editor (`vs` vs `vs-dark`)** stays in sync automatically in two ways:
+   - **Recommended**: pass your host's reactive dark-mode signal to `provideShokuninStudio({ mode: 'embedded', isDark: dojoTheme.isDark })`.
+   - **Zero-config fallback**: when `mode` is `'embedded'` and `isDark` is omitted, `PreferencesService` observes the `class` attribute on `document.documentElement` via `MutationObserver` and switches Monaco automatically whenever `.dark` is toggled.
+
+### Injecting Domain Starter Blueprints into Guided Mode
+
+Because `@satish-krishna/shokunin-studio` ships bare-bones (only **Start Blank**), hosts like Dojo can supply domain-specific starter templates for Guided Statechart and Workflow authoring without bundling them in Shokunin:
+
+```ts
+provideShokuninStudio({
+  mode: 'embedded',
+  basePath: '/shokunin',
+  backend,
+  scopes: auth.shokuninScopesSignal,
+  isDark: theme.isDarkSignal,
+  templates: {
+    statecharts: [
+      {
+        id: 'dojo-approval',
+        name: 'Change Approval',
+        description: 'Standard Dojo approval lifecycle with 24h escalation.',
+        category: 'Governance',
+        create: () => ({ id: 'change-approval', definition: myApprovalStatechart }),
+      },
+    ],
+    workflows: [],
+  },
+  host: { navigate, notify },
+});
+```
+
+### Full-Height Container Contract
+
+Studio screens fill 100% of available vertical height with zero outer/rail scrollbars while Guided forms, Catalog rails, and Monaco scroll internally. Ensure the host container around `<router-outlet />` is a constrained flex column (`display: flex; flex-direction: column; flex: 1 1 0%; min-height: 0; height: 100%; overflow: hidden;`).
 
 ## Monaco Web Workers
 

@@ -1,9 +1,12 @@
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { provideShokuninStudio } from '../core/host-context';
 import { PreferencesService } from './preferences.service';
 
 describe('PreferencesService', () => {
   beforeEach(() => {
     localStorage.clear();
+    document.documentElement.classList.remove('dark');
     TestBed.configureTestingModule({});
   });
 
@@ -41,5 +44,28 @@ describe('PreferencesService', () => {
     const service = TestBed.inject(PreferencesService);
     service.setCompactTables(true);
     expect(service.compactTables()).toBe(true);
+  });
+
+  it('follows host-supplied isDark signal when provided', () => {
+    const hostDark = signal(true);
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [provideShokuninStudio({ mode: 'embedded', isDark: hostDark })],
+    });
+    const service = TestBed.inject(PreferencesService);
+    expect(service.isDark()).toBe(true);
+    hostDark.set(false);
+    expect(service.isDark()).toBe(false);
+  });
+
+  it('syncs with documentElement .dark class in embedded mode when isDark is omitted', () => {
+    document.documentElement.classList.add('dark');
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [provideShokuninStudio({ mode: 'embedded' })],
+    });
+    const service = TestBed.inject(PreferencesService);
+    expect(service.isDark()).toBe(true);
+    document.documentElement.classList.remove('dark');
   });
 });

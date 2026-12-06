@@ -1,34 +1,43 @@
 <form class="create-entity-form" [formRoot]="entityForm">
   <hlm-field-group>
-    <hlm-field>
-      <label hlmFieldLabel for="ent-def-id">{{ meta['definitionId'].label }}</label>
-      <hlm-select [formField]="entityForm.definitionId" [itemToString]="defToString">
-        <hlm-select-trigger buttonId="ent-def-id" width="full">
-          <hlm-select-value placeholder="Select statechart definition" />
-        </hlm-select-trigger>
-        <hlm-select-content *hlmSelectPortal>
-          @for (opt of definitions(); track opt.id) {
-            <hlm-select-item [value]="opt.id">{{ opt.label }}</hlm-select-item>
-          }
-        </hlm-select-content>
-      </hlm-select>
-      @for (error of entityForm.definitionId().errors(); track error) {
-        <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
-      }
-    </hlm-field>
+    <div class="create-entity-form__top-grid">
+      <hlm-field>
+        <label hlmFieldLabel for="ent-def-id">{{ meta['definitionId'].label }}</label>
+        <hlm-select
+          [formField]="entityForm.definitionId"
+          [itemToString]="defToString"
+          (valueChange)="onDefinitionChanged($event)"
+        >
+          <hlm-select-trigger buttonId="ent-def-id" width="full">
+            <hlm-select-value placeholder="Select statechart definition" />
+          </hlm-select-trigger>
+          <hlm-select-content *hlmSelectPortal>
+            @for (opt of definitions(); track opt.id) {
+              <hlm-select-item [value]="opt.id">{{ opt.label }}</hlm-select-item>
+            }
+          </hlm-select-content>
+        </hlm-select>
+        @for (error of entityForm.definitionId().errors(); track error) {
+          <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
+        }
+      </hlm-field>
 
-    <hlm-field>
-      <label hlmFieldLabel for="ent-id">{{ meta['id'].label }}</label>
-      <input
-        hlmInput
-        id="ent-id"
-        [formField]="entityForm.id"
-        [placeholder]="meta['id'].placeholder ?? ''"
-      />
-      @for (error of entityForm.id().errors(); track error) {
-        <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
-      }
-    </hlm-field>
+      <hlm-field>
+        <label hlmFieldLabel for="ent-id">{{ meta['id'].label }}</label>
+        <div class="create-entity-form__id-row">
+          <input
+            hlmInput
+            id="ent-id"
+            [formField]="entityForm.id"
+            [placeholder]="meta['id'].placeholder ?? ''"
+          />
+          <button hlmBtn type="button" size="sm" variant="outline" (click)="mintId()">Auto</button>
+        </div>
+        @for (error of entityForm.id().errors(); track error) {
+          <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
+        }
+      </hlm-field>
+    </div>
 
     <hlm-field>
       <label hlmFieldLabel for="ent-parent-id">{{ meta['parentId'].label }}</label>
@@ -47,22 +56,119 @@
       }
     </hlm-field>
 
-    <hlm-field>
-      <label hlmFieldLabel for="ent-data-json">{{ meta['dataJson'].label }}</label>
-      <textarea
-        hlmTextarea
-        id="ent-data-json"
-        rows="4"
-        [formField]="entityForm.dataJson"
-        [placeholder]="meta['dataJson'].placeholder ?? ''"
-      ></textarea>
-      @for (error of entityForm.dataJson().errors(); track error) {
-        <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
+    <hlm-separator />
+
+    <div class="create-entity-form__section-head">
+      <div class="create-entity-form__meta-row">
+        <span hlmSmall>Item Details</span>
+        @if (initialState(); as start) {
+          <span hlmBadge variant="secondary">Starts in {{ start }}</span>
+        }
+      </div>
+      @if (schemaFields().length > 0) {
+        <label hlmLabel class="create-entity-form__toggle">
+          <hlm-switch [checked]="rawMode()" (checkedChange)="rawMode.set($event)" />
+          <span>Advanced JSON</span>
+        </label>
       }
-    </hlm-field>
+    </div>
+
+    @if (!rawMode() && schemaFields().length > 0) {
+      <div class="create-entity-form__schema-grid">
+        @for (field of schemaFields(); track field.name) {
+          @if (field.kind === 'boolean') {
+            <div class="create-entity-form__bool-field">
+              <label hlmLabel class="create-entity-form__toggle">
+                <hlm-switch
+                  [checked]="fieldBoolValue(field)"
+                  (checkedChange)="updateSchemaField(field, $event)"
+                />
+                <span>{{ field.label }}</span>
+              </label>
+              @if (field.description) {
+                <span hlmMuted>{{ field.description }}</span>
+              }
+            </div>
+          } @else if (field.kind === 'enum') {
+            <hlm-field>
+              <label hlmFieldLabel [attr.for]="'ent-field-' + field.name">
+                {{ field.label }}{{ field.required ? ' *' : '' }}
+              </label>
+              <hlm-select
+                [value]="fieldStringValue(field)"
+                (valueChange)="$event && updateSchemaField(field, $event)"
+                [itemToString]="identityToString"
+              >
+                <hlm-select-trigger [buttonId]="'ent-field-' + field.name" width="full">
+                  <hlm-select-value [placeholder]="'Select ' + field.label" />
+                </hlm-select-trigger>
+                <hlm-select-content *hlmSelectPortal>
+                  @for (opt of field.enumValues; track opt) {
+                    <hlm-select-item [value]="opt">{{ opt }}</hlm-select-item>
+                  }
+                </hlm-select-content>
+              </hlm-select>
+              @if (field.description) {
+                <span hlmMuted>{{ field.description }}</span>
+              }
+              @if (attemptedSubmit() && schemaErrors()[field.name]; as err) {
+                <hlm-field-error>{{ err }}</hlm-field-error>
+              }
+            </hlm-field>
+          } @else if (field.kind === 'json') {
+            <hlm-field>
+              <label hlmFieldLabel [attr.for]="'ent-field-' + field.name">
+                {{ field.label }}{{ field.required ? ' *' : '' }}
+              </label>
+              <textarea
+                hlmTextarea
+                rows="2"
+                [id]="'ent-field-' + field.name"
+                [value]="fieldStringValue(field)"
+                (input)="updateSchemaField(field, inputValue($event))"
+              ></textarea>
+              @if (field.description) {
+                <span hlmMuted>{{ field.description }}</span>
+              }
+            </hlm-field>
+          } @else {
+            <hlm-field>
+              <label hlmFieldLabel [attr.for]="'ent-field-' + field.name">
+                {{ field.label }}{{ field.required ? ' *' : '' }}
+              </label>
+              <input
+                hlmInput
+                [id]="'ent-field-' + field.name"
+                [type]="field.kind === 'number' || field.kind === 'integer' ? 'number' : 'text'"
+                [placeholder]="field.description || field.label"
+                [value]="fieldStringValue(field)"
+                (input)="updateSchemaField(field, inputValue($event))"
+              />
+              @if (attemptedSubmit() && schemaErrors()[field.name]; as err) {
+                <hlm-field-error>{{ err }}</hlm-field-error>
+              }
+            </hlm-field>
+          }
+        }
+      </div>
+    } @else {
+      <hlm-field>
+        <label hlmFieldLabel for="ent-data-json">{{ meta['dataJson'].label }}</label>
+        <textarea
+          hlmTextarea
+          id="ent-data-json"
+          rows="4"
+          [formField]="entityForm.dataJson"
+          [placeholder]="meta['dataJson'].placeholder ?? ''"
+        ></textarea>
+        @for (error of entityForm.dataJson().errors(); track error) {
+          <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
+        }
+      </hlm-field>
+    }
 
     <hlm-field orientation="horizontal">
-      <button hlmBtn type="submit">Create Entity (201)</button>
+      <button hlmBtn type="submit">Create Entity</button>
       <button hlmBtn type="button" variant="outline" (click)="cancel.emit()">Cancel</button>
     </hlm-field>
   </hlm-field-group>

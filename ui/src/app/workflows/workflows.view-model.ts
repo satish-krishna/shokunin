@@ -6,15 +6,21 @@ import type {
   WorkflowEdgeRef,
 } from '@shokunin/ui/flow';
 import {
-  type CreateWorkflowModel,
   type DefinitionSummaryModel,
   type EditorViewMode,
   type LayoutMap,
   type StepDefinitionModel,
+  type StudioLocalDraft,
   StudioService,
   type WorkflowDefinitionModel,
+  getLocalDraft,
   layoutWorkflowGraph,
+  listLocalDrafts,
+  removeLocalDraft,
+  renameLocalDraft,
+  saveLocalDraft,
   simpleContentHash,
+  slugifyIdentifier,
   validateWorkflow,
 } from '../core';
 import { PreferencesService } from '../preferences/preferences.service';
@@ -211,6 +217,7 @@ export class WorkflowsViewModel {
   readonly canPublish = computed(() => this.studio.hasScope('definitions:publish'));
   readonly discoverySteps = computed(() => this.studio.discoverySteps());
   readonly leafDiscoverySteps = computed(() => this.discoverySteps().filter((s) => !s.capabilities.isContainer));
+  readonly templates = computed(() => this.studio.workflowTemplates());
   readonly supportedLanguages = computed(() => this.studio.capabilities().expressionLanguages.supported);
   readonly onErrorBehaviors = ON_ERROR_BEHAVIORS;
   readonly onExhaustedBehaviors = ON_EXHAUSTED_BEHAVIORS;
@@ -219,11 +226,14 @@ export class WorkflowsViewModel {
   readonly canRedo = computed(() => this.redoStack().length > 0);
 
   readonly catalog = signal<DefinitionSummaryModel[]>([]);
-  readonly leftTab = signal<'palette' | 'catalog'>('palette');
+  readonly localDrafts = signal<StudioLocalDraft[]>([]);
+  readonly leftTab = signal<'palette' | 'catalog'>('catalog');
+  readonly railCollapsed = signal(false);
   readonly paletteQuery = signal('');
 
   readonly selectedId = signal('');
   readonly currentVersion = signal(1);
+  readonly isNewDraft = signal(false);
   readonly publishedSnapshot = signal('{}');
   readonly publishedHash = signal('');
 
@@ -236,7 +246,10 @@ export class WorkflowsViewModel {
   });
   readonly layout = signal<LayoutMap>({});
   readonly selectedStepId = signal<string | null>(null);
-  readonly viewMode = signal<EditorViewMode>('visual');
+  readonly viewMode = signal<EditorViewMode>('guided');
+  readonly guidedStep = signal(0);
+  readonly guidedPreviewTab = signal<'diagram' | 'json'>('diagram');
+  readonly mobileGuidedPane = signal<'form' | 'preview' | 'raw'>('form');
   readonly inspectorTab = signal<'step' | 'metadata'>('step');
 
   readonly rawText = signal('{}');
@@ -368,11 +381,14 @@ export class WorkflowsViewModel {
 
   readonly errorCount = computed(() => this.diagnostics().filter((d) => d.severity === 'error').length);
   readonly warningCount = computed(() => this.diagnostics().filter((d) => d.severity === 'warning').length);
-  readonly isDirty = computed(() => simpleContentHash(this.rawText()) !== this.publishedHash());
+  readonly isDirty = computed(
+    () => this.isNewDraft() || simpleContentHash(this.rawText()) !== this.publishedHash(),
+  );
 
   constructor() {
     effect(() => {
       const _backend = this.studio.backend();
+      this.refreshLocalDrafts();
       void this.loadCatalog();
     });
 
@@ -386,15 +402,49 @@ export class WorkflowsViewModel {
     });
   }
 
+  toggleRail(): void {
+    this.railCollapsed.update((v) => !v);
+  }
+
+  private refreshLocalDrafts(): void {
+    this.localDrafts.set(listLocalDrafts('workflow', this.studio.draftNamespace()));
+  }
+
+  private persistCurrentDraft(formatted: string, def: WorkflowDefinitionModel): void {
+    const id = this.selectedId().trim();
+    if (!id) return;
+    const ns = this.studio.draftNamespace();
+    if (this.isNewDraft() || simpleContentHash(formatted) !== this.publishedHash()) {
+      const updated = saveLocalDraft('workflow', ns, {
+        id,
+        isNew: this.isNewDraft(),
+        baseVersion: this.isNewDraft() ? null : this.currentVersion(),
+        displayName: def.metadata?.displayName?.trim() || id,
+        text: formatted,
+      });
+      this.localDrafts.set(updated);
+    } else {
+      this.localDrafts.set(removeLocalDraft('workflow', ns, id));
+    }
+  }
+
   async loadCatalog(): Promise<void> {
     try {
+      this.refreshLocalDrafts();
       const list = await this.studio.backend().listDefinitions({ type: 'workflow' });
       this.catalog.set(list);
       const focusId = this.studio.focusWorkflowId();
+      const curId = this.selectedId();
+      const hasCurrentDraft = curId && this.localDrafts().some((d) => d.id === curId);
+      if (this.isNewDraft() && hasCurrentDraft && !focusId) {
+        return;
+      }
       const target = (focusId ? list.find((x) => x.id === focusId) : null) ?? list[0];
-      if (target && (!this.selectedId() || !list.some((x) => x.id === this.selectedId()) || focusId)) {
+      if (target && (!curId || !list.some((x) => x.id === curId) || focusId)) {
         this.studio.focusWorkflowId.set(null);
         await this.openWorkflow(target.id, target.version);
+      } else if (list.length === 0 && this.localDrafts().length > 0 && !curId) {
+        this.openLocalDraft(this.localDrafts()[0].id);
       }
     } catch (err) {
       this.studio.notify('error', 'Failed to load workflows', err instanceof Error ? err.message : String(err));
@@ -404,12 +454,54 @@ export class WorkflowsViewModel {
   async openWorkflow(id: string, version: number): Promise<void> {
     try {
       const detail = await this.studio.backend().getDefinitionVersion(id, version);
-      const parsed = JSON.parse(detail.text) as WorkflowDefinitionModel;
-      const formatted = JSON.stringify(parsed, null, 2);
+      const publishedParsed = JSON.parse(detail.text) as WorkflowDefinitionModel;
+      const publishedFormatted = JSON.stringify(publishedParsed, null, 2);
+
+      const savedDraft = getLocalDraft('workflow', this.studio.draftNamespace(), detail.id);
+      let activeDef = publishedParsed;
+      let activeFormatted = publishedFormatted;
+      if (savedDraft && !savedDraft.isNew) {
+        try {
+          activeDef = JSON.parse(savedDraft.text) as WorkflowDefinitionModel;
+          activeFormatted = JSON.stringify(activeDef, null, 2);
+        } catch {
+          // fallback to published snapshot
+        }
+      }
+
       this.selectedId.set(detail.id);
       this.currentVersion.set(detail.version);
-      this.publishedSnapshot.set(formatted);
-      this.publishedHash.set(simpleContentHash(formatted));
+      this.isNewDraft.set(false);
+      this.publishedSnapshot.set(publishedFormatted);
+      this.publishedHash.set(simpleContentHash(publishedFormatted));
+      this.definition.set(activeDef);
+      this.rawText.set(activeFormatted);
+      this.rawParseError.set(null);
+      this.schemaEditError.set(null);
+      this.layout.set(layoutWorkflowGraph(activeDef, {}, true));
+      this.selectedStepId.set(activeDef.steps[0]?.id ?? null);
+      this.undoStack.set([]);
+      this.redoStack.set([]);
+    } catch (err) {
+      this.studio.notify('error', `Failed to open ${id}`, err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  openLocalDraft(id: string): void {
+    const draft = getLocalDraft('workflow', this.studio.draftNamespace(), id);
+    if (!draft) return;
+    if (!draft.isNew && draft.baseVersion !== null) {
+      void this.openWorkflow(draft.id, draft.baseVersion);
+      return;
+    }
+    try {
+      const parsed = JSON.parse(draft.text) as WorkflowDefinitionModel;
+      const formatted = JSON.stringify(parsed, null, 2);
+      this.selectedId.set(draft.id);
+      this.currentVersion.set(1);
+      this.isNewDraft.set(true);
+      this.publishedSnapshot.set('{}');
+      this.publishedHash.set('');
       this.definition.set(parsed);
       this.rawText.set(formatted);
       this.rawParseError.set(null);
@@ -419,8 +511,109 @@ export class WorkflowsViewModel {
       this.undoStack.set([]);
       this.redoStack.set([]);
     } catch (err) {
-      this.studio.notify('error', `Failed to open ${id}`, err instanceof Error ? err.message : String(err));
+      this.studio.notify('error', `Failed to open draft ${id}`, err instanceof Error ? err.message : String(err));
     }
+  }
+
+  startNewDraft(templateId?: string): void {
+    const allTemplates = this.templates();
+    const chosen =
+      (templateId ? allTemplates.find((t) => t.id === templateId) : allTemplates[0]) ??
+      allTemplates[0];
+    const seeded = chosen.create();
+    const taken = new Set([
+      ...this.catalog().map((c) => c.id),
+      ...this.localDrafts().map((d) => d.id),
+    ]);
+    let candidateId = seeded.id;
+    let n = 2;
+    while (taken.has(candidateId)) {
+      candidateId = `${seeded.id}-${n}`;
+      n++;
+    }
+    const def: WorkflowDefinitionModel = { ...seeded.definition, id: candidateId };
+    const formatted = JSON.stringify(def, null, 2);
+    this.selectedId.set(candidateId);
+    this.currentVersion.set(1);
+    this.isNewDraft.set(true);
+    this.publishedSnapshot.set('{}');
+    this.publishedHash.set('');
+    this.definition.set(def);
+    this.rawText.set(formatted);
+    this.rawParseError.set(null);
+    this.schemaEditError.set(null);
+    this.layout.set(layoutWorkflowGraph(def, {}, true));
+    this.selectedStepId.set(def.steps[0]?.id ?? null);
+    this.undoStack.set([]);
+    this.redoStack.set([]);
+    this.viewMode.set('guided');
+    this.guidedStep.set(0);
+    this.mobileGuidedPane.set('form');
+    this.persistCurrentDraft(formatted, def);
+  }
+
+  applyGuidedTemplate(templateId: string): void {
+    const chosen = this.templates().find((t) => t.id === templateId);
+    if (!chosen) return;
+    const seeded = chosen.create();
+    const oldId = this.selectedId();
+    const taken = new Set([
+      ...this.catalog().map((c) => c.id),
+      ...this.localDrafts().filter((d) => d.id !== oldId).map((d) => d.id),
+    ]);
+    let nextId = seeded.id;
+    let n = 2;
+    while (taken.has(nextId)) {
+      nextId = `${seeded.id}-${n}`;
+      n++;
+    }
+    if (this.isNewDraft() && oldId && oldId !== nextId) {
+      this.localDrafts.set(renameLocalDraft('workflow', this.studio.draftNamespace(), oldId, nextId));
+      this.selectedId.set(nextId);
+    }
+    const def: WorkflowDefinitionModel = { ...seeded.definition, id: this.selectedId() || nextId };
+    this.undoStack.update((stack) => [...stack.slice(-(MAX_HISTORY - 1)), structuredClone(this.definition())]);
+    this.redoStack.set([]);
+    this.applyDefinition(def, layoutWorkflowGraph(def, {}, true));
+    this.selectedStepId.set(def.steps[0]?.id ?? null);
+    this.studio.notify('info', `Loaded "${chosen.name}" blueprint into draft.`);
+  }
+
+  updateDraftId(rawId: string): void {
+    if (!this.isNewDraft()) return;
+    const nextId = slugifyIdentifier(rawId, '');
+    const oldId = this.selectedId();
+    if (!nextId || nextId === oldId) return;
+    this.localDrafts.set(renameLocalDraft('workflow', this.studio.draftNamespace(), oldId, nextId));
+    this.selectedId.set(nextId);
+    const updated = { ...structuredClone(this.definition()), id: nextId };
+    this.applyDefinition(updated);
+  }
+
+  onGuidedDefinitionChange(next: WorkflowDefinitionModel): void {
+    const prev = structuredClone(this.definition());
+    this.undoStack.update((stack) => [...stack.slice(-(MAX_HISTORY - 1)), prev]);
+    this.redoStack.set([]);
+    this.applyDefinition(next);
+    if (!findStepContext(next.steps ?? [], this.selectedStepId())) {
+      this.selectedStepId.set(next.steps[0]?.id ?? null);
+    }
+  }
+
+  async discardLocalDraft(id: string): Promise<void> {
+    const ns = this.studio.draftNamespace();
+    const draft = getLocalDraft('workflow', ns, id);
+    this.localDrafts.set(removeLocalDraft('workflow', ns, id));
+    if (this.selectedId() === id) {
+      if (draft && !draft.isNew && draft.baseVersion !== null) {
+        await this.openWorkflow(id, draft.baseVersion);
+      } else if (this.catalog().length > 0) {
+        await this.openWorkflow(this.catalog()[0].id, this.catalog()[0].version);
+      } else if (this.localDrafts().length > 0) {
+        this.openLocalDraft(this.localDrafts()[0].id);
+      }
+    }
+    this.studio.notify('info', `Discarded local draft "${id}".`);
   }
 
   private applyDefinition(next: WorkflowDefinitionModel, layoutOverride?: LayoutMap): void {
@@ -429,6 +622,7 @@ export class WorkflowsViewModel {
     this.rawText.set(formatted);
     this.rawParseError.set(null);
     this.layout.set(layoutWorkflowGraph(next, layoutOverride ?? this.layout(), false));
+    this.persistCurrentDraft(formatted, next);
   }
 
   private mutate(fn: (draft: WorkflowDefinitionModel) => void, layoutOverride?: LayoutMap): void {
@@ -472,6 +666,7 @@ export class WorkflowsViewModel {
       this.definition.set(parsed);
       this.rawParseError.set(null);
       this.layout.set(layoutWorkflowGraph(parsed, this.layout(), false));
+      this.persistCurrentDraft(text, parsed);
     } catch (err) {
       this.rawParseError.set(err instanceof Error ? err.message : 'Invalid JSON');
     }
@@ -1204,42 +1399,6 @@ export class WorkflowsViewModel {
     this.layout.set(layoutWorkflowGraph(this.definition(), {}, true));
   }
 
-  async createWorkflow(model: CreateWorkflowModel): Promise<void> {
-    const wf: WorkflowDefinitionModel = {
-      id: model.id.trim(),
-      version: 1,
-      inputLanguage: model.inputLanguage,
-      metadata: {
-        displayName: model.displayName.trim(),
-        description: model.description.trim(),
-        category: model.category.trim(),
-        emittedEvents: [],
-      },
-      steps: [
-        {
-          id: 'step-1',
-          stepType: 'http-call',
-          inputPath: '$.request',
-          outputPath: '$.response',
-          onError: { behavior: 'retry', retryInterval: '00:00:30', maxRetries: 2, onExhausted: 'suspend' },
-        },
-      ],
-    };
-    try {
-      const res = await this.studio.backend().publishDefinition({
-        id: wf.id,
-        kind: 'Workflow',
-        text: JSON.stringify(wf, null, 2),
-      });
-      await this.studio.refreshDiscovery();
-      await this.loadCatalog();
-      await this.openWorkflow(res.definition.id, res.definition.version);
-      this.studio.notify('success', `Published ${res.definition.id}@v${res.definition.version}`);
-    } catch (err) {
-      this.studio.notify('error', 'Failed to create workflow', err instanceof Error ? err.message : String(err));
-    }
-  }
-
   async publishCurrent(): Promise<void> {
     if (this.rawParseError()) {
       this.studio.notify('error', 'Fix JSON syntax error in Monaco first.');
@@ -1250,14 +1409,17 @@ export class WorkflowsViewModel {
       return;
     }
     try {
+      const id = this.selectedId().trim();
       const res = await this.studio.backend().publishDefinition({
-        id: this.selectedId(),
+        id,
         kind: 'Workflow',
         text: this.rawText(),
       });
       this.currentVersion.set(res.definition.version);
+      this.isNewDraft.set(false);
       this.publishedSnapshot.set(this.rawText());
       this.publishedHash.set(simpleContentHash(this.rawText()));
+      this.localDrafts.set(removeLocalDraft('workflow', this.studio.draftNamespace(), id));
       this.studio.hostCallbacks?.onDefinitionPublished?.(res.definition.id, res.definition.version, 'Workflow');
       await this.studio.refreshDiscovery();
       await this.loadCatalog();

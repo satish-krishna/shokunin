@@ -5,7 +5,6 @@ import { SkMonacoDiff, SkMonacoEditor } from '@shokunin/ui/monaco';
 import { HlmBadgeImports } from '@spartan-ng/helm/badge';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmCardImports } from '@spartan-ng/helm/card';
-import { HlmDialogImports } from '@spartan-ng/helm/dialog';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmIconImports } from '@spartan-ng/helm/icon';
 import { HlmInputImports } from '@spartan-ng/helm/input';
@@ -15,7 +14,7 @@ import { HlmSeparatorImports } from '@spartan-ng/helm/separator';
 import { HlmSwitchImports } from '@spartan-ng/helm/switch';
 import { HlmTextareaImports } from '@spartan-ng/helm/textarea';
 import { HlmCode, HlmH1, HlmMuted, HlmSmall } from '@spartan-ng/helm/typography';
-import { CreateWorkflowForm } from '../ui/create-workflow-form/create-workflow-form';
+import { WorkflowGuidedEditor } from '../ui/workflow-guided-editor/workflow-guided-editor';
 import { WorkflowsViewModel } from './workflows.view-model';
 
 @Component({
@@ -26,7 +25,6 @@ import { WorkflowsViewModel } from './workflows.view-model';
     HlmBadgeImports,
     HlmButtonImports,
     HlmCardImports,
-    HlmDialogImports,
     HlmFieldImports,
     HlmIconImports,
     HlmInputImports,
@@ -42,7 +40,7 @@ import { WorkflowsViewModel } from './workflows.view-model';
     SkWorkflowFlow,
     SkMonacoEditor,
     SkMonacoDiff,
-    CreateWorkflowForm,
+    WorkflowGuidedEditor,
   ],
   templateUrl: './workflows.html',
   styleUrl: './workflows.css',

@@ -1,0 +1,686 @@
+<section class="statechart-guided">
+  <!-- Stepper Bar -->
+  <div class="statechart-guided__stepper" role="tablist" aria-label="Statechart wizard steps">
+    @for (label of steps; track label; let i = $index) {
+      <button
+        hlmBtn
+        type="button"
+        size="sm"
+        [variant]="step() === i ? 'default' : i < step() ? 'secondary' : 'outline'"
+        (click)="goToStep(i)"
+      >
+        @if (i < step()) {
+          <ng-icon hlmIcon name="lucideCheck" />
+        }
+        <span>{{ label }}</span>
+      </button>
+    }
+  </div>
+
+  <!-- Step Body -->
+  <div class="statechart-guided__body">
+    <!-- STEP 1: BASICS & TEMPLATE -->
+    @if (step() === 0) {
+      <div class="statechart-guided__section">
+        <h3 hlmH3>What are you tracking?</h3>
+        <p hlmMuted>Give this lifecycle a plain-English name and description. Technical IDs are handled automatically.</p>
+
+        @if (isNewDraft() && templates().length > 1) {
+          <div class="statechart-guided__subhead">
+            <span hlmSmall>Starter Blueprints</span>
+            <span hlmMuted>Pick a template to pre-fill stages, fields, and routing rules.</span>
+          </div>
+          <div class="statechart-guided__template-grid">
+            @for (tpl of templates(); track tpl.id) {
+              <hlm-card size="sm">
+                <div hlmCardContent class="statechart-guided__template-card">
+                  <div class="statechart-guided__row-between">
+                    <span hlmSmall>{{ tpl.name }}</span>
+                    @if (tpl.category) {
+                      <span hlmBadge variant="outline">{{ tpl.category }}</span>
+                    }
+                  </div>
+                  <p hlmMuted>{{ tpl.description }}</p>
+                  <button
+                    hlmBtn
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    (click)="applyTemplate.emit(tpl.id)"
+                  >
+                    Use Blueprint
+                  </button>
+                </div>
+              </hlm-card>
+            }
+          </div>
+          <hlm-separator />
+        }
+
+        <div class="statechart-guided__two-col">
+          <hlm-field>
+            <label hlmFieldLabel for="sg-display-name">Lifecycle Name</label>
+            <input
+              hlmInput
+              id="sg-display-name"
+              placeholder="e.g. Expense Approval"
+              [value]="definition().metadata?.displayName ?? ''"
+              (change)="updateDisplayName(inputValue($event))"
+            />
+          </hlm-field>
+
+          <hlm-field>
+            <label hlmFieldLabel for="sg-category">Category / Team</label>
+            <input
+              hlmInput
+              id="sg-category"
+              placeholder="e.g. Finance, Support"
+              [value]="definition().metadata?.category ?? ''"
+              (change)="updateMetaField('category', inputValue($event))"
+            />
+          </hlm-field>
+        </div>
+
+        <hlm-field>
+          <label hlmFieldLabel for="sg-description">Description</label>
+          <textarea
+            hlmTextarea
+            id="sg-description"
+            rows="3"
+            placeholder="Briefly describe what this lifecycle manages."
+            [value]="definition().metadata?.description ?? ''"
+            (change)="updateMetaField('description', inputValue($event))"
+          ></textarea>
+        </hlm-field>
+
+        <label hlmLabel class="statechart-guided__toggle">
+          <hlm-switch [checked]="showTechnicalIds()" (checkedChange)="showTechnicalIds.set($event)" />
+          <span>Customize technical IDs</span>
+        </label>
+
+        @if (showTechnicalIds()) {
+          <div class="statechart-guided__two-col">
+            <hlm-field>
+              <label hlmFieldLabel for="sg-def-id">Catalog Definition ID</label>
+              <input
+                hlmInput
+                id="sg-def-id"
+                [disabled]="!isNewDraft()"
+                [value]="definitionId()"
+                (change)="definitionIdChange.emit(inputValue($event))"
+              />
+            </hlm-field>
+
+            <hlm-field>
+              <label hlmFieldLabel for="sg-entity-type">Entity Type</label>
+              <input
+                hlmInput
+                id="sg-entity-type"
+                [value]="definition().entityType"
+                (change)="updateEntityType(inputValue($event))"
+              />
+            </hlm-field>
+          </div>
+        } @else {
+          <p hlmMuted>
+            Catalog ID: <code hlmCode>{{ definitionId() }}</code> · Entity Type: <code hlmCode>{{ definition().entityType }}</code>
+          </p>
+        }
+      </div>
+    }
+
+    <!-- STEP 2: DATA FIELDS -->
+    @if (step() === 1) {
+      <div class="statechart-guided__section">
+        <div class="statechart-guided__row-between">
+          <div>
+            <h3 hlmH3>What information does each item hold?</h3>
+            <p hlmMuted>These fields automatically generate the Entity Creation Form and power routing rules.</p>
+          </div>
+          <button hlmBtn type="button" size="sm" variant="outline" (click)="addField()">
+            <ng-icon hlmIcon name="lucidePlus" />
+            <span>Add Field</span>
+          </button>
+        </div>
+
+        <div class="statechart-guided__list">
+          @for (field of fieldRows(); track field.name) {
+            <hlm-card size="sm">
+              <div hlmCardContent class="statechart-guided__item-card">
+                <div class="statechart-guided__field-row">
+                  <hlm-field>
+                    <label hlmFieldLabel [attr.for]="'sg-f-name-' + $index">Field Key</label>
+                    <input
+                      hlmInput
+                      [id]="'sg-f-name-' + $index"
+                      [value]="field.name"
+                      (change)="renameField(field.name, inputValue($event))"
+                    />
+                  </hlm-field>
+
+                  <hlm-field>
+                    <label hlmFieldLabel [attr.for]="'sg-f-type-' + $index">Field Type</label>
+                    <hlm-select
+                      [value]="field.type"
+                      (valueChange)="$event && updateFieldType(field.name, $event)"
+                      [itemToString]="fieldTypeToString"
+                    >
+                      <hlm-select-trigger [buttonId]="'sg-f-type-' + $index" width="full">
+                        <hlm-select-value placeholder="Type" />
+                      </hlm-select-trigger>
+                      <hlm-select-content *hlmSelectPortal>
+                        <hlm-select-item value="string">Text</hlm-select-item>
+                        <hlm-select-item value="number">Number / Currency</hlm-select-item>
+                        <hlm-select-item value="integer">Whole Number</hlm-select-item>
+                        <hlm-select-item value="boolean">Yes / No</hlm-select-item>
+                        <hlm-select-item value="enum">Picklist (Choices)</hlm-select-item>
+                      </hlm-select-content>
+                    </hlm-select>
+                  </hlm-field>
+
+                  <div class="statechart-guided__item-controls">
+                    <label hlmLabel class="statechart-guided__toggle">
+                      <hlm-switch
+                        [checked]="field.required"
+                        (checkedChange)="toggleFieldRequired(field.name, $event)"
+                      />
+                      <span>Required</span>
+                    </label>
+                    <button
+                      hlmBtn
+                      type="button"
+                      size="icon-sm"
+                      variant="ghost"
+                      [attr.aria-label]="'Remove data field ' + field.name"
+                      (click)="removeField(field.name)"
+                    >
+                      <ng-icon hlmIcon name="lucideTrash2" />
+                    </button>
+                  </div>
+                </div>
+
+                <input
+                  hlmInput
+                  [attr.aria-label]="'Description for field ' + field.name"
+                  placeholder="Helper text shown on forms (optional)"
+                  [value]="field.description"
+                  (change)="updateFieldDescription(field.name, inputValue($event))"
+                />
+
+                @if (field.type === 'enum') {
+                  <input
+                    hlmInput
+                    [attr.aria-label]="'Picklist options for ' + field.name"
+                    placeholder="Choices separated by commas (e.g. low, medium, high)"
+                    [value]="field.enumText"
+                    (change)="updateFieldEnum(field.name, inputValue($event))"
+                  />
+                }
+              </div>
+            </hlm-card>
+          } @empty {
+            <p hlmMuted>No data fields yet. Click "Add Field" to define the details each item carries.</p>
+          }
+        </div>
+      </div>
+    }
+
+    <!-- STEP 3: STAGES & TIMERS -->
+    @if (step() === 2) {
+      <div class="statechart-guided__section">
+        <div class="statechart-guided__row-between">
+          <div>
+            <h3 hlmH3>What stages does it move through?</h3>
+            <p hlmMuted>Mark which stage new items start in, which stages run automations, and which are final.</p>
+          </div>
+          <button hlmBtn type="button" size="sm" variant="outline" (click)="addStage()">
+            <ng-icon hlmIcon name="lucidePlus" />
+            <span>Add Stage</span>
+          </button>
+        </div>
+
+        <div class="statechart-guided__list">
+          @for (stage of stageRows(); track stage.name) {
+            <hlm-card size="sm">
+              <div hlmCardContent class="statechart-guided__item-card">
+                <div class="statechart-guided__stage-row">
+                  <input
+                    hlmInput
+                    [attr.aria-label]="'Stage name for ' + stage.name"
+                    [value]="stage.name"
+                    (change)="renameStage(stage.name, inputValue($event))"
+                  />
+
+                  <hlm-select
+                    [value]="stage.kind"
+                    (valueChange)="$event && updateStageKind(stage.name, $event)"
+                    [itemToString]="stageKindToString"
+                  >
+                    <hlm-select-trigger width="full">
+                      <hlm-select-value placeholder="Stage type" />
+                    </hlm-select-trigger>
+                    <hlm-select-content *hlmSelectPortal>
+                      <hlm-select-item value="human">Waiting on Person (Manual)</hlm-select-item>
+                      @if (!stage.isInitial) {
+                        <hlm-select-item value="automated">Automated Workflow</hlm-select-item>
+                        <hlm-select-item value="terminal">Final / Completed Stage</hlm-select-item>
+                      }
+                    </hlm-select-content>
+                  </hlm-select>
+
+                  <div class="statechart-guided__item-controls">
+                    @if (stage.isInitial) {
+                      <span hlmBadge variant="secondary">Start</span>
+                    } @else {
+                      <button
+                        hlmBtn
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        (click)="setInitialStage(stage.name)"
+                      >
+                        Set Start
+                      </button>
+                    }
+                    @if (stageRows().length > 1) {
+                      <button
+                        hlmBtn
+                        type="button"
+                        size="icon-sm"
+                        variant="ghost"
+                        [attr.aria-label]="'Remove stage ' + stage.name"
+                        (click)="removeStage(stage.name)"
+                      >
+                        <ng-icon hlmIcon name="lucideTrash2" />
+                      </button>
+                    }
+                  </div>
+                </div>
+
+                @if (stage.isInitial) {
+                  <p hlmMuted>Starting stages wait for a person or event before kicking off automation (Rule C22).</p>
+                }
+
+                @if (stage.kind === 'automated') {
+                  <hlm-field>
+                    <label hlmFieldLabel [attr.for]="'sg-act-' + stage.name">Workflow to run on entry</label>
+                    <hlm-select
+                      [value]="stage.activity || '__none__'"
+                      (valueChange)="$event && updateStageActivity(stage.name, $event)"
+                      [itemToString]="workflowToString"
+                    >
+                      <hlm-select-trigger [buttonId]="'sg-act-' + stage.name" width="full">
+                        <hlm-select-value placeholder="Select workflow" />
+                      </hlm-select-trigger>
+                      <hlm-select-content *hlmSelectPortal>
+                        <hlm-select-item value="__none__">Select workflow...</hlm-select-item>
+                        @for (wf of discoveryWorkflows(); track wf.id) {
+                          <hlm-select-item [value]="wf.id">{{ wf.displayName }} ({{ wf.id }})</hlm-select-item>
+                        }
+                      </hlm-select-content>
+                    </hlm-select>
+                  </hlm-field>
+
+                  @if (stage.emittedEvents.length > 0) {
+                    <div class="statechart-guided__chips">
+                      <span hlmMuted>Wire outcome events:</span>
+                      @for (ev of stage.emittedEvents; track ev) {
+                        <button
+                          hlmBtn
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          (click)="wireEmittedEvent(stage.name, ev)"
+                        >
+                          {{ stage.handledEvents.has(ev) ? '✓' : '+' }} {{ ev }}
+                        </button>
+                      }
+                    </div>
+                  }
+                }
+
+                @if (stage.kind !== 'terminal') {
+                  @if (stage.slaStandard) {
+                    <div class="statechart-guided__sla-row">
+                      <span hlmMuted>SLA Escalation (optional):</span>
+                      <input
+                        hlmInput
+                        type="number"
+                        min="0"
+                        placeholder="Off"
+                        [attr.aria-label]="'SLA duration for ' + stage.name"
+                        [value]="stage.slaAmount"
+                        (change)="updateStageSla(stage.name, inputValue($event), stage.slaUnit, stage.slaTarget)"
+                      />
+                      <hlm-select
+                        [value]="stage.slaUnit"
+                        (valueChange)="$event && updateStageSla(stage.name, stage.slaAmount, slaUnitCast($event), stage.slaTarget)"
+                        [itemToString]="slaUnitToString"
+                      >
+                        <hlm-select-trigger width="full">
+                          <hlm-select-value placeholder="hours" />
+                        </hlm-select-trigger>
+                        <hlm-select-content *hlmSelectPortal>
+                          <hlm-select-item value="M">minutes</hlm-select-item>
+                          <hlm-select-item value="H">hours</hlm-select-item>
+                          <hlm-select-item value="D">days</hlm-select-item>
+                        </hlm-select-content>
+                      </hlm-select>
+                      <hlm-select
+                        [value]="stage.slaTarget || '__none__'"
+                        (valueChange)="$event && updateStageSla(stage.name, stage.slaAmount, stage.slaUnit, $event)"
+                        [itemToString]="optionalStageToString"
+                      >
+                        <hlm-select-trigger width="full">
+                          <hlm-select-value placeholder="Escalate to..." />
+                        </hlm-select-trigger>
+                        <hlm-select-content *hlmSelectPortal>
+                          <hlm-select-item value="__none__">(no escalation)</hlm-select-item>
+                          @for (target of stateNames(); track target) {
+                            @if (target !== stage.name) {
+                              <hlm-select-item [value]="target">{{ target }}</hlm-select-item>
+                            }
+                          }
+                        </hlm-select-content>
+                      </hlm-select>
+                    </div>
+                  } @else {
+                    <div class="statechart-guided__row-between">
+                      <span hlmMuted>Custom SLA timer preserved: <code hlmCode>{{ stage.slaRaw }}</code></span>
+                      <button hlmBtn type="button" size="sm" variant="link" (click)="openVisual.emit()">
+                        Edit in Visual
+                      </button>
+                    </div>
+                  }
+                }
+              </div>
+            </hlm-card>
+          }
+        </div>
+      </div>
+    }
+
+    <!-- STEP 4: RULES & ROUTING -->
+    @if (step() === 3) {
+      <div class="statechart-guided__section">
+        <div class="statechart-guided__row-between">
+          <div>
+            <h3 hlmH3>How does it move between stages?</h3>
+            <p hlmMuted>Define plain-English rules. Conditions are evaluated top-to-bottom and compiled to JMESPath.</p>
+          </div>
+          <button hlmBtn type="button" size="sm" variant="outline" (click)="addRule()">
+            <ng-icon hlmIcon name="lucidePlus" />
+            <span>Add Rule</span>
+          </button>
+        </div>
+
+        <div class="statechart-guided__list">
+          @for (rule of ruleRows(); track rule.key) {
+            <hlm-card size="sm">
+              <div hlmCardContent class="statechart-guided__item-card">
+                <div class="statechart-guided__rule-row">
+                  <hlm-select
+                    [value]="rule.from"
+                    (valueChange)="$event && updateRuleFrom(rule, $event)"
+                    [itemToString]="identityToString"
+                  >
+                    <hlm-select-trigger width="full">
+                      <hlm-select-value placeholder="From stage" />
+                    </hlm-select-trigger>
+                    <hlm-select-content *hlmSelectPortal>
+                      @for (st of nonTerminalStateNames(); track st) {
+                        <hlm-select-item [value]="st">{{ st }}</hlm-select-item>
+                      }
+                    </hlm-select-content>
+                  </hlm-select>
+
+                  <input
+                    hlmInput
+                    [attr.aria-label]="'Action name for rule ' + ($index + 1)"
+                    placeholder="action.name"
+                    [value]="rule.event"
+                    (change)="updateRuleEvent(rule, inputValue($event))"
+                  />
+
+                  <hlm-select
+                    [value]="rule.to"
+                    (valueChange)="$event && updateRuleTarget(rule, $event)"
+                    [itemToString]="identityToString"
+                  >
+                    <hlm-select-trigger width="full">
+                      <hlm-select-value placeholder="Move to stage" />
+                    </hlm-select-trigger>
+                    <hlm-select-content *hlmSelectPortal>
+                      @for (st of stateNames(); track st) {
+                        <hlm-select-item [value]="st">{{ st }}</hlm-select-item>
+                      }
+                    </hlm-select-content>
+                  </hlm-select>
+
+                  <button
+                    hlmBtn
+                    type="button"
+                    size="icon-sm"
+                    variant="ghost"
+                    [attr.aria-label]="'Remove rule ' + rule.from + ' ' + rule.event"
+                    (click)="removeRule(rule)"
+                  >
+                    <ng-icon hlmIcon name="lucideTrash2" />
+                  </button>
+                </div>
+
+                <!-- Guard Section -->
+                @if (rule.guard.kind === 'custom') {
+                  <div class="statechart-guided__row-between">
+                    <div class="statechart-guided__chips">
+                      <span hlmBadge variant="secondary">Custom JMESPath</span>
+                      <code hlmCode>{{ rule.guard.raw }}</code>
+                    </div>
+                    <div class="statechart-guided__chips">
+                      <button hlmBtn type="button" size="sm" variant="link" (click)="openVisual.emit()">
+                        Edit in Visual
+                      </button>
+                      <button hlmBtn type="button" size="sm" variant="link" (click)="openRaw.emit()">
+                        Raw
+                      </button>
+                    </div>
+                  </div>
+                } @else {
+                  <div class="statechart-guided__guard-bar">
+                    <hlm-select
+                      [value]="rule.guard.kind"
+                      (valueChange)="$event && setRuleGuardMode(rule, $event)"
+                      [itemToString]="guardModeToString"
+                    >
+                      <hlm-select-trigger width="full">
+                        <hlm-select-value placeholder="Condition" />
+                      </hlm-select-trigger>
+                      <hlm-select-content *hlmSelectPortal>
+                        <hlm-select-item value="none">Always (no condition)</hlm-select-item>
+                        @if (fieldNames().length > 0) {
+                          <hlm-select-item value="structured">When data fields match</hlm-select-item>
+                        }
+                        <hlm-select-item value="preset">Hierarchy rule (child items)</hlm-select-item>
+                      </hlm-select-content>
+                    </hlm-select>
+
+                    @if (rule.guard.kind === 'preset') {
+                      <hlm-select
+                        [value]="rule.guard.presetId"
+                        (valueChange)="$event && setRulePreset(rule, $event)"
+                        [itemToString]="presetToString"
+                      >
+                        <hlm-select-trigger width="full">
+                          <hlm-select-value placeholder="Select hierarchy rule" />
+                        </hlm-select-trigger>
+                        <hlm-select-content *hlmSelectPortal>
+                          @for (preset of hierarchyPresets; track preset.id) {
+                            <hlm-select-item [value]="preset.id">{{ preset.label }}</hlm-select-item>
+                          }
+                        </hlm-select-content>
+                      </hlm-select>
+                    }
+
+                    @if (rule.guard.kind === 'structured' && rule.guard.clauses.length > 1) {
+                      <hlm-select
+                        [value]="rule.guard.combinator"
+                        (valueChange)="$event && setRuleCombinator(rule, $event)"
+                        [itemToString]="combinatorToString"
+                      >
+                        <hlm-select-trigger width="full">
+                          <hlm-select-value placeholder="ALL conditions match" />
+                        </hlm-select-trigger>
+                        <hlm-select-content *hlmSelectPortal>
+                          <hlm-select-item value="and">ALL conditions match</hlm-select-item>
+                          <hlm-select-item value="or">ANY condition matches</hlm-select-item>
+                        </hlm-select-content>
+                      </hlm-select>
+                    }
+                  </div>
+
+                  @if (rule.guard.kind === 'structured') {
+                    <div class="statechart-guided__clauses">
+                      @for (clause of rule.guard.clauses; track $index; let cIdx = $index) {
+                        <div class="statechart-guided__clause-row">
+                          <hlm-select
+                            [value]="clause.field"
+                            (valueChange)="$event && updateRuleClause(rule, cIdx, { field: $event })"
+                            [itemToString]="identityToString"
+                          >
+                            <hlm-select-trigger width="full">
+                              <hlm-select-value placeholder="Field" />
+                            </hlm-select-trigger>
+                            <hlm-select-content *hlmSelectPortal>
+                              @for (fname of fieldNames(); track fname) {
+                                <hlm-select-item [value]="fname">{{ fname }}</hlm-select-item>
+                              }
+                            </hlm-select-content>
+                          </hlm-select>
+
+                          <hlm-select
+                            [value]="clause.operator"
+                            (valueChange)="$event && updateRuleClause(rule, cIdx, { operator: operatorCast($event) })"
+                            [itemToString]="operatorToString"
+                          >
+                            <hlm-select-trigger width="full">
+                              <hlm-select-value placeholder="equals" />
+                            </hlm-select-trigger>
+                            <hlm-select-content *hlmSelectPortal>
+                              @for (op of guardOperators; track op.value) {
+                                <hlm-select-item [value]="op.value">{{ op.label }}</hlm-select-item>
+                              }
+                            </hlm-select-content>
+                          </hlm-select>
+
+                          <input
+                            hlmInput
+                            [attr.aria-label]="'Condition value ' + (cIdx + 1) + ' for ' + rule.event"
+                            placeholder="Value"
+                            [value]="clause.value"
+                            (change)="updateRuleClause(rule, cIdx, { value: inputValue($event) })"
+                          />
+
+                          <button
+                            hlmBtn
+                            type="button"
+                            size="icon-sm"
+                            variant="ghost"
+                            [attr.aria-label]="'Remove condition ' + (cIdx + 1) + ' on ' + rule.event"
+                            (click)="removeRuleClause(rule, cIdx)"
+                          >
+                            <ng-icon hlmIcon name="lucideX" />
+                          </button>
+                        </div>
+                      }
+                      <div class="statechart-guided__row-between">
+                        <button hlmBtn type="button" size="sm" variant="ghost" (click)="addRuleClause(rule)">
+                          <ng-icon hlmIcon name="lucidePlus" />
+                          <span>Add Condition</span>
+                        </button>
+                        @if (rule.rawWhen) {
+                          <code hlmCode>{{ rule.rawWhen }}</code>
+                        }
+                      </div>
+                    </div>
+                  }
+                }
+              </div>
+            </hlm-card>
+          } @empty {
+            <p hlmMuted>No routing rules yet. Click "Add Rule" to connect your stages.</p>
+          }
+        </div>
+      </div>
+    }
+
+    <!-- STEP 5: REVIEW & APPROVE -->
+    @if (step() === 4) {
+      <div class="statechart-guided__section">
+        <h3 hlmH3>Review, Test &amp; Approve</h3>
+        <p hlmMuted>Your changes are saved locally as a draft. Use the Live Preview and Dry-Run Simulator before publishing to the catalog.</p>
+
+        <hlm-card size="sm">
+          <div hlmCardContent class="statechart-guided__summary">
+            <div class="statechart-guided__row-between">
+              <span hlmSmall>{{ definition().metadata?.displayName || definitionId() }}</span>
+              <span hlmBadge variant="outline">{{ definitionId() }}</span>
+            </div>
+            @if (definition().metadata?.description) {
+              <p hlmMuted>{{ definition().metadata?.description }}</p>
+            }
+            <div class="statechart-guided__chips">
+              <span hlmBadge variant="secondary">{{ fieldRows().length }} field(s)</span>
+              <span hlmBadge variant="secondary">{{ stageRows().length }} stage(s)</span>
+              <span hlmBadge variant="secondary">{{ ruleRows().length }} rule(s)</span>
+              @if (errorCount() === 0) {
+                <span hlmBadge variant="success">Ready to publish</span>
+              } @else {
+                <span hlmBadge variant="destructive">{{ errorCount() }} error(s) to fix</span>
+              }
+            </div>
+            <hlm-separator />
+            <div class="statechart-guided__bullets">
+              @for (line of summaryBullets(); track $index) {
+                <span hlmSmall>• {{ line }}</span>
+              }
+            </div>
+          </div>
+        </hlm-card>
+
+        <div class="statechart-guided__approve-actions">
+          <button hlmBtn type="button" variant="outline" (click)="openVisual.emit()">
+            Tweak in Visual Canvas
+          </button>
+          @if (canPublish()) {
+            <button hlmBtn type="button" [disabled]="errorCount() > 0" (click)="publish.emit()">
+              <ng-icon hlmIcon name="lucideCheck" />
+              <span>Approve &amp; Publish</span>
+            </button>
+          }
+        </div>
+      </div>
+    }
+  </div>
+
+  <!-- Stepper Footer Navigation -->
+  <div class="statechart-guided__footer">
+    <button
+      hlmBtn
+      type="button"
+      size="sm"
+      variant="outline"
+      [disabled]="step() === 0"
+      (click)="goToStep(step() - 1)"
+    >
+      <ng-icon hlmIcon name="lucideChevronLeft" />
+      <span>Back</span>
+    </button>
+
+    @if (step() < steps.length - 1) {
+      <button hlmBtn type="button" size="sm" (click)="goToStep(step() + 1)">
+        <span>Next</span>
+        <ng-icon hlmIcon name="lucideChevronRight" />
+      </button>
+    }
+  </div>
+</section>

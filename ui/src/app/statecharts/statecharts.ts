@@ -5,7 +5,6 @@ import { SkMonacoDiff, SkMonacoEditor } from '@shokunin/ui/monaco';
 import { HlmBadgeImports } from '@spartan-ng/helm/badge';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmCardImports } from '@spartan-ng/helm/card';
-import { HlmDialogImports } from '@spartan-ng/helm/dialog';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmIconImports } from '@spartan-ng/helm/icon';
 import { HlmInputImports } from '@spartan-ng/helm/input';
@@ -15,7 +14,7 @@ import { HlmSeparatorImports } from '@spartan-ng/helm/separator';
 import { HlmSwitchImports } from '@spartan-ng/helm/switch';
 import { HlmTextareaImports } from '@spartan-ng/helm/textarea';
 import { HlmCode, HlmH1, HlmMuted, HlmSmall } from '@spartan-ng/helm/typography';
-import { CreateStatechartForm } from '../ui/create-statechart-form/create-statechart-form';
+import { StatechartGuidedEditor } from '../ui/statechart-guided-editor/statechart-guided-editor';
 import { StatechartsViewModel } from './statecharts.view-model';
 
 @Component({
@@ -26,7 +25,6 @@ import { StatechartsViewModel } from './statecharts.view-model';
     HlmBadgeImports,
     HlmButtonImports,
     HlmCardImports,
-    HlmDialogImports,
     HlmFieldImports,
     HlmIconImports,
     HlmInputImports,
@@ -42,7 +40,7 @@ import { StatechartsViewModel } from './statecharts.view-model';
     SkStatechartFlow,
     SkMonacoEditor,
     SkMonacoDiff,
-    CreateStatechartForm,
+    StatechartGuidedEditor,
   ],
   templateUrl: './statecharts.html',
   styleUrl: './statecharts.css',

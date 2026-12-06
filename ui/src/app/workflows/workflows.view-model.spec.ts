@@ -1,6 +1,8 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { DemoStudioBackend } from '../../demo/demo-studio-backend';
+import { DEMO_STUDIO_TEMPLATES } from '../../demo/demo-templates';
+import { clearLocalDraftsForTests } from '../core/draft-storage';
 import { provideShokuninStudio } from '../core/host-context';
 import { StudioService } from '../core/studio.service';
 import { WorkflowsViewModel } from './workflows.view-model';
@@ -9,10 +11,15 @@ describe('WorkflowsViewModel', () => {
   let vm: WorkflowsViewModel;
 
   beforeEach(async () => {
+    clearLocalDraftsForTests();
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]),
-        provideShokuninStudio({ backend: new DemoStudioBackend(), demoBackendFactory: () => new DemoStudioBackend() }),
+        provideShokuninStudio({
+          backend: new DemoStudioBackend(),
+          demoBackendFactory: () => new DemoStudioBackend(),
+          templates: DEMO_STUDIO_TEMPLATES,
+        }),
         WorkflowsViewModel,
       ],
     });
@@ -22,12 +29,27 @@ describe('WorkflowsViewModel', () => {
     await vm.loadCatalog();
   });
 
-  it('loads demo workflows in visual mode and validates cleanly', () => {
-    expect(vm.viewMode()).toBe('visual');
+  it('loads demo workflows in guided mode by default and validates cleanly', () => {
+    expect(vm.viewMode()).toBe('guided');
     expect(vm.catalog().length).toBeGreaterThanOrEqual(2);
     expect(vm.selectedId()).toBeTruthy();
     expect(vm.definition().steps.length).toBeGreaterThan(0);
     expect(vm.errorCount()).toBe(0);
+  });
+
+  it('creates an unpublished workflow draft, applies a blueprint, and clears draft on publish', async () => {
+    vm.startNewDraft();
+    expect(vm.isNewDraft()).toBe(true);
+    expect(vm.localDrafts().length).toBe(1);
+
+    vm.applyGuidedTemplate('http-notify-pipeline');
+    const draftId = vm.selectedId();
+    expect(vm.definition().steps.length).toBe(2);
+
+    await vm.publishCurrent();
+    expect(vm.isNewDraft()).toBe(false);
+    expect(vm.localDrafts().some((d) => d.id === draftId)).toBe(false);
+    expect(vm.catalog().some((c) => c.id === draftId)).toBe(true);
   });
 
   it('adds, renames, reorders, connects, reassigns, and disconnects steps via Foblex ports', () => {

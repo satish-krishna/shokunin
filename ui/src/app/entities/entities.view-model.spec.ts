@@ -46,4 +46,10 @@ describe('EntitiesViewModel', () => {
     expect(vm.transitions().length).toBeGreaterThan(0);
     expect(vm.entities().find((e) => e.id === 'mod-billing')?.state).toBe('building');
   });
+
+  it('loads the selected definition dataSchema and initial state for schema-driven creation', async () => {
+    await vm.selectCreateDefinition('feature');
+    expect(vm.createInitialState()).toBeTruthy();
+    expect(vm.createSchema()?.properties?.['title']).toBeDefined();
+  });
 });

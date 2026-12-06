@@ -1,0 +1,562 @@
+<section class="workflow-guided">
+  <!-- Stepper Bar -->
+  <div class="workflow-guided__stepper" role="tablist" aria-label="Workflow wizard steps">
+    @for (label of steps; track label; let i = $index) {
+      <button
+        hlmBtn
+        type="button"
+        size="sm"
+        [variant]="step() === i ? 'default' : i < step() ? 'secondary' : 'outline'"
+        (click)="goToStep(i)"
+      >
+        @if (i < step()) {
+          <ng-icon hlmIcon name="lucideCheck" />
+        }
+        <span>{{ label }}</span>
+      </button>
+    }
+  </div>
+
+  <!-- Step Body -->
+  <div class="workflow-guided__body">
+    <!-- STEP 1: PURPOSE & TRIGGER -->
+    @if (step() === 0) {
+      <div class="workflow-guided__section">
+        <h3 hlmH3>What should this automation do?</h3>
+        <p hlmMuted>Name your workflow and choose whether it runs standalone or as an automated stage inside a Statechart.</p>
+
+        @if (isNewDraft() && templates().length > 1) {
+          <div class="workflow-guided__subhead">
+            <span hlmSmall>Starter Blueprints</span>
+            <span hlmMuted>Pick a template to pre-fill steps and routing.</span>
+          </div>
+          <div class="workflow-guided__template-grid">
+            @for (tpl of templates(); track tpl.id) {
+              <hlm-card size="sm">
+                <div hlmCardContent class="workflow-guided__template-card">
+                  <div class="workflow-guided__row-between">
+                    <span hlmSmall>{{ tpl.name }}</span>
+                    @if (tpl.category) {
+                      <span hlmBadge variant="outline">{{ tpl.category }}</span>
+                    }
+                  </div>
+                  <p hlmMuted>{{ tpl.description }}</p>
+                  <button
+                    hlmBtn
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    (click)="applyTemplate.emit(tpl.id)"
+                  >
+                    Use Blueprint
+                  </button>
+                </div>
+              </hlm-card>
+            }
+          </div>
+          <hlm-separator />
+        }
+
+        <div class="workflow-guided__two-col">
+          <hlm-field>
+            <label hlmFieldLabel for="wg-display-name">Workflow Name</label>
+            <input
+              hlmInput
+              id="wg-display-name"
+              placeholder="e.g. Release Verification Pipeline"
+              [value]="definition().metadata.displayName"
+              (change)="updateDisplayName(inputValue($event))"
+            />
+          </hlm-field>
+
+          <hlm-field>
+            <label hlmFieldLabel for="wg-category">Category</label>
+            <input
+              hlmInput
+              id="wg-category"
+              placeholder="e.g. Delivery, Integration"
+              [value]="definition().metadata.category"
+              (change)="updateMetaField('category', inputValue($event))"
+            />
+          </hlm-field>
+        </div>
+
+        <hlm-field>
+          <label hlmFieldLabel for="wg-description">Description</label>
+          <textarea
+            hlmTextarea
+            id="wg-description"
+            rows="3"
+            placeholder="Briefly explain what this workflow automates."
+            [value]="definition().metadata.description"
+            (change)="updateMetaField('description', inputValue($event))"
+          ></textarea>
+        </hlm-field>
+
+        <div class="workflow-guided__two-col">
+          <button
+            hlmBtn
+            type="button"
+            [variant]="isActivityMode() ? 'default' : 'outline'"
+            (click)="setWorkflowMode('activity')"
+          >
+            Statechart Activity (reports outcome events)
+          </button>
+          <button
+            hlmBtn
+            type="button"
+            [variant]="!isActivityMode() ? 'default' : 'outline'"
+            (click)="setWorkflowMode('standalone')"
+          >
+            Standalone Automation
+          </button>
+        </div>
+
+        @if (isActivityMode()) {
+          <div class="workflow-guided__list">
+            <div class="workflow-guided__row-between">
+              <span hlmSmall>Outcome Events Reported to Statechart</span>
+              <button hlmBtn type="button" size="sm" variant="outline" (click)="addEmittedEvent()">
+                <ng-icon hlmIcon name="lucidePlus" />
+                <span>Add Event</span>
+              </button>
+            </div>
+            @for (ev of definition().metadata.emittedEvents ?? []; track $index) {
+              <div class="workflow-guided__event-row">
+                <input
+                  hlmInput
+                  [attr.aria-label]="'Emitted event name ' + ($index + 1)"
+                  placeholder="e.g. build.succeeded"
+                  [value]="ev.event"
+                  (change)="updateEmittedEvent($index, 'event', inputValue($event))"
+                />
+                <input
+                  hlmInput
+                  [attr.aria-label]="'Emitted event description ' + ($index + 1)"
+                  placeholder="Description (optional)"
+                  [value]="ev.description ?? ''"
+                  (change)="updateEmittedEvent($index, 'description', inputValue($event))"
+                />
+                <button
+                  hlmBtn
+                  type="button"
+                  size="icon-sm"
+                  variant="ghost"
+                  [attr.aria-label]="'Remove emitted event ' + ev.event"
+                  (click)="removeEmittedEvent($index)"
+                >
+                  <ng-icon hlmIcon name="lucideTrash2" />
+                </button>
+              </div>
+            }
+          </div>
+        }
+
+        <label hlmLabel class="workflow-guided__toggle">
+          <hlm-switch [checked]="showTechnicalIds()" (checkedChange)="showTechnicalIds.set($event)" />
+          <span>Customize technical Workflow ID</span>
+        </label>
+
+        @if (showTechnicalIds()) {
+          <hlm-field>
+            <label hlmFieldLabel for="wg-def-id">Workflow ID</label>
+            <input
+              hlmInput
+              id="wg-def-id"
+              [disabled]="!isNewDraft()"
+              [value]="definitionId()"
+              (change)="definitionIdChange.emit(inputValue($event))"
+            />
+          </hlm-field>
+        } @else {
+          <p hlmMuted>Workflow ID: <code hlmCode>{{ definitionId() }}</code></p>
+        }
+      </div>
+    }
+
+    <!-- STEP 2: ORDERED STEPS -->
+    @if (step() === 1) {
+      <div class="workflow-guided__section">
+        <div class="workflow-guided__row-between">
+          <div>
+            <h3 hlmH3>Pick &amp; order your steps</h3>
+            <p hlmMuted>Add steps from Discovery below. Data bindings are pre-filled automatically.</p>
+          </div>
+          <label hlmLabel class="workflow-guided__toggle">
+            <hlm-switch [checked]="showAdvancedPaths()" (checkedChange)="showAdvancedPaths.set($event)" />
+            <span>Advanced data paths</span>
+          </label>
+        </div>
+
+        <label hlmLabel for="wg-step-search" class="workflow-guided__sr-only">Filter available steps</label>
+        <input
+          hlmInput
+          id="wg-step-search"
+          placeholder="Search available steps (e.g. HTTP, notification, CI)..."
+          [value]="stepSearch()"
+          (input)="stepSearch.set(inputValue($event))"
+        />
+
+        <div class="workflow-guided__chips">
+          @for (disc of addableSteps(); track disc.logicalName) {
+            <button
+              hlmBtn
+              type="button"
+              size="sm"
+              variant="outline"
+              (click)="addDiscoveryStep(disc)"
+            >
+              <ng-icon hlmIcon name="lucidePlus" />
+              <span>{{ disc.displayName }}</span>
+            </button>
+          }
+        </div>
+
+        <hlm-separator />
+
+        <div class="workflow-guided__list">
+          @for (row of stepRows(); track row.step.id) {
+            <hlm-card size="sm">
+              <div hlmCardContent class="workflow-guided__item-card">
+                <div class="workflow-guided__row-between">
+                  <div class="workflow-guided__chips">
+                    <span hlmBadge variant="secondary">{{ row.index + 1 }}</span>
+                    <span hlmSmall>{{ row.displayName }}</span>
+                    <span hlmBadge variant="outline">{{ row.step.stepType }}</span>
+                  </div>
+                  <div class="workflow-guided__chips">
+                    <button
+                      hlmBtn
+                      type="button"
+                      size="icon-sm"
+                      variant="ghost"
+                      [disabled]="row.index === 0"
+                      [attr.aria-label]="'Move step ' + row.step.id + ' up'"
+                      (click)="moveStep(row.index, -1)"
+                    >
+                      <ng-icon hlmIcon name="lucideArrowUp" />
+                    </button>
+                    <button
+                      hlmBtn
+                      type="button"
+                      size="icon-sm"
+                      variant="ghost"
+                      [disabled]="row.index === stepRows().length - 1"
+                      [attr.aria-label]="'Move step ' + row.step.id + ' down'"
+                      (click)="moveStep(row.index, 1)"
+                    >
+                      <ng-icon hlmIcon name="lucideArrowDown" />
+                    </button>
+                    @if (stepRows().length > 1) {
+                      <button
+                        hlmBtn
+                        type="button"
+                        size="icon-sm"
+                        variant="ghost"
+                        [attr.aria-label]="'Remove step ' + row.step.id"
+                        (click)="removeStep(row.index)"
+                      >
+                        <ng-icon hlmIcon name="lucideTrash2" />
+                      </button>
+                    }
+                  </div>
+                </div>
+
+                @if (row.isContainer) {
+                  <div class="workflow-guided__row-between">
+                    <span hlmMuted>{{ row.containerSummary }}</span>
+                    <div class="workflow-guided__chips">
+                      <button hlmBtn type="button" size="sm" variant="link" (click)="openVisual.emit()">
+                        Edit in Visual
+                      </button>
+                      <button hlmBtn type="button" size="sm" variant="link" (click)="openRaw.emit()">
+                        Raw
+                      </button>
+                    </div>
+                  </div>
+                } @else {
+                  <hlm-field>
+                    <label hlmFieldLabel [attr.for]="'wg-step-id-' + row.index">Step ID</label>
+                    <input
+                      hlmInput
+                      [id]="'wg-step-id-' + row.index"
+                      [value]="row.step.id"
+                      (change)="renameStep(row.index, inputValue($event))"
+                    />
+                  </hlm-field>
+
+                  @if (row.step.stepType.toLowerCase() === 'delay') {
+                    <hlm-field>
+                      <label hlmFieldLabel [attr.for]="'wg-delay-' + row.index">Wait duration (HH:MM:SS)</label>
+                      <input
+                        hlmInput
+                        [id]="'wg-delay-' + row.index"
+                        placeholder="00:05:00"
+                        [value]="row.step.delay ?? ''"
+                        (change)="updateStepField(row.index, 'delay', inputValue($event))"
+                      />
+                    </hlm-field>
+                  }
+
+                  @if (row.step.stepType.toLowerCase() === 'waitfor') {
+                    <div class="workflow-guided__two-col">
+                      <hlm-field>
+                        <label hlmFieldLabel [attr.for]="'wg-wait-ev-' + row.index">Wait for event</label>
+                        <input
+                          hlmInput
+                          [id]="'wg-wait-ev-' + row.index"
+                          [value]="row.step.waitFor?.event ?? ''"
+                          (change)="updateWaitFor(row.index, 'event', inputValue($event))"
+                        />
+                      </hlm-field>
+                      <hlm-field>
+                        <label hlmFieldLabel [attr.for]="'wg-wait-key-' + row.index">Correlation key path</label>
+                        <input
+                          hlmInput
+                          [id]="'wg-wait-key-' + row.index"
+                          [value]="row.step.waitFor?.key ?? ''"
+                          (change)="updateWaitFor(row.index, 'key', inputValue($event))"
+                        />
+                      </hlm-field>
+                    </div>
+                  }
+
+                  @if (row.step.stepType.toLowerCase() === 'publishevent') {
+                    <div class="workflow-guided__two-col">
+                      <hlm-field>
+                        <label hlmFieldLabel [attr.for]="'wg-pub-ev-' + row.index">Publish event name</label>
+                        <input
+                          hlmInput
+                          [id]="'wg-pub-ev-' + row.index"
+                          [value]="row.step.publishEvent?.event ?? ''"
+                          (change)="updatePublishEvent(row.index, 'event', inputValue($event))"
+                        />
+                      </hlm-field>
+                      <hlm-field>
+                        <label hlmFieldLabel [attr.for]="'wg-pub-key-' + row.index">Correlation key path</label>
+                        <input
+                          hlmInput
+                          [id]="'wg-pub-key-' + row.index"
+                          [value]="row.step.publishEvent?.key ?? ''"
+                          (change)="updatePublishEvent(row.index, 'key', inputValue($event))"
+                        />
+                      </hlm-field>
+                    </div>
+                  }
+
+                  @if (showAdvancedPaths() && (row.supportsInputPath || row.supportsOutputPath)) {
+                    <div class="workflow-guided__two-col">
+                      @if (row.supportsInputPath) {
+                        <hlm-field>
+                          <label hlmFieldLabel [attr.for]="'wg-in-' + row.index">inputPath</label>
+                          <input
+                            hlmInput
+                            [id]="'wg-in-' + row.index"
+                            [value]="row.step.inputPath ?? ''"
+                            (change)="updateStepField(row.index, 'inputPath', inputValue($event))"
+                          />
+                        </hlm-field>
+                      }
+                      @if (row.supportsOutputPath) {
+                        <hlm-field>
+                          <label hlmFieldLabel [attr.for]="'wg-out-' + row.index">outputPath</label>
+                          <input
+                            hlmInput
+                            [id]="'wg-out-' + row.index"
+                            [value]="row.step.outputPath ?? ''"
+                            (change)="updateStepField(row.index, 'outputPath', inputValue($event))"
+                          />
+                        </hlm-field>
+                      }
+                    </div>
+                  }
+                }
+              </div>
+            </hlm-card>
+          }
+        </div>
+      </div>
+    }
+
+    <!-- STEP 3: ROUTING & FAILURE -->
+    @if (step() === 2) {
+      <div class="workflow-guided__section">
+        <h3 hlmH3>Branching &amp; failure handling</h3>
+        <p hlmMuted>Choose plain-English retry policies and decide where each step routes next.</p>
+
+        <div class="workflow-guided__list">
+          @for (row of stepRows(); track row.step.id) {
+            <hlm-card size="sm">
+              <div hlmCardContent class="workflow-guided__item-card">
+                <div class="workflow-guided__row-between">
+                  <span hlmSmall>{{ row.index + 1 }}. {{ row.step.id }} ({{ row.displayName }})</span>
+                  <span hlmBadge variant="outline">{{ row.step.stepType }}</span>
+                </div>
+
+                @if (row.supportsOnError) {
+                  @if (row.failurePreset === 'custom') {
+                    <div class="workflow-guided__row-between">
+                      <span hlmMuted>Custom error policy: <code hlmCode>{{ row.customOnErrorSummary }}</code></span>
+                      <button hlmBtn type="button" size="sm" variant="link" (click)="openVisual.emit()">
+                        Edit in Visual
+                      </button>
+                    </div>
+                  } @else {
+                    <hlm-field>
+                      <label hlmFieldLabel [attr.for]="'wg-err-' + row.index">If this step fails</label>
+                      <hlm-select
+                        [value]="row.failurePreset"
+                        (valueChange)="$event && setStepFailurePreset(row.index, $event)"
+                        [itemToString]="failurePresetToString"
+                      >
+                        <hlm-select-trigger [buttonId]="'wg-err-' + row.index" width="full">
+                          <hlm-select-value placeholder="Choose failure handling" />
+                        </hlm-select-trigger>
+                        <hlm-select-content *hlmSelectPortal>
+                          @for (preset of failurePresets; track preset.id) {
+                            <hlm-select-item [value]="preset.id">{{ preset.label }}</hlm-select-item>
+                          }
+                        </hlm-select-content>
+                      </hlm-select>
+                    </hlm-field>
+                  }
+                }
+
+                @if (row.outcomeEntries.length > 0) {
+                  <div class="workflow-guided__list">
+                    <div class="workflow-guided__row-between">
+                      <span hlmSmall>Outcome Branching</span>
+                      <button hlmBtn type="button" size="sm" variant="ghost" (click)="switchToLinear(row.index)">
+                        Switch to linear
+                      </button>
+                    </div>
+                    @for (entry of row.outcomeEntries; track entry.key) {
+                      <div class="workflow-guided__outcome-row">
+                        <span hlmBadge variant="secondary">{{ entry.key }}</span>
+                        <hlm-select
+                          [value]="entry.target"
+                          (valueChange)="$event && updateOutcomeTarget(row.index, entry.key, $event)"
+                          [itemToString]="identityToString"
+                        >
+                          <hlm-select-trigger width="full">
+                            <hlm-select-value placeholder="Target step" />
+                          </hlm-select-trigger>
+                          <hlm-select-content *hlmSelectPortal>
+                            @for (targetId of row.otherStepIds; track targetId) {
+                              <hlm-select-item [value]="targetId">{{ targetId }}</hlm-select-item>
+                            }
+                          </hlm-select-content>
+                        </hlm-select>
+                      </div>
+                    }
+                  </div>
+                } @else {
+                  <div class="workflow-guided__row-between">
+                    <hlm-field class="workflow-guided__grow">
+                      <label hlmFieldLabel [attr.for]="'wg-next-' + row.index">Next step</label>
+                      <hlm-select
+                        [value]="row.step.next ?? '__none__'"
+                        (valueChange)="$event && setStepNext(row.index, $event)"
+                        [itemToString]="nextStepToString"
+                      >
+                        <hlm-select-trigger [buttonId]="'wg-next-' + row.index" width="full">
+                          <hlm-select-value placeholder="(end workflow)" />
+                        </hlm-select-trigger>
+                        <hlm-select-content *hlmSelectPortal>
+                          <hlm-select-item value="__none__">(end workflow)</hlm-select-item>
+                          @for (targetId of row.otherStepIds; track targetId) {
+                            <hlm-select-item [value]="targetId">{{ targetId }}</hlm-select-item>
+                          }
+                        </hlm-select-content>
+                      </hlm-select>
+                    </hlm-field>
+                    @if (row.hasBranching && row.otherStepIds.length > 0) {
+                      <button
+                        hlmBtn
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        (click)="enableBranchingFromEnums(row)"
+                      >
+                        Branch by outcome
+                      </button>
+                    }
+                  </div>
+                }
+              </div>
+            </hlm-card>
+          }
+        </div>
+      </div>
+    }
+
+    <!-- STEP 4: REVIEW & APPROVE -->
+    @if (step() === 3) {
+      <div class="workflow-guided__section">
+        <h3 hlmH3>Review &amp; Approve Workflow</h3>
+        <p hlmMuted>Your changes are saved locally as a draft. Inspect the flow diagram, tweak in Visual mode if needed, and approve to publish.</p>
+
+        <hlm-card size="sm">
+          <div hlmCardContent class="workflow-guided__summary">
+            <div class="workflow-guided__row-between">
+              <span hlmSmall>{{ definition().metadata.displayName || definitionId() }}</span>
+              <span hlmBadge variant="outline">{{ definitionId() }}</span>
+            </div>
+            @if (definition().metadata.description) {
+              <p hlmMuted>{{ definition().metadata.description }}</p>
+            }
+            <div class="workflow-guided__chips">
+              <span hlmBadge variant="secondary">{{ stepRows().length }} step(s)</span>
+              <span hlmBadge variant="secondary">{{ isActivityMode() ? 'Statechart Activity' : 'Standalone' }}</span>
+              @if (errorCount() === 0) {
+                <span hlmBadge variant="success">Ready to publish</span>
+              } @else {
+                <span hlmBadge variant="destructive">{{ errorCount() }} error(s) to fix</span>
+              }
+            </div>
+            <hlm-separator />
+            <div class="workflow-guided__bullets">
+              @for (line of summaryBullets(); track $index) {
+                <span hlmSmall>• {{ line }}</span>
+              }
+            </div>
+          </div>
+        </hlm-card>
+
+        <div class="workflow-guided__approve-actions">
+          <button hlmBtn type="button" variant="outline" (click)="openVisual.emit()">
+            Tweak in Visual Canvas
+          </button>
+          @if (canPublish()) {
+            <button hlmBtn type="button" [disabled]="errorCount() > 0" (click)="publish.emit()">
+              <ng-icon hlmIcon name="lucideCheck" />
+              <span>Approve &amp; Publish</span>
+            </button>
+          }
+        </div>
+      </div>
+    }
+  </div>
+
+  <!-- Footer -->
+  <div class="workflow-guided__footer">
+    <button
+      hlmBtn
+      type="button"
+      size="sm"
+      variant="outline"
+      [disabled]="step() === 0"
+      (click)="goToStep(step() - 1)"
+    >
+      <ng-icon hlmIcon name="lucideChevronLeft" />
+      <span>Back</span>
+    </button>
+
+    @if (step() < steps.length - 1) {
+      <button hlmBtn type="button" size="sm" (click)="goToStep(step() + 1)">
+        <span>Next</span>
+        <ng-icon hlmIcon name="lucideChevronRight" />
+      </button>
+    }
+  </div>
+</section>

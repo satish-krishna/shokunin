@@ -1,6 +1,8 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { DemoStudioBackend } from '../../demo/demo-studio-backend';
+import { DEMO_STUDIO_TEMPLATES } from '../../demo/demo-templates';
+import { clearLocalDraftsForTests } from '../core/draft-storage';
 import { provideShokuninStudio } from '../core/host-context';
 import { StatechartsViewModel } from './statecharts.view-model';
 
@@ -8,10 +10,15 @@ describe('StatechartsViewModel', () => {
   let vm: StatechartsViewModel;
 
   beforeEach(async () => {
+    clearLocalDraftsForTests();
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]),
-        provideShokuninStudio({ backend: new DemoStudioBackend(), demoBackendFactory: () => new DemoStudioBackend() }),
+        provideShokuninStudio({
+          backend: new DemoStudioBackend(),
+          demoBackendFactory: () => new DemoStudioBackend(),
+          templates: DEMO_STUDIO_TEMPLATES,
+        }),
         StatechartsViewModel,
       ],
     });
@@ -19,12 +26,29 @@ describe('StatechartsViewModel', () => {
     await vm.loadCatalog();
   });
 
-  it('loads demo statecharts in visual mode and syncs raw JSON text', () => {
-    expect(vm.viewMode()).toBe('visual');
+  it('loads demo statecharts in guided mode by default and syncs raw JSON text', () => {
+    expect(vm.viewMode()).toBe('guided');
     expect(vm.catalog().length).toBeGreaterThanOrEqual(2);
     expect(vm.selectedId()).toBeTruthy();
     expect(vm.rawText()).toContain('"initial"');
     expect(vm.errorCount()).toBe(0);
+  });
+
+  it('creates an unpublished local draft, applies a blueprint, persists, and clears draft on publish', async () => {
+    vm.startNewDraft();
+    expect(vm.isNewDraft()).toBe(true);
+    expect(vm.viewMode()).toBe('guided');
+    expect(vm.localDrafts().length).toBe(1);
+
+    vm.applyGuidedTemplate('expense-approval');
+    expect(vm.definition().entityType).toBe('expense');
+    expect(vm.localDrafts().some((d) => d.id === vm.selectedId())).toBe(true);
+
+    const draftId = vm.selectedId();
+    await vm.publishCurrent();
+    expect(vm.isNewDraft()).toBe(false);
+    expect(vm.localDrafts().some((d) => d.id === draftId)).toBe(false);
+    expect(vm.catalog().some((c) => c.id === draftId)).toBe(true);
   });
 
   it('adds, renames, connects, reassigns, and deletes states/edges while keeping raw JSON in sync', () => {

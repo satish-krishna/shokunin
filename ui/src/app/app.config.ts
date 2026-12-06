@@ -2,6 +2,7 @@ import { ApplicationConfig, provideBrowserGlobalErrorListeners } from '@angular/
 import { provideRouter } from '@angular/router';
 import { provideSpartanHlm } from '@spartan-ng/helm/utils';
 import { DemoStudioBackend } from '../demo/demo-studio-backend';
+import { DEMO_STUDIO_TEMPLATES } from '../demo/demo-templates';
 import { routes } from './app.routes';
 import { provideShokuninStudio, readStudioRuntimeConfig } from './core/host-context';
 import { SHOKUNIN_STUDIO_ICONS, provideShokuninStudioIcons } from './core/studio-icons';
@@ -9,10 +10,8 @@ import { SHOKUNIN_STUDIO_ICONS, provideShokuninStudioIcons } from './core/studio
 export { SHOKUNIN_STUDIO_ICONS };
 
 const runtimeConfig = readStudioRuntimeConfig();
-const standaloneDemoFactory =
-  runtimeConfig && typeof runtimeConfig.apiBaseUrl === 'string'
-    ? null
-    : () => new DemoStudioBackend();
+const isStandaloneDemo = !(runtimeConfig && typeof runtimeConfig.apiBaseUrl === 'string');
+const standaloneDemoFactory = isStandaloneDemo ? () => new DemoStudioBackend() : null;
 
 export const appConfig: ApplicationConfig = {
   providers: [
@@ -22,6 +21,7 @@ export const appConfig: ApplicationConfig = {
     provideShokuninStudio({
       mode: 'standalone',
       demoBackendFactory: standaloneDemoFactory,
+      ...(isStandaloneDemo ? { templates: DEMO_STUDIO_TEMPLATES } : {}),
     }),
     provideShokuninStudioIcons(),
   ],

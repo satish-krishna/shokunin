@@ -1,0 +1,101 @@
+@reference "../../../styles.css";
+
+.statechart-guided {
+  @apply grid h-full min-h-0 grid-rows-[auto_1fr_auto] gap-3 overflow-hidden;
+}
+
+.statechart-guided__stepper {
+  @apply flex items-center gap-1.5 overflow-x-auto;
+}
+
+.statechart-guided__body {
+  @apply flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto;
+}
+
+.statechart-guided__section {
+  @apply grid gap-3;
+}
+
+.statechart-guided__subhead {
+  @apply grid gap-1;
+}
+
+.statechart-guided__template-grid {
+  @apply grid grid-cols-1 gap-2 sm:grid-cols-2;
+}
+
+.statechart-guided__template-card {
+  @apply grid gap-2;
+}
+
+.statechart-guided__two-col {
+  @apply grid grid-cols-1 gap-3 sm:grid-cols-2;
+}
+
+.statechart-guided__toggle {
+  @apply flex items-center gap-2;
+}
+
+.statechart-guided__row-between {
+  @apply flex flex-wrap items-center justify-between gap-2;
+}
+
+.statechart-guided__list {
+  @apply grid gap-2.5;
+}
+
+.statechart-guided__item-card {
+  @apply grid gap-2.5;
+}
+
+.statechart-guided__field-row {
+  @apply grid grid-cols-1 items-end gap-2 sm:grid-cols-[1fr_1fr_auto];
+}
+
+.statechart-guided__stage-row {
+  @apply grid grid-cols-1 items-center gap-2 sm:grid-cols-[1fr_1fr_auto];
+}
+
+.statechart-guided__item-controls {
+  @apply flex items-center gap-2;
+}
+
+.statechart-guided__sla-row {
+  @apply grid grid-cols-1 items-center gap-2 sm:grid-cols-[auto_88px_120px_1fr];
+}
+
+.statechart-guided__chips {
+  @apply flex flex-wrap items-center gap-1.5;
+}
+
+.statechart-guided__rule-row {
+  @apply grid grid-cols-1 items-center gap-2 sm:grid-cols-[1fr_1fr_1fr_auto];
+}
+
+.statechart-guided__guard-bar {
+  @apply grid grid-cols-1 items-center gap-2 sm:grid-cols-2;
+}
+
+.statechart-guided__clauses {
+  @apply grid gap-2;
+}
+
+.statechart-guided__clause-row {
+  @apply grid grid-cols-1 items-center gap-2 sm:grid-cols-[1fr_1fr_1fr_auto];
+}
+
+.statechart-guided__summary {
+  @apply grid gap-3;
+}
+
+.statechart-guided__bullets {
+  @apply grid gap-1.5;
+}
+
+.statechart-guided__approve-actions {
+  @apply grid grid-cols-1 gap-2 sm:grid-cols-2;
+}
+
+.statechart-guided__footer {
+  @apply flex items-center justify-between gap-2;
+}

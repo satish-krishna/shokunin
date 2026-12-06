@@ -1,5 +1,6 @@
 import { DOCUMENT } from '@angular/common';
 import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
+import { SHOKUNIN_HOST_CONTEXT } from '../core/host-context';
 
 export type ThemeChoice = 'light' | 'dark' | 'system';
 
@@ -19,25 +20,46 @@ const DEFAULTS: Preferences = {
 export class PreferencesService {
   private readonly document = inject(DOCUMENT);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly hostCtx = inject(SHOKUNIN_HOST_CONTEXT);
   private readonly view = this.document.defaultView;
 
   private readonly stored = signal<Preferences>(this.read());
   private readonly systemPrefersDark = signal(this.matchDark()?.matches ?? false);
+  private readonly documentHasDarkClass = signal(
+    this.document.documentElement?.classList?.contains('dark') ?? false,
+  );
 
   readonly theme = computed(() => this.stored().theme);
   readonly compactTables = computed(() => this.stored().compactTables);
 
   readonly isDark = computed(() => {
+    const hostDark = this.hostCtx.isDark;
+    if (hostDark) {
+      return hostDark();
+    }
+    if (this.hostCtx.mode() === 'embedded') {
+      return this.documentHasDarkClass();
+    }
     const choice = this.theme();
     return choice === 'dark' || (choice === 'system' && this.systemPrefersDark());
   });
 
   constructor() {
     const query = this.matchDark();
-    if (!query) return;
-    const onChange = (event: MediaQueryListEvent) => this.systemPrefersDark.set(event.matches);
-    query.addEventListener('change', onChange);
-    this.destroyRef.onDestroy(() => query.removeEventListener('change', onChange));
+    if (query) {
+      const onChange = (event: MediaQueryListEvent) => this.systemPrefersDark.set(event.matches);
+      query.addEventListener('change', onChange);
+      this.destroyRef.onDestroy(() => query.removeEventListener('change', onChange));
+    }
+
+    const root = this.document.documentElement;
+    if (root && typeof MutationObserver !== 'undefined') {
+      const observer = new MutationObserver(() => {
+        this.documentHasDarkClass.set(root.classList.contains('dark'));
+      });
+      observer.observe(root, { attributes: true, attributeFilter: ['class'] });
+      this.destroyRef.onDestroy(() => observer.disconnect());
+    }
   }
 
   setTheme(theme: ThemeChoice): void {

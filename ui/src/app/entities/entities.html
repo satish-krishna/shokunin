@@ -48,7 +48,10 @@
             <app-create-entity-form
               [definitions]="vm.definitionOptions()"
               [parents]="vm.parentOptions()"
+              [dataSchema]="vm.createSchema()"
+              [initialState]="vm.createInitialState()"
               [initialValue]="vm.createSeed()"
+              (definitionSelected)="vm.selectCreateDefinition($event)"
               (createEntity)="vm.createEntity($event); createEntityDialog.close()"
               (cancel)="createEntityDialog.close()"
             />

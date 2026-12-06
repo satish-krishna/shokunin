@@ -3,3 +3,31 @@
 .create-entity-form {
   @apply grid gap-4;
 }
+
+.create-entity-form__top-grid {
+  @apply grid grid-cols-1 gap-3 sm:grid-cols-2;
+}
+
+.create-entity-form__id-row {
+  @apply grid grid-cols-[1fr_auto] items-center gap-2;
+}
+
+.create-entity-form__section-head {
+  @apply flex flex-wrap items-center justify-between gap-2;
+}
+
+.create-entity-form__meta-row {
+  @apply flex flex-wrap items-center gap-2;
+}
+
+.create-entity-form__toggle {
+  @apply flex items-center gap-2;
+}
+
+.create-entity-form__schema-grid {
+  @apply grid max-h-72 gap-3 overflow-y-auto;
+}
+
+.create-entity-form__bool-field {
+  @apply grid gap-1;
+}

@@ -6,7 +6,7 @@ export type ShokuninScope =
   | 'commands:submit'
   | 'commands:read';
 
-export type EditorViewMode = 'visual' | 'split' | 'raw' | 'diff';
+export type EditorViewMode = 'guided' | 'visual' | 'split' | 'raw' | 'diff';
 
 export interface Point2D {
   x: number;

@@ -87,7 +87,16 @@ function verifyPackageOutput() {
   const bundleFiles = walkFiles(OUT_DIR).filter((f) => f.endsWith('.mjs') || f.endsWith('.d.ts'));
   const leaked = [];
   const demoLeaks = [];
-  const forbiddenDemoTokens = ['DemoStudioBackend', 'app-core', 'mod-auth', 'mod-billing', 'feat-sso', 'bug-token-leak'];
+  const forbiddenDemoTokens = [
+    'DemoStudioBackend',
+    'DEMO_STUDIO_TEMPLATES',
+    'expense-approval',
+    'app-core',
+    'mod-auth',
+    'mod-billing',
+    'feat-sso',
+    'bug-token-leak',
+  ];
   for (const file of bundleFiles) {
     const text = readFileSync(file, 'utf8');
     if (text.includes('@spartan-ng/helm/') || text.includes('@shokunin/ui/')) {

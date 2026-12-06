@@ -15,6 +15,7 @@ import {
   buildWorkflowJsonSchema,
 } from './schemas';
 import { HttpStudioBackend, type StudioBackend } from './studio-backend';
+import { resolveStatechartTemplates, resolveWorkflowTemplates } from './templates';
 
 @Injectable({ providedIn: 'root' })
 export class StudioService {
@@ -30,6 +31,13 @@ export class StudioService {
   readonly navigation = this.hostCtx.navigation;
   readonly basePath = this.hostCtx.basePath;
   readonly hostCallbacks = this.hostCtx.host;
+  readonly statechartTemplates = computed(() => resolveStatechartTemplates(this.hostCtx.templates()));
+  readonly workflowTemplates = computed(() => resolveWorkflowTemplates(this.hostCtx.templates()));
+  readonly draftNamespace = computed(() => {
+    const active = this.backend();
+    const liveUrl = this.liveBaseUrl().trim();
+    return active.mode === 'live' && liveUrl ? `live:${liveUrl}` : `${active.mode}:${active.label}`;
+  });
 
   readonly liveBaseUrl = signal(readStudioRuntimeConfig()?.apiBaseUrl ?? '');
   readonly liveToken = signal('');
