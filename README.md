@@ -4,6 +4,14 @@ A domain-agnostic, schema-driven orchestration engine and authoring Studio built
 
 ![Shokunin Studio Entity Inspector showing a parent/child entity hierarchy](docs/images/studio-entities-hierarchy.png)
 
+## Guided Authoring Walkthrough (2 min)
+
+Watch the narrated end-to-end **Define → Dry-Run → Publish → Run** walkthrough in Shokunin Studio (1080p MP4 with voiceover and English captions):
+
+[![Watch the Shokunin Studio guided walkthrough (2:00)](docs/media/shokunin-demo-poster.png)](https://github.com/user-attachments/assets/23a960ba-c112-42c6-b4d7-877c5379c8b7)
+
+> ▶ Watch `docs/media/shokunin.mp4` - covers creating an unpublished workflow draft from a blueprint, adding steps from Discovery, publishing & launching a live run, dry-running an Expense Approval statechart lifecycle, and advancing a schema-driven entity with a full transition audit log.
+
 ## Architecture & Domain Agnosticism
 
 The Shokunin engine libraries (`engine/src/`), modular service packages (`service/src/`), TypeScript client (`clients/typescript/`), and packaged Studio UI library (`@satish-krishna/shokunin-studio`) ship completely **bare bones** with zero hardcoded domain models. You author your own statechart and workflow definitions and register your own steps via `shokunin.AddStep<TStep>(logicalName)`.
