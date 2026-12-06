@@ -37,6 +37,7 @@ npm start
 
 ## Documentation Map
 
+- **Consuming Shokunin (end-to-end host + Studio patterns for Dojo): [`docs/consuming-shokunin.md`](docs/consuming-shokunin.md)** — side-by-side backend + frontend recipes (in-process ASP.NET Core + embedded Angular Studio, separate microservice, desktop loopback sidecar, self-hosted SPA, headless engine & embedded visual primitives), theming/branding, and custom Guided templates.
 - **Parent/child entity hierarchies: [`docs/entity-hierarchies.md`](docs/entity-hierarchies.md)** — `parentId`, `children.*` JMESPath rollups, bottom-up `child.changed` propagation, crash reconciliation, provider indexing, and HTTP/TypeScript usage.
 - **Turnkey hierarchy example pack: [`examples/hierarchy/README.md`](examples/hierarchy/README.md)** — ready-to-publish statecharts, `entities.json`, `commands.json`, and `setup.sh` for the Application → Module → Feature / Bug model.
 - **Hosting Shokunin in external web and desktop apps: [`docs/hosting-shokunin.md`](docs/hosting-shokunin.md)** — choosing a persistence bundle and auth provider, embedding inside an existing ASP.NET Core app, running a desktop loopback sidecar or headless in-process host, and consuming `@satish-krishna/shokunin-client`.
